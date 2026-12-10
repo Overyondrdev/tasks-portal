@@ -1,0 +1,293 @@
+// D1 schema for Yondr Tasks (its OWN database `yondr-tasks`, binding DB). Applied idempotently when the database is
+// older than this code (SCHEMA_VERSION), so a fresh database needs no manual migration. The first request of each
+// isolate reads one row (schema_meta) instead of running the whole DDL (the feedback tool's approach, 9 Dec 2026:
+// per-isolate DDL made Ops' deep checks slow). Every change must be ADDITIVE and IDEMPOTENT (`IF NOT EXISTS`; new
+// nullable columns via ADDED_COLUMNS). Never drop, rename or rewrite. Nothing is hard-deleted: tasks, projects,
+// comments and attachments are archived or put in the trash (trashed_at) and can be restored.
+import { sleep } from './util.js';
+
+// Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
+// goes up (a rollback never lowers it).
+export const SCHEMA_VERSION = 1;
+
+export const SCHEMA = [
+  // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
+  `CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL)`,
+  // App-wide roles (managed here and from Yondr Ops): owner (everything, every workspace) | admin (creates workspaces,
+  // manages any workspace's members). Everyone else has no app role. Owners also come from the OWNER_EMAILS secret.
+  `CREATE TABLE IF NOT EXISTS roles (email TEXT PRIMARY KEY, role TEXT NOT NULL, name TEXT, added_by TEXT NOT NULL, added_at TEXT NOT NULL)`,
+  // Names we have seen (from the sign-in, or picked from the directory), so people show as names, not addresses.
+  `CREATE TABLE IF NOT EXISTS people (email TEXT PRIMARY KEY, name TEXT, first_seen TEXT NOT NULL, last_seen TEXT)`,
+  `CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}')`,
+
+  `CREATE TABLE IF NOT EXISTS workspaces (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT
+  )`,
+  // owner | admin | member | guest (guests see only the projects they are added to).
+  `CREATE TABLE IF NOT EXISTS workspace_members (
+    workspace_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, email)
+  )`,
+  `CREATE INDEX IF NOT EXISTS workspace_members_email ON workspace_members(email)`,
+
+  `CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'forest',
+    privacy TEXT NOT NULL DEFAULT 'workspace',   -- workspace (every member) | private (project members only)
+    default_view TEXT NOT NULL DEFAULT 'board',  -- board | list | calendar | timeline
+    board_by TEXT NOT NULL DEFAULT 'status',     -- the board's columns: status | section
+    owner_email TEXT,
+    start_date TEXT,
+    due_date TEXT,
+    is_template INTEGER NOT NULL DEFAULT 0,      -- 1 = a workspace template (not shown with projects)
+    is_personal INTEGER NOT NULL DEFAULT 0,      -- 1 = someone's own list behind My Tasks quick add
+    source TEXT,                                 -- e.g. 'requests' (Marketing Requests)
+    source_ref TEXT,                             -- the request's reference there
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT,
+    trashed_at TEXT,
+    trashed_by TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS projects_workspace ON projects(workspace_id, archived_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS projects_source ON projects(source, source_ref) WHERE source IS NOT NULL`,
+  // admin | member | viewer (a guest/viewer reads and comments).
+  `CREATE TABLE IF NOT EXISTS project_members (
+    project_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, email)
+  )`,
+  `CREATE INDEX IF NOT EXISTS project_members_email ON project_members(email)`,
+  // Sections are the board's columns and the list's groups.
+  `CREATE TABLE IF NOT EXISTS sections (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rank TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    archived_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS sections_project ON sections(project_id, rank)`,
+
+  `CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    section_id TEXT,
+    parent_id TEXT,                               -- a subtask's parent task
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    assignee_email TEXT,
+    start_date TEXT,                              -- YYYY-MM-DD (timeline)
+    due_date TEXT,                                -- YYYY-MM-DD
+    priority TEXT NOT NULL DEFAULT 'none',        -- none | low | medium | high | urgent
+    status TEXT NOT NULL DEFAULT 'todo',          -- todo | doing | review | done
+    rank TEXT NOT NULL,                           -- order within its section (fractional, public/js/rank.js)
+    recurrence TEXT,                              -- JSON rule (public/js/recur.js) or NULL
+    series_id TEXT,                               -- recurring tasks of one series share it
+    recur_next_id TEXT,                           -- the next task, once created (never twice)
+    completed_at TEXT,
+    completed_by TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT,
+    trashed_at TEXT,
+    trashed_by TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_id, section_id, rank)`,
+  `CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(assignee_email, completed_at, due_date)`,
+  `CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_id)`,
+  `CREATE INDEX IF NOT EXISTS tasks_updated ON tasks(project_id, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS tasks_due ON tasks(due_date, completed_at)`,
+  // Collaborators: people who follow a task (replies and changes come to their Inbox). The assignee and the creator
+  // follow automatically; anyone can follow or stop following.
+  `CREATE TABLE IF NOT EXISTS task_followers (task_id TEXT NOT NULL, email TEXT NOT NULL, added_by TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (task_id, email))`,
+  `CREATE INDEX IF NOT EXISTS task_followers_email ON task_followers(email)`,
+  `CREATE TABLE IF NOT EXISTS task_tags (task_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (task_id, tag))`,
+  `CREATE INDEX IF NOT EXISTS task_tags_tag ON task_tags(tag)`,
+  // "Blocked by": task_id waits for blocked_by.
+  `CREATE TABLE IF NOT EXISTS task_deps (task_id TEXT NOT NULL, blocked_by TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, blocked_by))`,
+  `CREATE INDEX IF NOT EXISTS task_deps_blocker ON task_deps(blocked_by)`,
+  `CREATE TABLE IF NOT EXISTS checklist_items (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    rank TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    done_by TEXT,
+    done_at TEXT,
+    archived_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS checklist_task ON checklist_items(task_id, rank)`,
+  `CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    author_email TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    edited_at TEXT,
+    trashed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS comments_task ON comments(task_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS reactions (comment_id TEXT NOT NULL, email TEXT NOT NULL, emoji TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (comment_id, email, emoji))`,
+  `CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    r2_key TEXT NOT NULL,
+    uploaded_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    trashed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS attachments_task ON attachments(task_id)`,
+  // A task's history (append-only): created, renamed, assigned, dates, status, moved, completed, attachments…
+  `CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT,
+    project_id TEXT,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS activity_task ON activity(task_id, id)`,
+
+  // The Inbox. One UNREAD row per person and task: new events on the same task join it (bundling) instead of adding
+  // rows. kinds = JSON list of what happened (assigned, mentioned, comment, due_soon, overdue, unblocked);
+  // actors = JSON list of who did it. email_due_at: when an action-needed row may be emailed if still unread.
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    recipient TEXT NOT NULL,
+    task_id TEXT,
+    project_id TEXT,
+    kinds TEXT NOT NULL DEFAULT '[]',
+    actors TEXT NOT NULL DEFAULT '[]',
+    events INTEGER NOT NULL DEFAULT 1,
+    last_kind TEXT,                          -- the newest event, shown first ("Mo mentioned you")
+    last_actor TEXT,
+    snippet TEXT NOT NULL DEFAULT '',
+    action_needed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    read_at TEXT,
+    archived_at TEXT,
+    email_due_at TEXT,
+    emailed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS notifications_recipient ON notifications(recipient, archived_at, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS notifications_open ON notifications(recipient, task_id, read_at)`,
+  `CREATE INDEX IF NOT EXISTS notifications_email ON notifications(email_due_at, emailed_at)`,
+  // Bundling: at most one UNREAD row per person and task (src/inbox.js merges new events into it).
+  `CREATE UNIQUE INDEX IF NOT EXISTS notifications_bundle ON notifications(recipient, task_id) WHERE read_at IS NULL AND archived_at IS NULL`,
+  // What was already said once (due soon / overdue per task and date; emails), so nothing repeats.
+  `CREATE TABLE IF NOT EXISTS notify_log (kind TEXT NOT NULL, recipient TEXT NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, recipient, ref))`,
+  // Per-person alert settings (JSON; defaults in src/prefs.js).
+  `CREATE TABLE IF NOT EXISTS prefs (email TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS saved_filters (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    workspace_id TEXT,
+    name TEXT NOT NULL,
+    query TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    archived_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS saved_filters_email ON saved_filters(email, archived_at)`,
+  // Background jobs (due-soon/overdue alerts, delayed emails, digests): who last ran them, so they run once.
+  `CREATE TABLE IF NOT EXISTS jobs (name TEXT PRIMARY KEY, ran_at TEXT NOT NULL)`,
+];
+
+/** New nullable columns for existing tables: [table, column, type]. Added once, never removed. */
+export const ADDED_COLUMNS = [];
+
+async function addMissingColumns(db) {
+  if (!ADDED_COLUMNS.length) return;
+  const tables = [...new Set(ADDED_COLUMNS.map(([t]) => t))];
+  const infos = await db.batch(tables.map((t) => db.prepare(`PRAGMA table_info(${t})`)));
+  const have = new Map(tables.map((t, i) => [t, new Set(((infos[i] && infos[i].results) || []).map((c) => c.name))]));
+  for (const [table, col, type] of ADDED_COLUMNS) {
+    if (have.get(table).has(col)) continue;
+    try {
+      await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message))) throw e; // another isolate added it at the same moment
+    }
+  }
+}
+
+// Recorded last, only once everything before it succeeded. Never lowers it.
+const RECORD_VERSION = `INSERT INTO schema_meta (key, value, updated_at) VALUES ('schema_version', ?, ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  WHERE CAST(schema_meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)`;
+
+/** The whole schema: tables, missing columns, then the version. */
+export async function applySchema(db, version = SCHEMA_VERSION) {
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  await addMissingColumns(db);
+  await db.prepare(RECORD_VERSION).bind(String(version), new Date().toISOString()).run();
+}
+
+/** The schema version stored in the database; 0 when there is none yet (or no schema_meta table). */
+export async function storedVersion(db) {
+  try {
+    const row = await db.prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'").first();
+    const n = row ? parseInt(row.value, 10) : 0;
+    return Number.isFinite(n) ? n : 0;
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return 0;
+    throw e;
+  }
+}
+
+/** One cheap read; the full DDL only when the database is older than this code. Exported for tests. */
+export async function upgradeIfNeeded(db, { version = SCHEMA_VERSION, tries = 3, wait = sleep } = {}) {
+  let have;
+  for (let i = 1; ; i++) {
+    try { have = await storedVersion(db); break; } catch (e) {
+      if (i >= tries) throw e;
+      await wait(150 * i * i);
+    }
+  }
+  if (have >= version) return { applied: false, version: have };
+  for (let i = 1; ; i++) {
+    try { await applySchema(db, version); break; } catch (e) {
+      if (i >= tries) throw e;
+      await wait(150 * i * i);
+    }
+  }
+  return { applied: true, version };
+}
+
+let ready = null;
+/** Once per isolate (concurrent first requests share one promise). Two isolates upgrading at once is safe. */
+export function ensureSchema(db) {
+  if (!ready) ready = upgradeIfNeeded(db).catch((e) => { ready = null; throw e; });
+  return ready;
+}
+/** For ordinary requests: a failed check logs and carries on (the next request tries again). */
+export async function ensureSchemaSoft(db) {
+  try { await ensureSchema(db); } catch (e) { console.error('schema check failed; serving anyway', e); }
+}
+/** For tests: forget that the schema was applied in this isolate. */
+export function resetSchemaCache() { ready = null; }

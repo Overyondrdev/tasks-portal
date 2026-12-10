@@ -1,0 +1,159 @@
+// My Tasks: one personal home. Everything assigned to me, in every project, grouped Overdue / Today / Upcoming
+// (next 7 days) / Later, with quick add at the top (natural dates: "Send the deck fri #sales !high").
+import { $, api, changed, html, icon, local, nameOf, optimistic, render, state, toast, today } from './core.js';
+import { dueGroup, dueLabel, parseQuickAdd } from './dates.js';
+import { completeBtn, dueChip, metaIcons, priorityPill, projectDot, tagChips } from './taskui.js';
+
+let data = null;
+const GROUPS = [
+  { key: 'overdue', name: 'Overdue', empty: '' },
+  { key: 'today', name: 'Today', empty: 'Nothing due today.' },
+  { key: 'upcoming', name: 'Next 7 days', empty: 'Nothing due this week.' },
+  { key: 'later', name: 'Later', empty: 'Tasks with later dates, or none, land here.' },
+];
+
+/** `prefetched`: the list fetched at boot, in parallel with the rest (first paint). A later visit shows the last copy
+ * at once, then the fresh one. */
+export async function renderMyTasks(main, { openTask, prefetched }) {
+  if (prefetched) data = prefetched;
+  else if (data) { draw(main, openTask); data = await api('my-tasks'); }
+  else { render(main, skeleton()); data = await api('my-tasks'); }
+  if (document.contains(main)) draw(main, openTask);
+}
+
+function skeleton() {
+  return html`<header class="page-head"><p class="eyebrow">My Tasks</p><h1 id="page-title" tabindex="-1">${greeting()}</h1></header>
+  <div class="skel">${[1, 2, 3, 4, 5].map(() => html`<div class="skel-row"></div>`)}</div>`;
+}
+function greeting() {
+  const h = new Date().getHours();
+  const name = (state.me.name || nameOf(state.me.email)).split(' ')[0];
+  return `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${name}`;
+}
+
+function draw(main, openTask) {
+  const td = today();
+  const open = data.tasks.filter((t) => !t.completed_at);
+  const done = data.tasks.filter((t) => t.completed_at).sort((a, b) => (a.completed_at < b.completed_at ? 1 : -1));
+  const byGroup = Object.fromEntries(GROUPS.map((g) => [g.key, []]));
+  for (const t of open) byGroup[dueGroup(t.due_date, td)].push(t);
+  const proj = new Map(data.projects.map((p) => [p.id, p]));
+  const dueToday = byGroup.today.length;
+  const overdue = byGroup.overdue.length;
+  const showDone = local.get('my.showDone', false);
+  const noWorkspace = !state.me.workspaces.length;
+  render(main, html`
+  <header class="page-head">
+    <p class="eyebrow">My Tasks</p>
+    <h1 id="page-title" tabindex="-1">${greeting()}</h1>
+    <p class="lede">${noWorkspace ? 'Start by creating a workspace for your team.' : open.length ? `${dueToday ? `${dueToday} due today` : 'Nothing due today'}${overdue ? `, ${overdue} overdue` : ''}. ${open.length} open in all.` : 'You’re all caught up.'}</p>
+  </header>
+  ${noWorkspace ? html`<div class="empty"><h2>No workspace yet</h2><p>A workspace holds your team’s projects. Make one now, or ask a colleague to add you to theirs.</p>
+    <button type="button" class="btn primary" data-new-ws>${icon('plus')}<span>Create a workspace</span></button></div>` : html`
+  <form class="quick-add" data-qa>
+    <label for="qa-input" class="sr">Add a task for yourself</label>
+    ${icon('plus', 18)}<input id="qa-input" class="qa-input" autocomplete="off" maxlength="300" placeholder="Add a task… try “Send the deck fri #sales”" aria-describedby="qa-preview" />
+    <button class="btn primary sm">Add</button>
+    <p id="qa-preview" class="qa-preview" aria-live="polite"></p>
+  </form>
+  ${GROUPS.map((g) => {
+    const list = byGroup[g.key];
+    if (g.key === 'overdue' && !list.length) return '';
+    return html`<section class="mt-group mt-${g.key}" aria-labelledby="g-${g.key}">
+      <h2 id="g-${g.key}" class="group-h">${g.name} <span class="count-pill">${list.length}</span></h2>
+      ${list.length ? html`<ul class="mt-list">${list.map((t) => row(t, proj.get(t.project_id), td))}</ul>` : html`<p class="empty-line">${g.empty}</p>`}
+    </section>`;
+  })}
+  ${!data.tasks.length ? html`<div class="empty teach"><h2>Your day starts here</h2><p>Tasks assigned to you, in every project, show up here by date.
+    Add one above, press <kbd>Q</kbd> anywhere, or open a project from the sidebar.</p></div>` : ''}
+  ${done.length ? html`<section class="mt-group mt-done" aria-labelledby="g-done"><h2 id="g-done" class="group-h"><button type="button" class="linkish" data-toggle-done aria-expanded="${showDone ? 'true' : 'false'}">${icon(showDone ? 'chevron-down' : 'chevron-right', 16)}Done in the last 7 days <span class="count-pill">${done.length}</span></button></h2>
+    ${showDone ? html`<ul class="mt-list">${done.map((t) => row(t, proj.get(t.project_id), td))}</ul>` : ''}</section>` : ''}`}`);
+  wire(main, openTask);
+}
+
+function row(t, p, td) {
+  return html`<li class="mt-row${t.completed_at ? ' done' : ''}" data-row="${t.id}">
+    ${completeBtn(t, { disabled: p && p.level === 'view' })}
+    <button type="button" class="mt-title" data-open="${t.id}">${t.title}</button>
+    <span class="mt-meta">${tagChips(t.tags, 2)}${metaIcons(t)}${priorityPill(t.priority)}
+      ${p ? html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.is_personal ? 'My own' : p.name}</span></a>` : ''}
+      ${dueChip(t)}</span>
+  </li>`;
+}
+
+function wire(main, openTask) {
+  const form = $('[data-qa]', main);
+  const ws = $('[data-new-ws]', main);
+  if (ws) ws.addEventListener('click', () => changed('new-workspace'));
+  if (form) {
+    const input = $('#qa-input', main);
+    const preview = $('#qa-preview', main);
+    input.addEventListener('input', () => {
+      const q = parseQuickAdd(input.value, today());
+      const bits = [q.due && `Due ${dueLabel(q.due, today())}`, q.priority && `Priority ${q.priority}`, ...q.tags.map((t) => `#${t}`)].filter(Boolean);
+      preview.textContent = bits.length && q.title ? `Will add “${q.title}”: ${bits.join(' · ')}` : '';
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = parseQuickAdd(input.value, today());
+      if (!q.title) return;
+      input.value = '';
+      preview.textContent = '';
+      const temp = { id: `tmp-${Date.now()}`, title: q.title, due_date: q.due, priority: q.priority || 'none', tags: q.tags, project_id: null, status: 'todo', completed_at: null, subtasks: 0, checklist: 0, comments: 0, attachments: 0 };
+      try {
+        await optimistic({
+          apply: () => { data.tasks.unshift(temp); draw(main, openTask); $('#qa-input', main).focus(); },
+          undo: () => { data.tasks = data.tasks.filter((x) => x !== temp); draw(main, openTask); },
+          request: async () => {
+            const t = await api('tasks', { method: 'POST', body: { title: q.title, due_date: q.due, priority: q.priority || undefined, tags: q.tags, assign_to_me: true, workspace_id: state.wsId } });
+            const i = data.tasks.indexOf(temp);
+            if (i >= 0) data.tasks[i] = t;
+            if (!data.projects.some((p) => p.id === t.project_id)) data = await api('my-tasks');
+            draw(main, openTask);
+            $('#qa-input', main).focus();
+            toast(`Added${t.due_date ? ` for ${dueLabel(t.due_date, today()).toLowerCase()}` : ''}.`);
+          },
+        });
+      } catch { /* toast shown */ }
+    });
+  }
+  if (main.dataset.wired) return;
+  main.dataset.wired = '1';
+  main.addEventListener('click', async (e) => {
+    const tog = e.target.closest('[data-toggle-done]');
+    if (tog) { local.set('my.showDone', !local.get('my.showDone', false)); draw(main, openTask); return; }
+    const c = e.target.closest('[data-complete]');
+    if (c) {
+      const t = data.tasks.find((x) => x.id === c.dataset.complete);
+      if (!t) return;
+      const done = !t.completed_at;
+      const prev = t.completed_at;
+      const run = (d2) => optimistic({
+        apply: () => { t.completed_at = d2 ? new Date().toISOString() : null; t.status = d2 ? 'done' : 'todo'; draw(main, openTask); },
+        undo: () => { t.completed_at = prev; draw(main, openTask); },
+        request: async () => { const r = await api(`tasks/${t.id}`, { method: 'PATCH', body: { status: d2 ? 'done' : 'todo' } }); if (r.next) { data.tasks.push(r.next); draw(main, openTask); } changed('task', r.task); },
+      });
+      try {
+        await run(done);
+        if (done) toast(`“${t.title}” done.`, { action: { label: 'Undo', run: () => run(false) } });
+      } catch { /* shown */ }
+      return;
+    }
+    const o = e.target.closest('[data-open]');
+    if (o) openTask(o.dataset.open);
+  });
+}
+
+/** Keep the list in step with changes made in the task panel. */
+export function syncTask(t) {
+  if (!data || !t) return false;
+  const i = data.tasks.findIndex((x) => x.id === t.id);
+  if (i >= 0) {
+    if (t.assignee !== state.me.email || t.trashed_at) data.tasks.splice(i, 1);
+    else data.tasks[i] = t;
+    return true;
+  }
+  if (t.assignee === state.me.email && !t.trashed_at) { data.tasks.push(t); return true; }
+  return false;
+}
+export const myTasksData = () => data;
