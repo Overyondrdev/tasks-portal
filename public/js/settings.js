@@ -1,10 +1,10 @@
 // Settings (alerts, quiet hours, digest, browser notifications, the desktop app), Help (how it works, shortcuts, the
 // tour) and the cross-project task lists (saved filters, "due this week", search results).
 import { $, api, changed, html, modKey, raw, render, state, toast, today } from './core.js';
-import { installCard } from './pwa.js';
+import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
 
-const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done' };
+const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h) => new Date(Date.UTC(2026, 0, 1, h)).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'UTC' });
 const ZONES = ['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'Europe/London', 'Europe/Paris', 'Australia/Sydney', 'UTC'];
@@ -13,6 +13,8 @@ export function renderSettings(main) {
   const p = state.me.prefs;
   const tzs = [...new Set([p.tz, Intl.DateTimeFormat().resolvedOptions().timeZone, ...ZONES])];
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const feats = state.me.features || {};
+  const canPush = feats.push && pushSupported();
   render(main, html`<header class="page-head"><p class="eyebrow">Settings</p><h1 id="page-title" tabindex="-1">Settings</h1>
     <p class="lede">Everything lands in your Inbox. Choose what else reaches you, and when.</p></header>
   <form class="settings" data-prefs>
@@ -31,20 +33,48 @@ export function renderSettings(main) {
       <p class="hint">Assigned to you and @mentions always show. Turn off the rest if you don’t need them.</p>
       ${Object.entries(KIND_LABEL).map(([k, l]) => html`<label class="check"><input type="checkbox" name="kind" value="${k}" ${p.off.includes(k) ? '' : raw('checked')} /> <span>${l}</span></label>`)}
     </section>
-    <section class="card-sec" aria-labelledby="s-browser"><h2 id="s-browser">Browser notifications</h2>
-      <label class="check"><input type="checkbox" name="browser" ${p.browser && perm === 'granted' ? raw('checked') : ''} ${perm === 'unsupported' || perm === 'denied' ? raw('disabled') : ''} /> <span><b>Show a notification when something needs me</b>
+    <section class="card-sec" aria-labelledby="s-browser"><h2 id="s-browser">Desktop notifications</h2>
+      ${canPush ? html`<label class="check"><input type="checkbox" name="push" data-push ${p.push && perm === 'granted' ? raw('checked') : ''} ${perm === 'denied' ? raw('disabled') : ''} /> <span><b>Notify me on this computer, even when Tasks is closed</b>
+        <small>Only when something needs you (assigned to you, @mentioned) and you haven’t seen it in the app. Several at once come as one. Never in your quiet hours.</small></span></label>
+        ${p.push && perm === 'granted' ? html`<p class="row-inline"><button type="button" class="btn sm" data-push-test>Send a test notification</button></p>` : ''}` : ''}
+      <label class="check"><input type="checkbox" name="browser" ${p.browser && perm === 'granted' ? raw('checked') : ''} ${perm === 'unsupported' || perm === 'denied' ? raw('disabled') : ''} /> <span><b>${canPush ? 'Also while Tasks is open in the background' : 'Show a notification when something needs me'}</b>
         <small>${perm === 'denied' ? 'Your browser blocks notifications for this site. Allow them in the browser’s site settings first.' : perm === 'unsupported' ? 'This browser can’t show notifications.' : 'Only while Yondr Tasks is open in the background (for example, as a desktop app).'}</small></span></label>
     </section>
+    ${feats.slack ? html`<section class="card-sec" aria-labelledby="s-slack"><h2 id="s-slack">Slack</h2>
+      <label class="check"><input type="checkbox" name="slack_dm" ${p.slack_dm ? raw('checked') : ''} /> <span><b>Send “needs you” alerts to me in Slack instead of email</b><small>The same alerts, at the same times, as a direct message from Yondr Tasks.</small></span></label>
+      <p class="hint">In Slack: <code>/task Send the deck fri</code> adds a task for you, and “Create task from message” is in every message’s ⋯ menu.</p></section>` : ''}
   </form>
+  ${feats.ical ? html`<section class="card-sec" aria-labelledby="s-cal"><h2 id="s-cal">Your calendar</h2><div data-feed></div></section>` : ''}
+  ${state.me.app_role === 'owner' ? html`<section class="card-sec" aria-labelledby="s-owner"><h2 id="s-owner">For app owners</h2><div data-owner></div></section>` : ''}
   <section class="card-sec" aria-labelledby="s-app"><h2 id="s-app">Desktop app</h2><div data-install></div></section>
-  <section class="card-sec" aria-labelledby="s-tour"><h2 id="s-tour">Getting started</h2><p>See the five-step tour again.</p><button type="button" class="btn" data-tour>Take the tour</button></section>`);
+  <section class="card-sec" aria-labelledby="s-tour"><h2 id="s-tour">Getting started</h2><p>See the short tour again.</p><button type="button" class="btn" data-tour>Take the tour</button></section>`);
   installCard($('[data-install]', main));
   $('[data-tour]', main).addEventListener('click', () => changed('tour'));
+  const feed = $('[data-feed]', main);
+  if (feed) feedCard(feed);
+  const own = $('[data-owner]', main);
+  if (own) ownerCard(own);
+  const test = $('[data-push-test]', main);
+  if (test) test.addEventListener('click', async () => { try { const r = await api('push/test', { method: 'POST' }); toast(r.sent ? 'Sent. It should appear in a moment.' : 'Nothing was sent: turn notifications off and on again.', { error: !r.sent }); } catch (err) { toast(err.message, { error: true }); } });
   const form = $('[data-prefs]', main);
   form.addEventListener('change', async (e) => {
     const fd = new FormData(form);
+    if (e.target.name === 'push') {
+      try {
+        if (e.target.checked) {
+          const { key } = await api('push');
+          if (!(await enablePush(api, key))) { e.target.checked = false; toast('The browser didn’t allow notifications.', { error: true }); return; }
+        } else await disablePush(api);
+        const r = await api('prefs', { method: 'PUT', body: { push: e.target.checked } });
+        state.me.prefs = r.prefs;
+        toast(e.target.checked ? 'Desktop notifications are on for this computer.' : 'Desktop notifications are off.');
+        renderSettings(main);
+      } catch (err) { e.target.checked = !e.target.checked; toast(err.message, { error: true }); }
+      return;
+    }
     const body = {
       email_action: fd.has('email_action'), digest: fd.has('digest'), quiet: fd.has('quiet'), browser: fd.has('browser'),
+      ...(form.querySelector('[name=slack_dm]') ? { slack_dm: fd.has('slack_dm') } : {}),
       digest_hour: Number(fd.get('digest_hour')), quiet_start: Number(fd.get('quiet_start')), quiet_end: Number(fd.get('quiet_end')), tz: fd.get('tz'),
       off: Object.keys(KIND_LABEL).filter((k) => !fd.getAll('kind').includes(k)),
     };
@@ -56,9 +86,50 @@ export function renderSettings(main) {
   });
 }
 
+/** The private calendar link: made here, shown once, revocable. */
+async function feedCard(el) {
+  const draw = (st, url = null) => render(el, html`<p>See your tasks with a due date or a go-live date in Google Calendar, Outlook or Apple Calendar. The link is private to you: anyone with it can see those task names, so don’t share it.</p>
+    ${url ? html`<div class="field"><label for="feed-url">Your private link (shown once)</label><input id="feed-url" class="input" readonly value="${url}" /></div>
+      <p class="row-inline"><button type="button" class="btn sm primary" data-copy-feed>Copy link</button></p>
+      <p class="hint">Google Calendar: Other calendars → <b>+</b> → <b>From URL</b> → paste. It refreshes every few hours.</p>`
+    : html`<p class="hint">${st.active ? `You have a link (made ${st.created_at.slice(0, 10)}${st.last_used_at ? `, last read ${st.last_used_at.slice(0, 10)}` : ''}). Lost it? Make a new one; the old one stops working.` : 'No link yet.'}</p>`}
+    <p class="row-inline"><button type="button" class="btn sm" data-new-feed>${st.active ? 'Make a new link' : 'Make my calendar link'}</button>${st.active ? html`<button type="button" class="btn sm danger" data-stop-feed>Turn it off</button>` : ''}</p>`);
+  let st = await api('calendar-feed');
+  draw(st);
+  el.addEventListener('click', async (e) => {
+    try {
+      if (e.target.closest('[data-new-feed]')) { const r = await api('calendar-feed', { method: 'POST' }); st = await api('calendar-feed'); draw(st, r.url); $('#feed-url', el).select(); }
+      if (e.target.closest('[data-stop-feed]')) { await api('calendar-feed/revoke', { method: 'POST' }); st = await api('calendar-feed'); draw(st); toast('Your calendar link is off.'); }
+      if (e.target.closest('[data-copy-feed]')) { await navigator.clipboard.writeText($('#feed-url', el).value); toast('Link copied.'); }
+    } catch (err) { toast(err.message, { error: true }); }
+  });
+}
+
+/** App owners: AI help, calendar links and Slack on or off (Slack and email also need their secrets). */
+async function ownerCard(el) {
+  const draw = (r) => {
+    const s = r.settings;
+    render(el, html`<form data-own>
+      <label class="check"><input type="checkbox" name="ai_enabled" ${s.ai_enabled ? raw('checked') : ''} ${r.ready.ai ? '' : raw('disabled')} /> <span><b>AI help</b><small>${r.ready.ai ? 'Suggested steps from a brief, thread summaries, “What changed while I was away?”. Always a draft people accept; answers are cached.' : 'Not available on this deployment (no Workers AI binding).'}</small></span></label>
+      <div class="field inline"><label for="o-limit">AI requests per person per day</label><input id="o-limit" class="input sm" type="number" min="0" max="500" name="ai_daily_limit" value="${s.ai_daily_limit}" /></div>
+      <label class="check"><input type="checkbox" name="ical_enabled" ${s.ical_enabled ? raw('checked') : ''} /> <span><b>Calendar links</b><small>Lets each person make a private iCal link of their tasks (Settings → Your calendar).</small></span></label>
+      <label class="check"><input type="checkbox" name="slack_enabled" ${s.slack_enabled ? raw('checked') : ''} ${r.ready.slack ? '' : raw('disabled')} /> <span><b>Slack</b><small>${r.ready.slack ? '/task, “Create task from message”, and alerts as Slack DMs for people who choose them.' : 'Waiting for the Slack app’s secrets (docs/INTEGRATIONS.md in the repository).'}</small></span></label>
+      <p class="hint">Desktop notifications: ${r.ready.push ? 'ready' : 'waiting for the VAPID keys'}. Email: ${r.ready.email ? 'on' : 'off (no Resend key yet)'}.</p></form>`);
+  };
+  draw(await api('app-settings'));
+  el.addEventListener('change', async (e) => {
+    const f = el.querySelector('[data-own]');
+    const fd = new FormData(f);
+    const body = { ai_enabled: fd.has('ai_enabled'), ical_enabled: fd.has('ical_enabled'), slack_enabled: fd.has('slack_enabled'), ai_daily_limit: Number(fd.get('ai_daily_limit')) };
+    try { const r = await api('app-settings', { method: 'PUT', body }); draw(r); state.me = await api('me'); toast('Saved.'); } catch (err) { toast(err.message, { error: true }); }
+    void e;
+  });
+}
+
 export function renderHelp(main) {
   const keys = [['Q', 'New task, from anywhere'], [`${modKey} K`, 'Search, go anywhere, or create'], ['/', 'Filter the tasks on this page'], ['G then I', 'Inbox'], ['G then M', 'My Tasks'], ['?', 'This help'], ['Esc', 'Close the task or dialog'],
-    ['Space', 'On a card: pick it up. Then arrow keys to move, Space to drop, Esc to cancel'], ['Enter', 'On a card: open it'], [`${modKey} Enter`, 'Send a comment']];
+    ['Space', 'On a card: pick it up. Then arrow keys to move, Space to drop, Esc to cancel'], ['Enter', 'On a card: open it'], [`${modKey} Enter`, 'Send a comment'],
+    ['Shift click', 'In List or Board: select a range of tasks'], [`${modKey} click`, 'On a card: add it to the selection'], ['Esc', 'With tasks selected: clear the selection']];
   render(main, html`<header class="page-head"><p class="eyebrow">Help</p><h1 id="page-title" tabindex="-1">How Yondr Tasks works</h1>
     <p class="lede">Simple by default. A few minutes here and you’ll know it all.</p></header>
   <div class="help">
@@ -68,6 +139,15 @@ export function renderHelp(main) {
       <li><b>Drag</b> cards to move them: across columns on the board, to another day on the calendar, along the timeline. On a phone, press and hold first. With a keyboard: Space, arrows, Space.</li>
       <li><b>Open a task</b> to add details: dates, who’s on it, a checklist, files, and comments. Type <b>@</b> to mention someone.</li>
       <li>The <b>Inbox</b> tells you only what needs you. Email comes only when something needs you and you haven’t seen it here.</li></ol></section>
+    <section class="card-sec"><h2>Team views</h2><ul class="steps">
+      <li><b>Workload</b>: everyone’s open work for this week and the next three, against their weekly capacity. Drag a task to someone with room (or use its ⋯ menu). Give tasks an <b>effort</b> (S, M, L, XL) for a truer picture.</li>
+      <li><b>Content calendar</b>: everything due or going live, across your projects. Give a task a <b>go-live date</b> and a <b>channel</b> to see it there. Filter by vertical, region, channel or project; colour by project or channel.</li>
+      <li><b>Portfolio</b>: every project’s latest status update, owner, progress and next due date. Post updates in a project’s <b>Updates</b> tab; “Draft from this week” writes a first version from what happened.</li></ul></section>
+    <section class="card-sec"><h2>Do more at once</h2><ul class="steps">
+      <li><b>Bulk edit</b>: tick tasks in List (or Board: <b>Select</b>), Shift+click for a range, then change them together from the bar at the bottom. <b>Undo</b> puts them back.</li>
+      <li><b>Custom fields</b>: project admins add them in the project’s ⋯ menu. They show as List columns, in each task, and as filters under <b>More</b>, and go with the project when you save it as a template.</li>
+      <li><b>Automations</b>: in the project’s ⋯ menu, switch on what should happen by itself, like “When a task moves to Review, give it to the approver”. The task’s history says when a rule did something.</li>
+      ${state.me.features && state.me.features.ai ? html`<li><b>AI help</b>: “Suggest steps from the brief” in a task, “Summarise” on a long thread, and “What changed while I was away?” on My Tasks. It’s always a draft you check and accept; it never changes anything by itself.</li>` : ''}</ul></section>
     <section class="card-sec"><h2>Quick add</h2><p>Press <kbd>Q</kbd> and type the task the way you’d say it. The date, priority and tags are picked out for you:</p>
       <ul class="examples"><li><code>Send the deck to Sam fri</code> → due this Friday</li><li><code>Book photographer next week #events</code> → next Monday, tagged events</li>
       <li><code>Approve banner tomorrow !high</code> → tomorrow, high priority</li><li><code>Report in 3 days</code>, <code>Dec 12</code>, <code>12/31</code>, <code>eom</code></li></ul></section>

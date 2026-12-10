@@ -6,6 +6,7 @@ import { byRank } from './rank.js';
 import { sortable } from './dnd.js';
 import { P, addSectionHere, applyFilters, createTaskHere, flashFor, groupKey, groups, moveTask, toggleDone } from './project.js';
 import { card } from './taskui.js';
+import { selectBox, sync as syncSelection, wireSelection } from './bulkbar.js';
 
 let dnd = null;
 
@@ -14,15 +15,15 @@ export function renderBoard(el, f, { openTask }) {
   const tasks = applyFilters(P.top(), f, { keepDone: by === 'status' });
   const cols = groups(by);
   const editable = P.canEdit && !P.data.project.archived_at;
-  render(el, html`<p id="dnd-help" class="sr">Press Enter to open. ${editable ? 'Press Space to pick up, arrow keys to move, Space to drop.' : ''}</p>
-  <div class="board" data-scroll data-board>
+  render(el, html`<p id="dnd-help" class="sr">Press Enter to open. ${editable ? 'Press Space to pick up, arrow keys to move, Space to drop. Tick a card’s box (or Ctrl/⌘+click it) to change several at once.' : ''}</p>
+  <div class="board${P.selecting || P.selected.size ? ' selecting' : ''}" data-scroll data-board>
     ${cols.map((c) => {
       const list = tasks.filter((t) => groupKey(t, by) === c.key).sort(byRank);
       const hiddenDone = by === 'section' && f.done !== 'all' ? P.top().filter((t) => t.completed_at && t.section_id === c.key).length : 0;
       return html`<section class="col${by === 'status' ? ` col-${c.key}` : ''}" aria-labelledby="col-${c.key}">
         <header class="col-head"><h2 id="col-${c.key}">${c.name}</h2><span class="count-pill" aria-label="${list.length} tasks">${list.length}</span></header>
         <div class="col-body" data-drop="${c.key}" data-slot>
-          ${list.map((t) => card(t, { canEdit: editable, flash: flashFor(t.id) }))}
+          ${list.map((t) => card(t, { canEdit: editable, flash: flashFor(t.id), select: editable ? selectBox(t) : null }))}
           ${list.length ? '' : html`<p class="col-empty" data-drop-end>${hiddenDone ? 'All done here' : editable ? 'Drop tasks here' : 'Nothing here'}</p>`}
         </div>
         ${hiddenDone ? html`<a class="col-done" href="${location.pathname}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(location.search)), done: 'all' })}" data-link>${icon('check', 14)}<span>${hiddenDone} done · show</span></a>` : ''}
@@ -67,7 +68,9 @@ export function renderBoard(el, f, { openTask }) {
     if (!name) return;
     try { await addSectionHere(name); toast('Section added.'); } catch (err) { toast(err.message, { error: true }); }
   });
+  if (editable) wireSelection(el, () => cols.flatMap((c) => tasks.filter((t) => groupKey(t, by) === c.key).sort(byRank).map((t) => t.id)));
   wireCards(el, openTask);
+  syncSelection();
   const count = $('[data-count]');
   if (count) count.textContent = `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`;
 }
