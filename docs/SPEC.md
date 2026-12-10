@@ -130,6 +130,40 @@ Member, and one high-priority task "Deliver: <title>" with the brief, link and d
 `{ project_id, created, url }`. Not wired: needs the service binding, a settings UI for the two settings, and a
 decision on which request statuses trigger it.
 
+## Linked items (phase 2; the contract the integrations rely on)
+
+A task can show items that live in another Yondr tool: a Marketing Request, an Asset Library asset or its review, a
+feedback item. Yondr Tasks only **shows** them and links out; the other tool stays the source of truth.
+
+**Shape** (returned as `links: [...]` on `GET /api/tasks/:id`, and as `links` counts on task cards):
+
+```json
+{ "id": "k3m9…", "task_id": "a7k2…", "type": "request", "ref_id": "MR-1042",
+  "url": "https://requests.overyondrdev.com/r/MR-1042", "title": "Spring flyer", "status": "In review",
+  "created_by": "<email>", "created_at": "…", "updated_at": "…" }
+```
+
+| Field | Rule |
+| --- | --- |
+| `type` | `^[a-z][a-z0-9_-]{1,30}$`. Known now: `request` (Marketing Requests), `asset` and `asset_review` (Asset Library), `feedback`. Unknown types are shown with a generic icon. |
+| `ref_id` | the item's id in its own tool, `^[\w.:-]{1,80}$`. Unique per task with `type`: sending the same (`type`, `ref_id`) again **updates** that row (idempotent). |
+| `url` | `https://` on `overyondrdev.com` or a subdomain only (anything else is refused); opened in a new tab. |
+| `title` | ≤ 200 characters, plain text (escaped when shown). |
+| `status` | optional, ≤ 40 characters, plain text shown as a small chip ("Approved", "Changes requested"). |
+
+**Write** (needs edit rights on the task; CSRF as every change):
+- `POST /api/tasks/:id/links` with `{ type, ref_id, url, title, status? }` → `201 { link }` (or `200` when it updated
+  an existing one). Logged in the task's history (`linked`).
+- `PATCH /api/links/:id` with `{ title?, status?, url? }` → `{ link }` (status changes are logged).
+- `POST /api/links/:id/remove` → `{ ok }`. Soft: sets `removed_at` (nothing is hard-deleted); sending the same
+  (`type`, `ref_id`) again brings it back.
+- In-Worker (for code under `src/integrations/`): `import { upsertLink, updateLinkStatus } from '../links.js'`.
+  `upsertLink(env, user, taskId, item)` applies the same checks as the API (the `user` must be able to edit the task);
+  `updateLinkStatus(env, { type, ref_id, status, title? })` updates every task's link to that item (for status
+  callbacks from the other tool; no user, no history noise beyond a `link_status` activity line per task).
+
+Storage: table `task_links` (additive), unique index on (`task_id`, `type`, `ref_id`).
+
 ## Phase 2 (deferred)
 
 Web Push (notifications with the app closed; needs VAPID keys), dependency arrows on the timeline, custom fields and
