@@ -1,4 +1,4 @@
-// The integrations end to end, across the staging twins (docs/INTEGRATIONS.md): a fictional requester submits a request
+// The integrations end to end, across the staging twins (docs/LINKED-TOOLS.md): a fictional requester submits a request
 // in Marketing Requests, the approver approves it, the project appears here with the template, the brief and the files,
 // the work progresses, progress shows on the request, a task links an Asset Library asset, the asset's version is
 // approved in the library's review (the feedback tool), and the task moves to Done.

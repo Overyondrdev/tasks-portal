@@ -1,4 +1,4 @@
-// Marketing Requests → Yondr Tasks (docs/SPEC.md "Integrations"; README "Integrations").
+// Marketing Requests → Yondr Tasks (docs/LINKED-TOOLS.md; README "Integrations").
 //
 // When a request is approved in Marketing Requests (requests.overyondrdev.com), its Worker calls this Worker over a
 // service binding to the named entrypoint `RequestsLink` (./entrypoint.js), which ONLY a service binding can reach:

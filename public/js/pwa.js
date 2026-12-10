@@ -85,6 +85,16 @@ export async function currentSubscription() {
  */
 export async function enablePush(api, key) {
   if (!pushSupported() || !key) return false;
+  // Some browsers (no push service, e.g. a locked-down or headless one) never answer: give up after 15 seconds.
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('This browser couldn’t set up notifications. Try Chrome or Edge on a computer.')), 15000); });
+  try { return await Promise.race([subscribePush(api, key), late]); } catch (e) {
+    // Browser errors ("Registration failed - permission denied", AbortError…) in plain words; our API's own stay.
+    if (e && e.status) throw e;
+    throw new Error('This browser couldn’t set up notifications. Check that notifications are allowed for this site, or try Chrome or Edge on a computer.');
+  } finally { clearTimeout(timer); }
+}
+async function subscribePush(api, key) {
   if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') return false;
   const reg = (await navigator.serviceWorker.getRegistration('/')) || (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
   await navigator.serviceWorker.ready;

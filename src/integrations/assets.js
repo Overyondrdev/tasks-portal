@@ -1,4 +1,4 @@
-// Asset Library reviews on tasks (docs/SPEC.md "Integrations"; README "Integrations").
+// Asset Library reviews on tasks (docs/LINKED-TOOLS.md; README "Integrations").
 //
 // A task can link to an Asset Library asset (paste its link, or pick from recent assets the person can see). The link
 // is a linked item (docs/SPEC.md "Linked items": type 'asset', ref_id = the asset id). The task shows the asset's
@@ -18,7 +18,7 @@
 // so nothing can loop.
 //
 // No unattended (cron) check: the review state lives in the feedback tool, which answers only for a signed-in person,
-// and this Worker holds nobody's session. docs/SPEC.md "Integrations" has the option (a binding-only entrypoint there).
+// and this Worker holds nobody's session. docs/LINKED-TOOLS.md has the option (a binding-only entrypoint there).
 import { taskAccess } from '../access.js';
 import { bad, HttpError } from '../http.js';
 import { notifyTask } from '../inbox.js';

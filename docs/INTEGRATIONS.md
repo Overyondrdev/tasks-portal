@@ -1,96 +1,164 @@
-# Yondr Tasks: integrations (spec)
+# Connecting Slack and Google Calendar to Yondr Tasks
 
-Two integrations, approved by the owner (Dec 2026). Code: `src/integrations/` (server), `public/js/integrations.js`
-(page). Both build on the linked-item contract in docs/SPEC.md "Linked items". Tests: `test/integrations.test.js`.
+Marketing Requests and the Asset Library (Yondr's own tools, no setup for IT) are in [LINKED-TOOLS.md](LINKED-TOOLS.md).
 
-## 1. Marketing Requests → Tasks
+For the IT admin. Both are already built into Yondr Tasks and **switched off**. This page says exactly what to set up,
+where to paste each value, and how to check it works. Allow about 20 minutes for Slack and 5 for calendars.
 
-**When a request is approved** in Marketing Requests (by its approver, or automatically when its type needs no
-approval), it becomes a **project** here:
+You need:
 
-| What | Where it goes |
+- Admin rights in the Yondr Slack workspace (to create and install an app).
+- Someone who can run `npx wrangler secret put` for the Cloudflare account that hosts Yondr Tasks (the hub session
+  or the platform owner). You never send a secret by chat or email: you paste it into that command's prompt.
+- An **app owner** in Yondr Tasks (Settings → For app owners) to switch each feature on at the end.
+
+Addresses used below:
+
+| | Live | Staging (test copy, fictional people) |
+| --- | --- | --- |
+| App | `https://tasks.overyondrdev.com` | `https://staging-tasks.overyondrdev.com` |
+| Worker (for `wrangler secret put`) | `yondr-tasks` | `yondr-tasks-staging` (add `--env staging`) |
+
+Test on staging first if you can: create a second Slack app for it (same steps, staging addresses).
+
+---
+
+## 1. Slack
+
+What people get once it is on:
+
+- **`/task Send the deck fri #sales !high`** adds a task to their own list in Yondr Tasks, with the date, tags and
+  priority picked out, and replies privately with a link.
+- **"Create task from message"** in any message's **⋯ → More message shortcuts** turns that message into a task
+  (the text, plus a link back to the message).
+- **Alerts as Slack DMs:** in Yondr Tasks Settings, each person can choose to get their "needs you" alerts (assigned
+  to them, @mentioned) as a direct message instead of an email. Same rules as email: only if unseen in the app after
+  10 minutes, bundled, never in their quiet hours.
+
+How it stays safe: every request from Slack is checked against the app's **signing secret** before anything is read
+(and refused if it is more than 5 minutes old). Slack users are matched to Yondr Tasks by the email on their Slack
+profile, which must be an `@overyondr.com` address of someone who already uses Yondr Tasks. Tasks only ever go to
+that person's own list.
+
+### 1.1 Create the app from the manifest
+
+1. Go to **https://api.slack.com/apps** → **Create New App** → **From an app manifest**.
+2. Pick the **Yondr** workspace → **Next**.
+3. Choose the **JSON** tab, delete what is there, and paste the whole of
+   [`slack/manifest.json`](../slack/manifest.json) from this repository. (For staging, first replace
+   `tasks.overyondrdev.com` with `staging-tasks.overyondrdev.com` in both URLs, and the name with
+   "Yondr Tasks (staging)".)
+4. **Next** → check the summary → **Create**.
+
+The manifest sets everything: the `/task` command, the message shortcut, interactivity, and these bot scopes:
+
+| Scope | Why |
 | --- | --- |
-| Workspace | Settings → Integrations (app owners and admins): `requests_workspace_id`. Not set: Requests waits and retries |
-| Template | Settings → Integrations, one for every type (`requests_templates['*']`) and optionally per request type (`requests_templates[<type_id>]`); default Campaign launch. Built-in or a saved template of that workspace |
-| Name, due date | the request's title and due date (project due date, and the Deliver task's) |
-| Brief | read only, folded at the top of the project: **Brief from Marketing Requests** (label/value lines as approved) |
-| Files | links only: a request file opens in Marketing Requests (its own permission check); an Asset Library reference opens in the library. Also linked items on the Deliver task (`file`, `asset`), with the request itself (`request`) |
-| People | first assignee = project Admin and assignee of **Deliver: <title>** (top, high priority); other assignees = Members and collaborators; requester = Viewer and collaborator on the Deliver task; approver = recorded as the creator, Viewer |
+| `commands` | the `/task` command and the message shortcut |
+| `chat:write` | reply to the person, and send alert DMs |
+| `im:write` | open a direct message with a person for their alerts |
+| `users:read` | look up who ran the command |
+| `users:read.email` | match their Slack account to their Yondr email |
 
-A later assignment in Requests (Assign, Start work, the type's default owner) is sent again and joins the same project.
+### 1.2 Install it
 
-**How it connects.** Requests calls over its `TASKS` service binding (production `yondr-tasks`, staging
-`yondr-tasks-staging`) to the named entrypoint **`RequestsLink`** (`src/integrations/entrypoint.js`, exported from
-`src/index.js`). Cloudflare routes the public hostname to the default export only, so a named entrypoint is reachable
-**only** by a Worker with a binding to it: that is the trust, with no token or secret.
+1. In the app's settings, **Install App** (left menu) → **Install to Yondr** → **Allow**.
+2. Still on **Install App**, copy the **Bot User OAuth Token** (it starts with `xoxb-`). Keep the page open.
 
-- `POST /link/requests` `{ link_id, request_ref, title, url, type_id, type_name, due_date, requester, approver,
-  assignees[], brief[{label,value}], files[{kind: file|library, name, url, asset_id?}] }` → `201 { project_id,
-  created: true, url }`, or `200 { …, created: false }` for a request it already has (same project, new people and
-  files added). `409 { code: 'not_configured' }` until a workspace is chosen; Requests retries.
-- `GET /link/requests/<link_id>/status` → `{ project_id, complete, percent, completed_at }` (no titles, no people).
-- Anything else through the entrypoint goes to the normal app unchanged (sign-in, CSRF, roles).
+### 1.3 Copy the signing secret
 
-**Why Worker to Worker for creation, not the approver's own session** (the brief allowed either, with a reason): the
-approver is usually the requester's manager, who is not in the marketing workspace here and could not create a project
-there; and when Tasks can't be reached at the approval moment, Requests retries later from its cron or a page view,
-when nobody's session is at hand. The owners and admins of Tasks decide where requests land; the approver is recorded.
-The old person-path `POST /api/integrations/requests` (phase 1 seam) is unchanged.
+**Basic Information** → **App Credentials** → **Signing Secret** → **Show** → copy.
 
-**Idempotent.** Requests makes one random `link_id` per request (its `tasks_links`), stored here as
-`projects.source_ref` (unique with `source = 'requests'`) and in `request_links`. Retries and re-sends answer with
-the same project; a request number reused after a staging reset never picks up an old project.
+### 1.4 Paste both secrets into Yondr Tasks
 
-**Progress back.** The request page in Requests shows a *Yondr Tasks* card: status (Planned / In progress / Complete /
-Archived), % done, done of total, next due date and **Open in Tasks**. Requests reads
-`GET /api/integrations/requests/<link_id>/progress` **as the viewer** (their `yondr_session` forwarded over the
-binding); 404 unless they can see the project here, and then the card shows the request's own status. Progress counts
-the project's top-level tasks; the next occurrence of a recurring task doesn't keep a project open.
+Whoever has Cloudflare access runs these in the `tasks-portal` repository, pasting each value when asked (it is
+never shown or stored anywhere else):
 
-**Complete → "ready to deliver"** (decision): when every task is done, the request is marked *ready to deliver* and
-its assignee is told (action needed); the request does **not** move to Delivered by itself. Delivery in Requests needs
-the work (files or a link) and the requester's acceptance, which a finished task list doesn't carry; the assignee
-confirms with Send for review or Mark delivered. If the project reopens, the mark is cleared.
+```
+npx wrangler secret put SLACK_SIGNING_SECRET      # paste the Signing Secret
+npx wrangler secret put SLACK_BOT_TOKEN           # paste the xoxb- Bot User OAuth Token
+```
 
-**Tasks unreachable**: the approval still succeeds; Requests queues the creation and retries (1, 5, 15, 60 minutes,
-then hourly; failed after 24 tries, with a note for leads), never duplicating (link_id).
+For staging, add `--env staging` to each line.
 
-## 2. Asset Library reviews on tasks
+### 1.5 Switch it on and check
 
-A task can link to an **Asset Library asset**: paste its link (`https://assets.overyondrdev.com/a/<id>/…`) or pick
-from recent assets the person can see there (**Link an asset** in the task's *Asset Library* section). It is a linked
-item (`type: 'asset'`, `ref_id` = the asset id). The section shows the thumbnail (proxied:
-`/api/integrations/assets/<id>/thumb`), the version (v2 of 3), the review state (In review / Changes requested /
-Approved), the comment count, and **Review in Asset Library** (the asset page's review viewer, `#review`).
+1. An app owner opens Yondr Tasks → **Settings** → **For app owners** → ticks **Slack**. (The box is greyed out until
+   both secrets exist.)
+2. In Slack, in any channel, type `/task Try Yondr Tasks tomorrow` and send. You should get a private reply:
+   *Added "Try Yondr Tasks" to your tasks, due tomorrow*, with a link.
+3. On any message: **⋯ → More message shortcuts → Create task from message**. A private reply links to the new task.
+4. In Yondr Tasks → **Settings**, the **Slack** section now offers "Send 'needs you' alerts to me in Slack instead of
+   email".
 
-Read over the `ASSETS` service binding (production `yondr-asset-library`, staging its twin) **as the person** (only
-their `yondr_session` is forwarded): asset-library `GET /api/linked/assets/<id>` and `GET /api/linked/assets?q=`
-(asset-library README "Yondr Tasks: linked assets"). The library answers only what that person may see there and never
-gives a download URL for anything unpublished; it takes the review state from the feedback tool (where the review
-lives), asked as the same person, or else from its own workflow.
+If `/task` answers "*doesn't know your Slack account yet*": that person's Slack profile email isn't their
+`@overyondr.com` address, or they haven't signed in to Yondr Tasks yet. If Slack shows "*dispatch_failed*", check
+the URLs in the app's settings (**Slash Commands** and **Interactivity & Shortcuts**) match the table above.
 
-**The review result moves the task**:
+### Turning Slack off
 
-| Result (for the asset's current version) | The task |
-| --- | --- |
-| Approved | moves to **Done**, activity line "Asset Library review: Approved (v3) on …, so it moved the task to Done" |
-| Changes requested | moves back to **Doing**; its assignee gets an Inbox item ("Asset Library review asked for changes") |
+Untick **Slack** in Settings → For app owners (instant). To disconnect for good, also remove the app in Slack
+(**Settings & administration → Manage apps**) and delete both secrets (`npx wrangler secret delete SLACK_BOT_TOKEN`,
+then `SLACK_SIGNING_SECRET`).
 
-- **When**: on view, as whoever looks: opening the task, the task panel's 20-second refresh while it is open
-  (`GET /api/tasks/:id/assets`, at most every 15 s per task in the page). The actor is "Asset Library".
-- **Never loops**: each review result (state, version, time) moves a task at most once (`asset_watch.applied`, claimed
-  atomically); moving the task makes no new review result.
-- **Never over a person**: if someone moved the task's status after the result, it stays where they put it (and that
-  result is used up). Results from before the link was made don't count (the link records the state it saw).
-- **An approval of an older version** (a newer version was uploaded since) doesn't count.
-- **No scheduled check** (decision): the review state lives in the feedback tool, which answers only for a signed-in
-  person, and this Worker holds nobody's session; the existing cron therefore has nothing it may ask. Option for the
-  owner: a binding-only entrypoint in yondr-feedback (no secret) answering an asset's review state, which the existing
-  15-minute cron could then check unattended.
+---
 
-## Staging
+## 2. Google Calendar
 
-`env.staging` binds `yondr-asset-library-staging` and `yondr-marketing-requests-staging`. So that the other twins'
-fictional people can use the integrations end to end, the staging twin also accepts their test sessions (public keys
-`STAGING_REQUESTS_TEST_JWK`, `STAGING_FEEDBACK_TEST_JWK`; only their listed people; `src/integrations/staging-peers.js`;
-never in production, `scripts/staging-rules.mjs`).
+### 2.1 The no-admin way (built, recommended): a private calendar link per person
+
+Each person can make a private **iCal link** of their own tasks and subscribe to it in Google Calendar (or Outlook,
+or Apple Calendar). Tasks with a due date appear as all-day events on that day; tasks with a go-live date appear as
+"Goes live (Email): …" on that day. Only the person's own open tasks, in projects they can still see. No Google admin
+setup and no Google account access are needed.
+
+To switch it on: an app owner ticks **Calendar links** in Yondr Tasks → **Settings** → **For app owners**.
+
+Then each person:
+
+1. Yondr Tasks → **Settings** → **Your calendar** → **Make my calendar link** → **Copy link**.
+2. Google Calendar on a computer → **Other calendars** (left) → **+** → **From URL** → paste → **Add calendar**.
+
+Good to know:
+
+- Google refreshes subscribed calendars on its own schedule, usually every few hours, so a change in Yondr Tasks can
+  take that long to show. (Outlook and Apple Calendar refresh more often.)
+- The link is the key: anyone who has it can see that person's task names and dates. It is shown once; only a hash is
+  stored. **Make a new link** stops the old one at once; **Turn it off** stops it altogether.
+- Workspace admins can block subscribing to outside calendars in Google Admin (Apps → Google Workspace → Calendar →
+  Sharing settings). If "From URL" is missing for people, that setting is why.
+
+### 2.2 The admin way (designed, not built): two-way push sync
+
+Only if the team wants changes to appear in Google Calendar within seconds, or wants to drag events in Google
+Calendar and have the task move. It needs Google Workspace admin work and more permissions, so it is not built until
+someone asks for it. The design:
+
+- **Google Cloud project** "Yondr Tasks", with the **Google Calendar API** enabled.
+- **A service account with domain-wide delegation**, limited to the scope
+  `https://www.googleapis.com/auth/calendar.events` (only events; not settings, not other calendars' sharing).
+  A Workspace super admin authorises its client ID in **Admin console → Security → Access and data control → API
+  controls → Domain-wide delegation**.
+- Yondr Tasks would create one secondary calendar per person called "Yondr Tasks" (so it never touches their own
+  events), and write each assigned task with a date as an event there, updating or removing it when the task changes.
+  Event IDs would be stored per task; nothing else from Google is read.
+- Secret: `GOOGLE_SERVICE_ACCOUNT_JSON` (the service account key, pasted with `wrangler secret put`). Owner switch:
+  "Calendar sync" in Settings → For app owners. People could opt out in their own Settings.
+- Two-way (dragging in Google moves the task) would add a Calendar push channel per person
+  (`events.watch`, renewed weekly) to a new signed endpoint. One-way is the sensible first step.
+
+Why not the ordinary "Sign in with Google" (OAuth per person) instead: each person would have to grant access and
+re-grant it when tokens lapse, and the app would hold a refresh token per person. The service account keeps that in
+one revocable place that IT controls. The iCal link above needs neither, which is why it is the default.
+
+---
+
+## Secrets summary
+
+| Secret | Where | From |
+| --- | --- | --- |
+| `SLACK_SIGNING_SECRET` | `yondr-tasks` (and `--env staging` for the staging app) | Slack app → Basic Information → Signing Secret |
+| `SLACK_BOT_TOKEN` | same | Slack app → Install App → Bot User OAuth Token (`xoxb-…`) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | only if push sync (2.2) is ever built | Google Cloud → service account → Keys |
+
+Nothing else is needed for the calendar link (2.1).

@@ -185,8 +185,8 @@ function draw({ focusTitle = false, keep = true } = {}) {
         <p class="hint">Collaborators get replies and changes in their Inbox.</p>`)}
     </div>
 
-    ${d.links && d.links.length ? html`<section class="pane-sec" aria-labelledby="h-links"><div class="sec-head"><h3 id="h-links">Linked</h3><span class="count-pill">${d.links.length}</span></div>
-      <ul class="links">${d.links.map((l) => html`<li><span class="lk-type">${LINK_LABEL[l.type] || l.type}</span><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title}<span class="sr"> (opens in a new tab)</span>${icon('external', 13)}</a>
+    ${genericLinks().length ? html`<section class="pane-sec" aria-labelledby="h-links"><div class="sec-head"><h3 id="h-links">Linked</h3><span class="count-pill">${genericLinks().length}</span></div>
+      <ul class="links">${genericLinks().map((l) => html`<li><span class="lk-type">${LINK_LABEL[l.type] || l.type}</span><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title}<span class="sr"> (opens in a new tab)</span>${icon('external', 13)}</a>
         ${l.status ? html`<span class="lk-status">${l.status}</span>` : ''}${edit ? html`<button type="button" class="icon-btn xs" data-unlink="${l.id}" aria-label="Remove the link to ${l.title}">${icon('x', 12)}</button>` : ''}</li>`)}</ul></section>` : ''}
 
     <section class="pane-sec" aria-labelledby="h-desc"><div class="sec-head"><h3 id="h-desc">Description</h3>${edit && !pane.dataset.editingDesc ? html`<button type="button" class="linkish" data-edit-desc>${t.description ? 'Edit' : 'Add'}</button>` : ''}</div>
@@ -239,6 +239,10 @@ function draw({ focusTitle = false, keep = true } = {}) {
   if (focusTitle) (ta || pane.querySelector('[data-close]')).focus();
   else if (active && pane.querySelector(`#${CSS.escape(active)}`)) pane.querySelector(`#${CSS.escape(active)}`).focus();
 }
+
+/** Linked items shown in the generic "Linked" list. Asset Library assets have their own richer section
+ * (src/integrations/, the Asset Library integration), so they are left out here and never show twice. */
+const genericLinks = () => (d.links || []).filter((l) => l.type !== 'asset');
 
 /** A custom field's editor in the panel (or its value, read-only). */
 function customEditor(f, v, edit) {
