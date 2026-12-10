@@ -1,0 +1,302 @@
+// Marketing Requests → Yondr Tasks (docs/SPEC.md "Integrations"; README "Integrations").
+//
+// When a request is approved in Marketing Requests (requests.overyondrdev.com), its Worker calls this Worker over a
+// service binding to the named entrypoint `RequestsLink` (./entrypoint.js), which ONLY a service binding can reach:
+//   POST /link/requests                  make the request's project (or update it: same link_id, same project)
+//   GET  /link/requests/<link_id>/status { complete, percent } for "ready to deliver" (no titles, no people)
+// and, as the person viewing the request (their own yondr_session, through the same binding to the normal app):
+//   GET  /api/integrations/requests/<link_id>/progress   status, % done, next due date; 404 if they can't see it here
+//
+// Who acts: creation is Worker to Worker, not the approver's own session. The approver is usually the requester's
+// manager and has no place in the marketing workspace here, and Requests retries later (cron, page views) when nobody's
+// session is at hand. Instead, the owners and admins of Yondr Tasks decide where requests land (Settings → Integrations:
+// the workspace, and a template per request type); the project is created there on the approver's behalf
+// (created_by = the approver, who becomes a Viewer; activity shows them).
+//
+// Idempotent on link_id (Requests makes one random id per request): projects.source = 'requests', source_ref = link_id
+// (unique index), plus request_links. A retry or a re-send answers with the same project, never a second one.
+import { projectAccess } from '../access.js';
+import { bad, forbidden, HttpError, notFound } from '../http.js';
+import { createProject, myWorkspaces, setProjectMember, templates as listTemplates } from '../projects.js';
+import { createTask, updateTask } from '../tasks.js';
+import { builtIn } from '../templates.js';
+import { audit, cleanEmails, nowIso, parseJson, str } from '../util.js';
+import { isIsoDate } from '../../public/js/dates.js';
+import { upsertLink } from '../links.js';
+import { rememberAsset } from './assets.js';
+
+const LINK_RE = /^[\w-]{8,60}$/;
+const REF_RE = /^[\w.:-]{1,40}$/;
+const URL_RE = /^https:\/\/([\w-]+\.)*overyondrdev\.com\/[^\s"'<>]*$/;
+export const DEFAULT_TEMPLATE = 'campaign';
+
+export async function getSetting(env, key) {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first();
+  return row ? row.value : null;
+}
+async function putSetting(env, user, key, value) {
+  await env.DB.prepare(`INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`).bind(key, value, user.email, nowIso()).run();
+}
+const appUrl = (env, path) => `${String(env.APP_URL || 'https://tasks.overyondrdev.com').replace(/\/+$/, '')}${path}`;
+
+/** The project's people, as the integration acts: an app-owner-level actor recorded as the approver. */
+function actorFor(email) {
+  return { email, name: null, app: 'owner', integration: 'requests' };
+}
+
+/** Clean what Requests sent. Pure. */
+export function cleanRequest(b, env = {}) {
+  if (!b || typeof b !== 'object') throw bad('Send a JSON object.');
+  const link = str(b.link_id, 60);
+  if (!LINK_RE.test(link)) throw bad('link_id is required.');
+  const ref = str(b.request_ref, 40);
+  if (!REF_RE.test(ref)) throw bad('request_ref is required.');
+  const title = str(b.title, 120);
+  if (!title) throw bad('title is required.');
+  const [approver] = cleanEmails(b.approver || [], env);
+  if (!approver) throw bad('approver is required.');
+  const lines = (v, max) => (Array.isArray(v) ? v : []).slice(0, max);
+  return {
+    link_id: link, request_ref: ref, title,
+    url: typeof b.url === 'string' && URL_RE.test(b.url) ? b.url.slice(0, 500) : null,
+    type_id: /^[\w-]{1,40}$/.test(String(b.type_id || '')) ? b.type_id : null,
+    type_name: str(b.type_name, 80) || null,
+    due_date: isIsoDate(b.due_date) ? b.due_date : null,
+    requester: cleanEmails(b.requester || [], env)[0] || null,
+    approver,
+    assignees: cleanEmails(lines(b.assignees, 10), env),
+    brief: lines(b.brief, 60).map((l) => ({ label: str(l && l.label, 200), value: str(l && l.value, 4000) })).filter((l) => l.label && l.value),
+    files: lines(b.files, 50).map((f) => {
+      const url = typeof (f && f.url) === 'string' && URL_RE.test(f.url) ? f.url.slice(0, 500) : null;
+      const asset = f && f.kind === 'library' && /^[a-z0-9]{1,40}$/.test(String(f.asset_id || '')) ? f.asset_id : null;
+      return url ? { kind: asset ? 'library' : 'file', name: str(f.name, 200) || 'File', url, ...(asset ? { asset_id: asset } : {}) } : null;
+    }).filter(Boolean),
+  };
+}
+
+/** The template for a request type: the owners' choice, the '*' default, else Campaign launch. */
+export function templateFor(map, typeId) {
+  return (typeId && map && map[typeId]) || (map && map['*']) || DEFAULT_TEMPLATE;
+}
+
+async function addPerson(env, actor, projectId, email, role) {
+  if (!email) return;
+  const cur = await env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND email = ?').bind(projectId, email).first();
+  const rank = { viewer: 1, member: 2, admin: 3 };
+  if (cur && rank[cur.role] >= rank[role]) return;
+  await setProjectMember(env, actor, projectId, { email, role });
+}
+
+/** POST /link/requests: make (or update) the request's project. Answers { project_id, created, url }. */
+export async function linkRequest(env, ctx, body) {
+  const b = cleanRequest(body, env);
+  const existing = await env.DB.prepare('SELECT * FROM request_links WHERE link_id = ?').bind(b.link_id).first();
+  if (existing) return updateLinked(env, ctx, existing, b);
+  const made = await env.DB.prepare("SELECT id FROM projects WHERE source = 'requests' AND source_ref = ?").bind(b.link_id).first();
+  if (made) throw new HttpError(409, 'That project is still being set up. Try again in a moment.', { code: 'in_progress' });
+
+  const workspaceId = await getSetting(env, 'requests_workspace_id');
+  if (!workspaceId) throw new HttpError(409, 'No workspace is set for Marketing Requests yet (Settings → Integrations).', { code: 'not_configured' });
+  const map = parseJson(await getSetting(env, 'requests_templates'), {});
+  const tpl = templateFor(map, b.type_id);
+  const actor = actorFor(b.approver);
+  const description = [
+    `From Marketing Requests: ${b.request_ref}${b.type_name ? ` (${b.type_name})` : ''}.`,
+    b.url ? `Request: ${b.url}` : '',
+    'The brief and the files are under “Brief from Marketing Requests” at the top of this project.',
+  ].filter(Boolean).join('\n');
+  let id;
+  try {
+    ({ id } = await createProject(env, actor, {
+      workspace_id: workspaceId, name: b.title, template: builtIn(tpl) || /^[a-z0-9]{6,40}$/.test(tpl) ? tpl : DEFAULT_TEMPLATE,
+      description, source: 'requests', source_ref: b.link_id,
+    }));
+  } catch (e) {
+    // Another call for the same request won the race (unique index on source, source_ref): answer with its project.
+    const won = await env.DB.prepare("SELECT id FROM projects WHERE source = 'requests' AND source_ref = ?").bind(b.link_id).first();
+    if (won) throw new HttpError(409, 'That project is still being set up. Try again in a moment.', { code: 'in_progress' });
+    throw e;
+  }
+  const ts = nowIso();
+  if (b.due_date) await env.DB.prepare('UPDATE projects SET due_date = ? WHERE id = ?').bind(b.due_date, id).run();
+  // People: the first assignee runs the project (admin), other assignees are members, the requester follows it
+  // (viewer), the approver is recorded and can follow it (viewer).
+  const [lead, ...others] = b.assignees;
+  if (lead) await addPerson(env, actor, id, lead, 'admin');
+  for (const e of others) await addPerson(env, actor, id, e, 'member');
+  if (b.requester) await addPerson(env, actor, id, b.requester, 'viewer');
+  // The approver was added as admin by createProject; keep them as a viewer unless they are also doing the work.
+  if (!b.assignees.includes(b.approver)) await env.DB.prepare("UPDATE project_members SET role = 'viewer' WHERE project_id = ? AND email = ?").bind(id, b.approver).run();
+
+  const deliver = await createTask(env, ctx, actor, {
+    project_id: id, title: `Deliver: ${b.title}`.slice(0, 300), position: 'top', assignee: lead || null, due_date: b.due_date, priority: 'high',
+    description: [`The brief and the files are on the project (Brief from Marketing Requests).`, b.url ? `Request ${b.request_ref}: ${b.url}` : ''].filter(Boolean).join('\n\n'),
+  });
+  const follow = [b.requester, ...others].filter(Boolean);
+  if (follow.length) {
+    await env.DB.batch(follow.map((e) => env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(deliver.id, e, b.approver, ts)));
+  }
+  await env.DB.prepare(`INSERT INTO request_links (link_id, project_id, request_ref, request_url, type_id, type_name, deliver_task_id, brief, files, requester,
+    approver, assignees, due_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(b.link_id, id, b.request_ref, b.url, b.type_id, b.type_name, deliver.id, JSON.stringify(b.brief), JSON.stringify(b.files), b.requester,
+      b.approver, JSON.stringify(b.assignees), b.due_date, ts, ts).run();
+  await linkItems(env, actor, deliver.id, b);
+  await audit(env.DB, b.approver, 'integration.requests.create', id, { request: b.request_ref, template: tpl, via: 'marketing-requests' });
+  return [{ project_id: id, created: true, url: appUrl(env, `/p/${id}`) }, 201];
+}
+
+/** The request, its files and its Asset Library references as linked items on the Deliver task (docs/SPEC.md). */
+async function linkItems(env, actor, taskId, b) {
+  if (b.url) await upsertLink(env, actor, taskId, { type: 'request', ref_id: b.request_ref, url: b.url, title: b.title, status: 'Approved' });
+  for (const f of b.files) {
+    if (f.kind === 'library') {
+      await upsertLink(env, actor, taskId, { type: 'asset', ref_id: f.asset_id, url: f.url, title: f.name });
+      await rememberAsset(env, taskId, f.asset_id, b.approver);
+    } else {
+      const ref = (f.url.match(/\/api\/files\/([\w-]{1,80})$/) || [])[1];
+      if (ref) await upsertLink(env, actor, taskId, { type: 'file', ref_id: ref, url: f.url, title: f.name });
+    }
+  }
+}
+
+/** A re-send for a request that already has its project: new assignees join, new files are linked. */
+async function updateLinked(env, ctx, row, b) {
+  const project = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(row.project_id).first();
+  const out = { project_id: row.project_id, created: false, url: appUrl(env, `/p/${row.project_id}`) };
+  if (!project || project.trashed_at) return out;
+  const actor = actorFor(b.approver);
+  const had = parseJson(row.assignees, []);
+  const fresh = b.assignees.filter((e) => !had.includes(e));
+  for (const e of fresh) await addPerson(env, actor, project.id, e, had.length ? 'member' : 'admin');
+  if (fresh.length && row.deliver_task_id) {
+    const t = await env.DB.prepare('SELECT assignee_email, trashed_at FROM tasks WHERE id = ?').bind(row.deliver_task_id).first();
+    if (t && !t.trashed_at && !t.assignee_email) await updateTask(env, ctx, actor, row.deliver_task_id, { assignee: fresh[0] });
+  }
+  if (b.requester && b.requester !== row.requester) await addPerson(env, actor, project.id, b.requester, 'viewer');
+  if (row.deliver_task_id) await linkItems(env, actor, row.deliver_task_id, b).catch((e) => console.error('request links', e && e.message));
+  await env.DB.prepare('UPDATE request_links SET assignees = ?, files = ?, brief = ?, updated_at = ? WHERE link_id = ?')
+    .bind(JSON.stringify([...new Set([...had, ...b.assignees])]), JSON.stringify(b.files), JSON.stringify(b.brief), nowIso(), row.link_id).run();
+  return out;
+}
+
+/** Done / total over the project's top-level tasks (not counting a recurring task's next occurrence), and the next open due date. */
+export async function projectStats(env, projectId) {
+  // The next one of a recurring series (made when the previous one is done) doesn't keep a project open forever.
+  const [counts, next] = await env.DB.batch([
+    env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END) AS done, MAX(completed_at) AS last_done
+      FROM tasks WHERE project_id = ? AND parent_id IS NULL AND trashed_at IS NULL
+      AND NOT (completed_at IS NULL AND series_id IS NOT NULL AND series_id != id)`).bind(projectId),
+    env.DB.prepare(`SELECT title, due_date FROM tasks WHERE project_id = ? AND parent_id IS NULL AND trashed_at IS NULL AND completed_at IS NULL AND due_date IS NOT NULL
+      ORDER BY due_date, rank LIMIT 1`).bind(projectId),
+  ]);
+  const c = counts.results[0] || {};
+  const total = Number(c.total) || 0;
+  const done = Number(c.done) || 0;
+  return { total, done, percent: total ? Math.round((done / total) * 100) : 0, complete: total > 0 && done === total, completed_at: total > 0 && done === total ? c.last_done : null,
+    next_due: next.results[0] ? { date: next.results[0].due_date, title: next.results[0].title } : null };
+}
+export function statusLabel(p, s) {
+  if (p.trashed_at) return 'Cancelled';
+  if (p.archived_at) return s.complete ? 'Complete' : 'Archived';
+  if (s.complete) return 'Complete';
+  if (!s.done) return 'Planned';
+  return 'In progress';
+}
+
+/** GET /link/requests/<link_id>/status (Worker to Worker): only whether it is complete. */
+export async function requestStatus(env, linkId) {
+  if (!LINK_RE.test(String(linkId || ''))) throw notFound();
+  const row = await env.DB.prepare('SELECT project_id FROM request_links WHERE link_id = ?').bind(linkId).first();
+  if (!row) throw notFound();
+  const s = await projectStats(env, row.project_id);
+  return { project_id: row.project_id, complete: s.complete, percent: s.percent, completed_at: s.completed_at };
+}
+
+/** GET /api/integrations/requests/<link_id>/progress: as the person; 404 unless they can see the project here. */
+export async function requestProgress(env, user, linkId) {
+  if (!LINK_RE.test(String(linkId || ''))) throw notFound();
+  const row = await env.DB.prepare('SELECT project_id FROM request_links WHERE link_id = ?').bind(linkId).first();
+  if (!row) throw notFound();
+  const { project } = await projectAccess(env, user, row.project_id); // 404 when they can't see it
+  const s = await projectStats(env, project.id);
+  return { project_id: project.id, url: appUrl(env, `/p/${project.id}`), name: project.name, status: statusLabel(project, s), ...s };
+}
+
+/** GET /api/integrations/projects/<id>/request: the brief and files for the project page (anyone who can see it). */
+export async function projectRequest(env, user, projectId) {
+  await projectAccess(env, user, projectId);
+  const row = await env.DB.prepare('SELECT * FROM request_links WHERE project_id = ?').bind(projectId).first();
+  if (!row) throw notFound('This project didn’t come from Marketing Requests.');
+  return {
+    request: { ref: row.request_ref, url: row.request_url, type_name: row.type_name, due_date: row.due_date, requester: row.requester, approver: row.approver,
+      brief: parseJson(row.brief, []), files: parseJson(row.files, []), deliver_task_id: row.deliver_task_id, approved_at: row.created_at },
+  };
+}
+
+// ---------------------------------------------------------------- Settings → Integrations (owners and admins)
+
+const canSet = (user) => user.app === 'owner' || user.app === 'admin';
+
+/** The request types, from Marketing Requests as this person (its GET /api/catalog), or none if it can't answer. */
+async function requestTypes(env, request) {
+  const binding = env.REQUESTS;
+  const cookie = String((request && request.headers.get('cookie')) || '').split(/;\s*/)
+    .filter((c) => ['yondr_session', ...(env.STAGING === '1' ? ['yondr_test_session'] : [])].includes(c.split('=')[0].trim())).join('; ');
+  if (!binding || typeof binding.fetch !== 'function' || !cookie) return null;
+  try {
+    const res = await binding.fetch(new Request('https://requests.overyondrdev.com/api/catalog', { headers: { cookie, accept: 'application/json', 'user-agent': 'yondr-tasks' }, signal: AbortSignal.timeout(2500) }));
+    if (!res.ok) return null;
+    const b = await res.json().catch(() => null);
+    return b && Array.isArray(b.types) ? b.types.filter((t) => t && /^[\w-]{1,40}$/.test(String(t.id))).map((t) => ({ id: t.id, name: str(t.name, 80) || t.id })).slice(0, 100) : null;
+  } catch { return null; }
+}
+
+/** GET /api/integrations/settings */
+export async function getIntegrationSettings(env, user, request, workspaceParam) {
+  if (!canSet(user)) throw forbidden('Only owners and admins of Yondr Tasks can change integrations.');
+  const workspaceId = await getSetting(env, 'requests_workspace_id');
+  const ws = workspaceParam || workspaceId;
+  const [workspaces, types, tpls] = await Promise.all([
+    myWorkspaces(env, user), requestTypes(env, request), ws ? listTemplates(env, user, ws).catch(() => ({ templates: [] })) : Promise.resolve(null),
+  ]);
+  const { results: seen } = await env.DB.prepare('SELECT DISTINCT type_id, type_name FROM request_links WHERE type_id IS NOT NULL').all();
+  const known = types || seen.map((t) => ({ id: t.type_id, name: t.type_name || t.type_id }));
+  return {
+    requests: {
+      workspace_id: workspaceId, templates: parseJson(await getSetting(env, 'requests_templates'), {}), default_template: DEFAULT_TEMPLATE,
+      types: known, types_from: types ? 'requests' : 'seen', linked: (await env.DB.prepare('SELECT COUNT(*) AS n FROM request_links').first()).n,
+    },
+    workspaces: workspaces.map((w) => ({ id: w.id, name: w.name })),
+    templates: tpls ? tpls.templates.map((t) => ({ id: t.id, name: t.name, built_in: !!t.built_in })) : [],
+  };
+}
+
+/** PUT /api/integrations/settings { requests: { workspace_id, templates: { <type_id | '*'>: <template id> } } } */
+export async function putIntegrationSettings(env, user, request, b) {
+  if (!canSet(user)) throw forbidden('Only owners and admins of Yondr Tasks can change integrations.');
+  const r = (b && b.requests) || {};
+  if ('workspace_id' in r) {
+    const id = r.workspace_id ? str(r.workspace_id, 40) : '';
+    if (id) {
+      const w = await env.DB.prepare('SELECT id FROM workspaces WHERE id = ? AND archived_at IS NULL').bind(id).first();
+      if (!w) throw bad('Choose a workspace.');
+    }
+    await putSetting(env, user, 'requests_workspace_id', id);
+    await audit(env.DB, user.email, 'integration.requests.workspace', id || null, {});
+  }
+  if ('templates' in r) {
+    const ws = await getSetting(env, 'requests_workspace_id');
+    const allowed = new Set(ws ? (await listTemplates(env, user, ws)).templates.map((t) => t.id) : []);
+    const clean = {};
+    for (const [k, v] of Object.entries(r.templates && typeof r.templates === 'object' ? r.templates : {})) {
+      if (!/^([\w-]{1,40}|\*)$/.test(k) || typeof v !== 'string' || !v) continue;
+      if (!allowed.has(v) && !builtIn(v)) throw bad('Choose a template from this workspace.');
+      clean[k] = v;
+    }
+    await putSetting(env, user, 'requests_templates', JSON.stringify(clean));
+    await audit(env.DB, user.email, 'integration.requests.templates', null, { types: Object.keys(clean).length });
+  }
+  return getIntegrationSettings(env, user, request);
+}
+

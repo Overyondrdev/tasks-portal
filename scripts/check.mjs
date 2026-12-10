@@ -93,7 +93,11 @@ for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js')
 const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'someone@overyondr.com',
   // staging and test people (src/test-people.js, test/helpers.js)
   'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mo.member@overyondr.com', 'mae.maker@overyondr.com', 'gil.guest@overyondr.com',
-  'ada.owner@overyondr.com', 'ben.admin@overyondr.com', 'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'gus.guest@overyondr.com', 'out.sider@overyondr.com']);
+  'ada.owner@overyondr.com', 'ben.admin@overyondr.com', 'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'gus.guest@overyondr.com', 'out.sider@overyondr.com',
+  // the other staging twins' fictional people (src/integrations/staging-peers.js)
+  'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com', 'morgan.manager@overyondr.com',
+  'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com', 'kai.partnerships@overyondr.com',
+  'val.viewer@overyondr.com', 'colin.contrib@overyondr.com', 'bea.brand@overyondr.com', 'oscar.owner@overyondr.com', 'lee.libowner@overyondr.com']);
 const SQUARESPACE = /(squarespace-cdn\.com|static1\.squarespace\.com|assets\.squarespace\.com|sqspcdn\.com)/;
 for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml|txt|toml|webmanifest)$|^CODEOWNERS$|\/CODEOWNERS$/.test(f))) {
   const text = readFileSync(join(ROOT, f), 'utf8');

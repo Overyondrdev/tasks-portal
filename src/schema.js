@@ -5,10 +5,11 @@
 // nullable columns via ADDED_COLUMNS). Never drop, rename or rewrite. Nothing is hard-deleted: tasks, projects,
 // comments and attachments are archived or put in the trash (trashed_at) and can be restored.
 import { sleep } from './util.js';
+import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -289,6 +290,10 @@ export const SCHEMA = [
   // Private calendar feeds (iCal): the SHA-256 of each person's secret link. Revoked = revoked_at.
   `CREATE TABLE IF NOT EXISTS cal_feeds (hash TEXT PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)`,
   `CREATE INDEX IF NOT EXISTS cal_feeds_email ON cal_feeds(email, revoked_at)`,
+
+  // ---------------------------------------------------------------- integrations (SCHEMA_VERSION 3)
+  // Marketing Requests projects and Asset Library review results: src/integrations/schema.js.
+  ...INTEGRATION_SCHEMA,
 ];
 
 /** New nullable columns for existing tables: [table, column, type]. Added once, never removed. */

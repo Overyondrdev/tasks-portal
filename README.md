@@ -21,7 +21,8 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 | `src/comments.js` | Comments, @mentions, reactions, attachments (private R2) |
 | `src/inbox.js`, `src/prefs.js` | The Inbox (bundled, no duplicates), per-person alert settings and quiet hours |
 | `src/jobs.js`, `src/notify.js` | Background jobs (due alerts, delayed emails, digests) and the one `notify()` (Resend) |
-| `src/ops.js`, `src/integrations.js` | Ops health check and roles; Marketing Requests → project (designed, not wired) |
+| `src/ops.js`, `src/integrations.js` | Ops health check and roles; the phase 1 person-path seam `POST /api/integrations/requests` |
+| `src/integrations/`, `public/js/integrations.js` | Marketing Requests → projects (binding-only entrypoint `RequestsLink`), Asset Library reviews on tasks, Settings → Integrations (docs/INTEGRATIONS.md) |
 | `src/schema.js` | D1 schema with the stored-version gate (`SCHEMA_VERSION`): a cold start reads one row; additive only |
 | `src/staging.js`, `src/sample.js`, `src/test-people.js` | The staging twin: test sign-in, reset, sample workspace, Outbox, ribbon; fictional people |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
@@ -46,6 +47,23 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 - **People fields** use the shared directory picker (`data-people`, overyondr-website-v1 docs/PLATFORM.md §8).
   @mentions suggest only the project's people.
 - **Feedback widget** on every page (`data-project="tasks"`; the staging twin loads the feedback tool's twin).
+
+## Integrations
+
+docs/INTEGRATIONS.md has the details. In short:
+- **Marketing Requests → Tasks**: an approved request becomes a project in the workspace and template chosen in
+  Settings → Integrations (app owners and admins), with its brief (read only, top of the project), file links, due
+  date and people. Requests calls the named entrypoint `RequestsLink` over its `TASKS` binding (reachable only through
+  a service binding; no token), idempotent per request (`link_id`). The request page shows the project's progress, read
+  here as the viewer; a complete project marks the request "ready to deliver" for its assignee to confirm.
+- **Asset Library reviews on tasks**: link an asset (paste or pick); the task shows its thumbnail, version, review state
+  and comment count (read as the person over the `ASSETS` binding). Approved (current version) → Done; Changes
+  requested → Doing and the assignee is told. Once per result, never over a person's own move, never in a loop.
+- Bindings: `ASSETS` (`yondr-asset-library`), `REQUESTS` (`yondr-marketing-requests`, for its request types);
+  staging binds their twins and accepts their fictional people's test sessions (staging only).
+- API: `GET|PUT integrations/settings` · `GET integrations/requests/:link_id/progress` ·
+  `GET integrations/projects/:id/request` · `GET integrations/assets?q=` · `GET integrations/assets/:id/thumb` ·
+  `GET|POST tasks/:id/assets`. Entry point (binding only): `POST /link/requests`, `GET /link/requests/:link_id/status`.
 
 ## Develop and test
 

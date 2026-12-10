@@ -24,6 +24,8 @@ import { retry } from './util.js';
 import { loginUrl } from './yondr-session.js';
 import { slackCommand, slackInteractivity, slackOn } from './slack.js';
 import { serveFeed } from './ical.js';
+// Marketing Requests' binding-only entrypoint (src/integrations/entrypoint.js): not reachable from the internet.
+export { RequestsLink } from './integrations/entrypoint.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+|icons\/[\w.-]+|manifest\.webmanifest|sw\.js)$/;
 // auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).

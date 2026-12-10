@@ -5,7 +5,7 @@ import { dueLabel } from './dates.js';
 import { projectDot } from './taskui.js';
 
 
-const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', unblocked: 'You can start: what it waited for is done' };
+const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', changes_requested: 'Library review asked for changes', unblocked: 'You can start: what it waited for is done' };
 
 /** One short line: the newest event first ("Mo mentioned you"), then how many updates, then due dates. */
 export function describe(item, today = null) {

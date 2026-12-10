@@ -10,6 +10,7 @@ import { renderRich } from './text.js';
 import { FREQS, describeRule } from './recur.js';
 import { dueChip, completeBtn } from './taskui.js';
 import { P, popMenu } from './project.js';
+import { assetsSlot, mountTaskAssets, reviewActivity } from './integrations.js';
 
 let pane = null;
 let d = null;             // GET /api/tasks/:id
@@ -28,6 +29,7 @@ const ACTIVITY = {
   moved: () => 'moved it to another section',
   trashed: () => 'moved it to the trash',
   restored: () => 'restored it',
+  review_result: reviewActivity, // the Asset Library review moved it (js/integrations.js)
   attached: (a) => `attached ${a.detail.name}`,
   removed_file: (a) => `removed ${a.detail.name}`,
   blocked_by: () => 'added a task it waits for',
@@ -193,6 +195,8 @@ function draw({ focusTitle = false, keep = true } = {}) {
         ${edit ? html`<button type="button" class="icon-btn xs" data-unfile="${a.id}" aria-label="Remove ${a.name}">${icon('x', 12)}</button>` : ''}</li>`)}</ul>` : html`<p class="muted small">${edit ? 'Drop files here, or Attach. Up to 25 MB each.' : 'No files.'}</p>`}
     </section>
 
+    ${assetsSlot()}
+
     <section class="pane-sec feed" aria-labelledby="h-feed"><div class="sec-head"><h3 id="h-feed">Comments</h3>
       <label class="check small"><input type="checkbox" data-show-activity ${pane.dataset.activity ? raw('checked') : ''} /> Show history</label></div>
       <ol class="feed-list">${feedItems().map((it) => it.c ? commentItem(it.c) : html`<li class="act">${avatar(it.a.actor, { size: 'xs' })}<span><b>${nameOf(it.a.actor).split(' ')[0]}</b> ${ACTIVITY[it.a.action] ? ACTIVITY[it.a.action](it.a) : it.a.action} · <time datetime="${it.a.created_at}">${fmtAgo(it.a.created_at)}</time></span></li>`)}</ol>
@@ -204,6 +208,7 @@ function draw({ focusTitle = false, keep = true } = {}) {
   </div>`);
   const ta = pane.querySelector('#d-title');
   if (ta) autoGrow(ta);
+  mountTaskAssets(pane.querySelector('[data-int-assets]'), d, edit && !t.trashed_at, refresh); // js/integrations.js
   pane.querySelector('.pane-body').scrollTop = scroll;
   if (focusTitle) (ta || pane.querySelector('[data-close]')).focus();
   else if (active && pane.querySelector(`#${CSS.escape(active)}`)) pane.querySelector(`#${CSS.escape(active)}`).focus();

@@ -164,6 +164,15 @@ feedback item. Yondr Tasks only **shows** them and links out; the other tool sta
 
 Storage: table `task_links` (additive), unique index on (`task_id`, `type`, `ref_id`).
 
+## Integrations (Marketing Requests, Asset Library reviews)
+
+Wired: docs/INTEGRATIONS.md. An approved request becomes a project (workspace and template per request type in
+Settings → Integrations; brief read only; file links; people) through the binding-only entrypoint `RequestsLink`,
+idempotent per request; Requests shows progress as the viewer and marks the request "ready to deliver" when the
+project is complete. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
+current version moves the task to Done, Changes requested back to Doing (once per result, never over a person's move).
+Alert kind `changes_requested` (the assignee; Inbox only, no email).
+
 ## Phase 2 (deferred)
 
 Web Push (notifications with the app closed; needs VAPID keys), dependency arrows on the timeline, custom fields and
