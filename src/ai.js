@@ -12,11 +12,11 @@ import { appSettings } from './appsettings.js';
 import { bad, HttpError } from './http.js';
 import { namesFor } from './people.js';
 import { plainText } from '../public/js/text.js';
-import { nowIso, sha256Hex, str } from './util.js';
+import { nowIso, parseJson, sha256Hex, str } from './util.js';
 import { todayIn } from '../public/js/dates.js';
 
 export const MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
-const PROMPT_VERSION = 1;
+const PROMPT_VERSION = 2;
 const RULE = 'Use only the information given. Never add names, dates, numbers, facts or claims that are not in it. If the text is too thin, say so in one short line.';
 
 async function gate(env, user) {
@@ -82,11 +82,35 @@ export async function aiThread(env, user, b) {
   return { summary: toItems(text, 6), cached, ai_draft: true, comments: results.length, model: MODEL };
 }
 
-const ACT = {
-  created: 'added', completed: 'marked done', reopened: 'reopened', assigned: 'reassigned', moved: 'moved', trashed: 'trashed',
-  restored: 'restored', attached: 'attached a file to', changed: 'changed', blocked_by: 'set what is waited for on', auto: 'changed (automation)',
-  linked: 'linked an item to', moved_project: 'moved to another project',
-};
+const STATUS_WORD = { todo: 'To do', doing: 'Doing', review: 'Review', done: 'Done' };
+/** One factual line per history entry: who, what exactly, which task, when. */
+function line(r, who, nameOf) {
+  const d = parseJson(r.detail, {});
+  const t = `“${r.title}”`;
+  const as = r.action === 'auto' ? d.as : r.action;
+  const by = r.action === 'auto' ? 'An automation' : who;
+  switch (as) {
+    case 'created': return `${by} added ${t}`;
+    case 'completed': return `${by} marked ${t} done`;
+    case 'reopened': return `${by} reopened ${t}`;
+    case 'assigned': return d.to ? `${by} assigned ${t} to ${nameOf(d.to)}` : `${by} removed the assignee of ${t}`;
+    case 'moved': return `${by} moved ${t} to another section`;
+    case 'moved_project': return `${by} moved ${t} to ${d.to_name || 'another project'}`;
+    case 'trashed': return `${by} trashed ${t}`;
+    case 'restored': return `${by} restored ${t}`;
+    case 'attached': return `${by} attached a file to ${t}`;
+    case 'linked': return `${by} linked “${d.title}” to ${t}`;
+    case 'link_status': return `“${d.title}” on ${t} is now ${d.status || 'without a status'}`;
+    case 'changed':
+      if (d.field === 'status') return `${by} set ${t} to ${STATUS_WORD[d.to] || d.to}`;
+      if (d.field === 'due_date') return d.to ? `${by} set ${t} due ${d.to}` : `${by} removed the due date of ${t}`;
+      if (d.field === 'priority') return `${by} set ${t} to ${d.to} priority`;
+      if (d.field === 'title') return `${by} renamed a task to ${t}`;
+      if (d.field === 'description') return `${by} edited the description of ${t}`;
+      return `${by} changed ${t}`;
+    default: return `${by} updated ${t}`;
+  }
+}
 
 /**
  * What changed while I was away: other people's changes since `since` on my tasks (assigned to me or followed) or in
@@ -106,12 +130,13 @@ export async function aiCatchUp(env, user, b) {
       AND (t.assignee_email = ? OR EXISTS (SELECT 1 FROM task_followers f WHERE f.task_id = t.id AND f.email = ?)) ORDER BY a.id DESC LIMIT 120`)
       .bind(since, user.email, user.email, user.email).all()).results.filter((r) => visible.has(r.project_id));
   }
-  const names = await namesFor(env, rows.map((r) => r.actor).filter((a) => a.includes('@')));
-  const who = (a) => (a.includes('@') ? names.get(a) : 'Automation');
-  const changes = rows.map((r) => `${who(r.actor)} ${ACT[r.action] || r.action} “${r.title}” (${r.created_at.slice(0, 10)})`);
+  const emails = rows.flatMap((r) => [r.actor, parseJson(r.detail, {}).to]).filter((a) => typeof a === 'string' && a.includes('@'));
+  const names = await namesFor(env, emails);
+  const nameOf = (e) => names.get(e) || e;
+  const changes = rows.map((r) => `${line(r, r.actor.includes('@') ? nameOf(r.actor) : 'Automation', nameOf)} (${r.created_at.slice(0, 10)})`);
   if (changes.length < 6) return { changes, summary: null, since, ai_draft: false };
   const { text, cached } = await runAi(env, user, 'catch_up',
-    'You tell a marketing team member what changed on their work while they were away. Reply with 3 to 6 short bullet lines, most important first (things done, things now waiting on them, new work).',
+    'You tell a marketing team member what changed on their work while they were away. Reply with 3 to 6 short bullet lines, most important first (things done, things assigned to them, new work). Say only what the lines say.',
     `Changes, newest first:\n${changes.slice(0, 80).join('\n')}`);
   return { changes, summary: toItems(text, 6), cached, since, ai_draft: true, model: MODEL };
 }
