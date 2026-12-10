@@ -69,7 +69,7 @@ export function renderSettings(main) {
         state.me.prefs = r.prefs;
         toast(e.target.checked ? 'Desktop notifications are on for this computer.' : 'Desktop notifications are off.');
         renderSettings(main);
-      } catch (err) { e.target.checked = !e.target.checked; toast(err.message, { error: true }); }
+      } catch (err) { e.target.checked = false; toast(err.message || 'Couldn’t turn on notifications.', { error: true }); }
       return;
     }
     const body = {

@@ -5,6 +5,12 @@ Tasks as everyone's home; an Inbox that only tells you what needs you. Planned f
 (staging twin **https://staging-tasks.overyondrdev.com**), behind the shared Yondr Google sign-in. Installable as a
 desktop app from Chrome. Product spec: [docs/SPEC.md](docs/SPEC.md).
 
+**Phase 2** (PR #2): team **Workload**, a **Content calendar** across projects, ten **automation** presets per project,
+weekly **status updates** and a **Portfolio**, **custom fields**, **bulk edit** with Undo, **dependency arrows** on the
+Timeline, **desktop notifications** with the app closed (Web Push), **AI help** (Workers AI), **linked items** for the
+other Yondr tools, and **Slack** and **calendar links** (built, off until connected:
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
+
 **Status (10 Dec 2026):** the staging twin is live at https://staging-tasks.overyondrdev.com. Production resources
 exist (D1 `yondr-tasks`, R2 `yondr-tasks`, the `yondr-tasks` Worker holding only its secrets) but nothing is deployed
 there until the owner says "ship it"; the `tasks.` custom domain attaches on that first `npm run deploy`.
@@ -22,11 +28,20 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 | `src/inbox.js`, `src/prefs.js` | The Inbox (bundled, no duplicates), per-person alert settings and quiet hours |
 | `src/jobs.js`, `src/notify.js` | Background jobs (due alerts, delayed emails, digests) and the one `notify()` (Resend) |
 | `src/ops.js`, `src/integrations.js` | Ops health check and roles; Marketing Requests → project (designed, not wired) |
+| `src/links.js` | Linked items from other Yondr tools on a task (docs/SPEC.md "Linked items": the integrations' contract) |
+| `src/fields.js`, `src/bulk.js` | Custom fields per project; bulk edit and its Undo; (moving tasks between projects is in `src/tasks.js`) |
+| `src/automations.js` | The ten automation presets: event rules, alert switches, scheduled rules; the no-loop chain guard |
+| `src/status.js`, `src/planning.js` | Status updates, the week's draft, Portfolio, reminders; Workload and the Content calendar |
+| `src/push.js`, `src/webpush.js` | Desktop notifications: subscriptions, bundling; RFC 8291 encryption and VAPID with WebCrypto |
+| `src/ai.js`, `src/appsettings.js` | AI help (cache, daily limit, owner switch); owner settings and `features` |
+| `src/slack.js`, `src/ical.js`, `slack/manifest.json` | Slack (signed requests, `/task`, shortcut, DMs) and private calendar links; both off until connected |
 | `src/schema.js` | D1 schema with the stored-version gate (`SCHEMA_VERSION`): a cold start reads one row; additive only |
 | `src/staging.js`, `src/sample.js`, `src/test-people.js` | The staging twin: test sign-in, reset, sample workspace, Outbox, ribbon; fictional people |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
 | `public/app.js`, `public/js/*.js` | The app (plain ES modules, no framework): `core` (escaping `html`, API, toasts, dialogs), `dnd` (drag and drop + keyboard), `project`, `board`, `listview`, `calendar`, `timeline`, `detail` (task panel), `mytasks`, `inbox`, `workspace`, `palette` (Q and Ctrl/Cmd+K), `settings` (settings, help, filters), `tour`, `pwa` |
 | `public/js/rank.js`, `dates.js`, `recur.js`, `text.js` | Pure rules shared by the Worker and the page: ranks, natural dates, recurrence, rich text and mentions |
+| `public/js/fields.js`, `workload.js`, `rules.js` | Shared too: custom-field values and filters, effort, channels, verticals, regions; workload maths; automation presets and `canFire` |
+| `public/js/workloadview.js`, `contentcal.js`, `updates.js`, `bulkbar.js`, `rulesui.js`, `fieldsui.js` | Workload, Content calendar, Updates and Portfolio, the bulk-edit bar, the Automations and Custom fields dialogs |
 | `public/sw.js`, `public/manifest.webmanifest`, `public/icons/` | Installable app: shell-only service worker, manifest, Yondr icons |
 | `scripts/` | `build-static.mjs` (bundles `public/`), `check.mjs`, `check-staging.mjs`, `secret-scan.mjs`, `make-staging-key.mjs` |
 | `test/`, `e2e/` | `node --test` (API rules, roles, ranks, recurrence, bundling, emails); Playwright end to end + layout check |
@@ -34,12 +49,15 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 ## How it works
 
 - **Sign-in on everything** except `/robots.txt`, `/brand/*`, `/icons/*`, `/manifest.webmanifest`, `/sw.js` (no
-  data; browsers fetch them without the session) and the token-only `GET /api/ops/health`. Pages → 302 to the Yondr
+  data; browsers fetch them without the session), the token-only `GET /api/ops/health`, Slack's signed
+  `POST /slack/commands|interactivity` and `GET /cal/<secret>.ics` (both 404 until switched on). Pages → 302 to the Yondr
   sign-in, API → 401. No Cloudflare Access. `workers_dev` and `preview_urls` are false.
 - **Roles** (docs/SPEC.md "Roles"): app owner/admin; workspace owner/admin/member/guest; project admin/member/viewer;
   private projects; a personal list per person. Can't see it = 404.
 - **Alerts** (docs/SPEC.md "Alerts"): the Inbox is the single place; email only for "action needed" items still unread
   after 10 minutes and outside quiet hours; optional daily digest; browser notifications opt-in.
+- **Background jobs** (one cron, production; API requests as a backstop on staging): due alerts, emails/Slack DMs,
+  digests, scheduled automations, status reminders, desktop notifications.
 - **Presence-lite:** polling every 15–20 s for "Updated by X just now". No WebSockets, no Durable Objects.
 - **Data:** additive schema; nothing hard-deleted (trash and archive with restore); attachments private in R2, served
   only to people who can see the task, never as script (sandboxing CSP; SVG and HTML download).
@@ -83,6 +101,10 @@ At "ship it":
 4. Yondr Ops: `LAUNCHED.tasks = true` (and `'tasks-staging'`) in `src/checks.js`, deploy Ops.
 5. Dev Portal: move Yondr Tasks from `comingSoon` into `portals` (overyondr-website-v1 `src/pages/portal.astro`).
 6. Owner: `/__staging/` → Create a CI key → GitHub secret `STAGING_TEST_SESSION_KEY`.
+7. Phase 2: production VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`; a new pair, not staging's: generate with
+   WebCrypto as in the PR and pipe straight into `npx wrangler secret put`). Workers AI needs nothing (the `AI`
+   binding is in `wrangler.jsonc`). Slack and calendar links stay off until the IT admin follows
+   [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) and an owner switches them on.
 
 ## Secrets
 
@@ -93,6 +115,8 @@ At "ship it":
 | `RESEND_API_KEY` | production only | sending access, domain `overyondrdev.com`; from `tasks@overyondrdev.com` |
 | `STAGING_TEST_PRIVATE_JWK` | staging only (set) | signs test sessions (`scripts/make-staging-key.mjs`) |
 | `STAGING_TEST_SESSION_KEY` | GitHub Actions | a staging CI key (owner creates it at `/__staging/`) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | staging (set 10 Dec 2026), production at launch | desktop notifications (Web Push): the P-256 key pair, base64url (65-byte public point, 32-byte private scalar); off without them |
+| `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN` | when Slack is connected (docs/INTEGRATIONS.md) | Slack request signing; the bot token for replies and DMs |
 
 ## API (all JSON under `/api/`, signed in; changes need `X-Yondr-Tasks: 1` and the site's Origin)
 
@@ -105,3 +129,12 @@ At "ship it":
 `GET my-tasks` · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
 `POST inbox/:id/unread` · `POST inbox/archive` · `GET|POST filters` · `POST filters/:id/archive` ·
 `POST integrations/requests` · `GET ops/health` (token) · `GET|PUT ops/roles` (app owners, from Ops).
+
+Phase 2: `POST tasks/bulk` · `POST bulk/:id/undo` · `POST tasks/:id/move` · `POST tasks/:id/links` · `PATCH links/:id` ·
+`POST links/:id/remove` · `POST projects/:id/fields` · `PATCH fields/:id` · `GET projects/:id/automations` ·
+`PUT projects/:id/automations/:preset` · `GET|POST projects/:id/updates` · `POST projects/:id/updates/draft` ·
+`PATCH updates/:id` · `GET portfolio?workspace=` · `GET workload?workspace=&project=&vertical=&team=` ·
+`PUT workload/capacity` · `GET calendar?workspace=&from=&to=` · `GET push` · `POST push/(subscribe|unsubscribe|test)` ·
+`GET|POST calendar-feed` · `POST calendar-feed/revoke` · `POST ai/(checklist|thread|catch-up)` · `GET|PUT app-settings` ·
+`POST people/seen`. Task fields added: `effort`, `publish_date`, `channel`, `fields` ({ field id: value }), `links`
+(count; the list on `GET tasks/:id`). `POST tasks/:id/checklist` also takes `{ items: [...] }`.

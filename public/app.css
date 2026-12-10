@@ -657,6 +657,10 @@ dialog.dlg::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3p
 .bulk-bar .bulk-count { margin-right: 4px; }
 .bulk-bar .btn, .bulk-bar .input { min-height: 36px; }
 .bulk-bar .input.sm { width: auto; }
+.bulk-bar .input, .bulk-bar .btn { color: var(--forest); }
+.bulk-bar .input { color: var(--ink); }
+/* The staging ribbon moves out of the bar's way. */
+html.bulk-on .stg-ribbon { top: 10px; bottom: auto; }
 .bulk-bar .icon-btn { margin-left: auto; }
 .bulk-bar :focus-visible { outline-color: var(--lichen); }
 html.bulk-on main { padding-bottom: 140px; }
@@ -760,6 +764,7 @@ html.dragging .wl-tasks { min-height: 40px; outline: 1.5px dashed var(--stone); 
 .pf-name a:hover { text-decoration: underline; }
 .pf-name small, .pf-status small { color: var(--moss); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-status { display: grid; gap: 4px; justify-items: start; }
+.pf-status > * { max-width: 100%; }
 .pf-owner { display: flex; align-items: center; gap: 8px; }
 .pf-owner span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-progress { display: grid; gap: 4px; font-size: 13px; }
