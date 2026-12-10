@@ -51,4 +51,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # The local twin (the same command as e2e/playwright.config.mjs; Playwright reuses it). Its log is shown if it
+      # doesn't start, as annotations, so the reason is visible on the pull request.
+      - name: Start the local twin
+        run: |
+          npx wrangler dev --env staging --local --port 8787 --local-upstream localhost:8787 --var DEV_EMAIL:olive.owner@overyondr.com > "$RUNNER_TEMP/dev.log" 2>&1 &
+          for i in $(seq 1 90); do curl -fsS -o /dev/null http://localhost:8787/robots.txt && exit 0; sleep 1; done
+          tail -n 40 "$RUNNER_TEMP/dev.log" | sed 's/^/::error title=wrangler dev::/'
+          exit 1
       - run: npm run e2e
