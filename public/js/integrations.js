@@ -25,7 +25,7 @@ function assetRow(a) {
   }
   const r = a.review;
   return html`<li class="ia-row">
-    <a class="ia-thumb" href="${a.url}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${a.thumb ? html`<img src="${a.thumb}" alt="" loading="lazy" />` : icon('file', 20)}</a>
+    <a class="ia-thumb" href="${a.url}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${a.thumb ? html`<img src="${a.thumb}" alt="" decoding="async" />` : icon('file', 20)}</a>
     <span class="ia-meta">
       <a href="${a.url}" target="_blank" rel="noopener" class="ia-title">${a.title}${a.variant ? html` <span class="muted">(${a.variant})</span>` : ''}</a>
       <span class="ia-facts">

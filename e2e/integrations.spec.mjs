@@ -180,6 +180,7 @@ test('request → project → progress; asset approved in the library → task D
     await vp2.goto(`/p/${pid}/list?task=${design.id}`);
     await expect(vp2.locator('.ia-row')).toBeVisible({ timeout: 20_000 });
     await vp2.locator('.ia-row').scrollIntoViewIfNeeded();
+    await expect.poll(() => vp2.locator('.ia-row .ia-thumb img').evaluate((i) => i.complete && i.naturalWidth > 0)).toBe(true);
     await shot(vp2, `task-asset-${width}`);
     await cleanLayout(vp2, `task panel at ${width}`);
     await vctx.close();
