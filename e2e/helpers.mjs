@@ -83,13 +83,23 @@ export async function settle(page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/** The element's box, asked again if the list was re-drawn at that moment (a save or a poll redraws it). */
+async function boxOf(page, locator) {
+  for (let i = 0; i < 30; i++) {
+    const b = await locator.boundingBox().catch(() => null);
+    if (b) return b;
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`no box for ${locator}`);
+}
+
 /** Drag with a real mouse, in small steps (the app's pointer drag starts after a few pixels). */
 export async function mouseDrag(page, from, to, { steps = 12 } = {}) {
   await from.waitFor({ state: 'visible' });
   await to.waitFor({ state: 'visible' });
   await page.waitForLoadState('networkidle').catch(() => {}); // let saves and their re-render finish first
-  const a = await from.boundingBox();
-  const b = await to.boundingBox();
+  const a = await boxOf(page, from);
+  const b = await boxOf(page, to);
   await page.mouse.move(a.x + a.width / 2, a.y + Math.min(20, a.height / 2));
   await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 8, a.y + 24, { steps: 2 });
