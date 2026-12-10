@@ -8,7 +8,7 @@ import { sleep } from './util.js';
 
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -216,10 +216,93 @@ export const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS saved_filters_email ON saved_filters(email, archived_at)`,
   // Background jobs (due-soon/overdue alerts, delayed emails, digests): who last ran them, so they run once.
   `CREATE TABLE IF NOT EXISTS jobs (name TEXT PRIMARY KEY, ran_at TEXT NOT NULL)`,
+
+  // ---------------------------------------------------------------- phase 2 (SCHEMA_VERSION 2)
+  // Linked items: things that live in another Yondr tool (a request, an asset, its review), shown on a task
+  // (docs/SPEC.md "Linked items"). One row per task, type and ref_id; removed = removed_at (never deleted).
+  `CREATE TABLE IF NOT EXISTS task_links (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    ref_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    removed_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS task_links_ref ON task_links(task_id, type, ref_id)`,
+  `CREATE INDEX IF NOT EXISTS task_links_item ON task_links(type, ref_id)`,
+  // Custom fields per project: text | number | date | select | multi | person. options = JSON list of choices.
+  `CREATE TABLE IF NOT EXISTS custom_fields (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '[]',
+    rank TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    archived_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS custom_fields_project ON custom_fields(project_id, archived_at)`,
+  // A task's value for a field (JSON). Cleared = value NULL (the row stays).
+  `CREATE TABLE IF NOT EXISTS task_field_values (task_id TEXT NOT NULL, field_id TEXT NOT NULL, value TEXT, updated_by TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (task_id, field_id))`,
+  `CREATE INDEX IF NOT EXISTS task_field_values_field ON task_field_values(field_id)`,
+  // Automations: one row per project and preset (src/automations.js). on = 1/0; config = JSON.
+  `CREATE TABLE IF NOT EXISTS automations (project_id TEXT NOT NULL, preset TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}', updated_by TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (project_id, preset))`,
+  // What a rule already did once (overdue alert per task and date, weekly tasks per date), so nothing repeats.
+  `CREATE TABLE IF NOT EXISTS automation_runs (preset TEXT NOT NULL, project_id TEXT NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (preset, project_id, ref))`,
+  // Weekly project status updates: on_track | at_risk | off_track, a short note.
+  `CREATE TABLE IF NOT EXISTS status_updates (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    edited_at TEXT,
+    trashed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS status_updates_project ON status_updates(project_id, created_at)`,
+  // Bulk edits, kept so they can be undone: before = JSON [{ id, fields… }] as they were.
+  `CREATE TABLE IF NOT EXISTS bulk_ops (id TEXT PRIMARY KEY, actor TEXT NOT NULL, summary TEXT NOT NULL, before TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT)`,
+  // Web Push subscriptions (opt-in, per browser). revoked_at when the person turns it off or the push service says gone.
+  `CREATE TABLE IF NOT EXISTS push_subs (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    label TEXT,
+    created_at TEXT NOT NULL,
+    last_ok_at TEXT,
+    revoked_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS push_subs_endpoint ON push_subs(endpoint)`,
+  `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs(email, revoked_at)`,
+  // AI help: answers cached per input hash; uses counted per person and day (src/ai.js).
+  `CREATE TABLE IF NOT EXISTS ai_cache (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, output TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ai_usage (email TEXT NOT NULL, day TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, day))`,
+  // Private calendar feeds (iCal): the SHA-256 of each person's secret link. Revoked = revoked_at.
+  `CREATE TABLE IF NOT EXISTS cal_feeds (hash TEXT PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS cal_feeds_email ON cal_feeds(email, revoked_at)`,
 ];
 
 /** New nullable columns for existing tables: [table, column, type]. Added once, never removed. */
-export const ADDED_COLUMNS = [];
+export const ADDED_COLUMNS = [
+  // phase 2
+  ['tasks', 'effort', 'INTEGER'],          // effort points (S 1 · M 3 · L 5 · XL 8, or any number); NULL = not sized
+  ['tasks', 'publish_date', 'TEXT'],       // go-live / publish date (YYYY-MM-DD), the content calendar
+  ['tasks', 'channel', 'TEXT'],            // where it goes out: email | social | web | blog | print | event | pr | video | paid | other
+  ['projects', 'vertical', 'TEXT'],        // education | entertainment | commercial (as the Asset Library)
+  ['projects', 'region', 'TEXT'],          // americas | emea | apac | global
+  ['projects', 'status_day', 'INTEGER'],   // weekday (0 Sun … 6 Sat) the owner is reminded to post a status update
+  ['people', 'team', 'TEXT'],              // the directory's team, as last picked (workload filter)
+  ['notifications', 'pushed_at', 'TEXT'],  // when it went out as a desktop (Web Push) notification
+]
 
 async function addMissingColumns(db) {
   if (!ADDED_COLUMNS.length) return;

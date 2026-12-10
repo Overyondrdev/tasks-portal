@@ -8,6 +8,8 @@ import { byRank, isRank, rankAfter } from '../public/js/rank.js';
 import { cleanRule } from '../public/js/recur.js';
 import { audit, cleanEmails, newId, nowIso, parseJson, str } from './util.js';
 import { rememberPeople } from './people.js';
+import { projectFields, fieldValues } from './fields.js';
+import { REGIONS, VERTICALS, cleanFieldDef } from '../public/js/fields.js';
 
 export const COLORS = ['forest', 'moss', 'lichen', 'sky', 'plum', 'clay', 'sun', 'stone'];
 const VIEWS = ['board', 'list', 'calendar', 'timeline'];
@@ -155,12 +157,23 @@ async function structure(env, project) {
   ]);
   const start = project.start_date || todayIn('UTC');
   const off = (d) => (d ? Math.round((Date.parse(d) - Date.parse(start)) / 86400000) : null);
+  // Custom fields go with the template (by position, as `f0`, `f1`…); date values are kept relative, like due dates.
+  const fields = await projectFields(env, project.id);
+  const values = await fieldValues(env, tasks.results.map((t) => t.id));
+  const keyOf = new Map(fields.map((f, i) => [f.id, `f${i}`]));
+  const tplValues = (t) => {
+    const v = values.get(t.id) || {};
+    const out = {};
+    for (const f of fields) if (v[f.id] != null) out[keyOf.get(f.id)] = f.type === 'date' ? { rel: off(v[f.id]) } : v[f.id];
+    return out;
+  };
   return {
+    fields: fields.map((f) => ({ name: f.name, type: f.type, options: f.options })),
     sections: secs.results.sort(byRank).map((s) => ({
       name: s.name,
       tasks: tasks.results.filter((t) => t.section_id === s.id).sort(byRank).map((t) => ({
         title: t.title, description: t.description, d: off(t.due_date), s: off(t.start_date), priority: t.priority,
-        recurrence: parseJson(t.recurrence, null),
+        recurrence: parseJson(t.recurrence, null), effort: t.effort == null ? null : t.effort, channel: t.channel || null, p: off(t.publish_date), values: tplValues(t),
         checklist: checks.results.filter((c) => c.task_id === t.id).sort(byRank).map((c) => c.text),
       })),
     })),
@@ -170,6 +183,18 @@ async function structure(env, project) {
 async function instantiate(env, user, projectId, tpl, start) {
   const ts = nowIso();
   const stmts = [];
+  // Fields first (f0, f1… in the template's order), so tasks can carry their values.
+  const fieldIds = [];
+  let fRank = null;
+  for (const f of tpl.fields || []) {
+    let def;
+    try { def = cleanFieldDef(f); } catch { fieldIds.push(null); continue; }
+    fRank = rankAfter(fRank);
+    const fid = newId();
+    fieldIds.push({ id: fid, type: def.type });
+    stmts.push(env.DB.prepare('INSERT INTO custom_fields (id, project_id, name, type, options, rank, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(fid, projectId, def.name, def.type, JSON.stringify(def.options), fRank, user.email, ts));
+  }
   let sRank = null;
   for (const s of tpl.sections) {
     sRank = rankAfter(sRank);
@@ -181,9 +206,16 @@ async function instantiate(env, user, projectId, tpl, start) {
       const tid = newId();
       const rule = t.recurrence ? cleanRule(t.recurrence) : null;
       stmts.push(env.DB.prepare(`INSERT INTO tasks (id, project_id, section_id, title, description, start_date, due_date, priority, status, rank, recurrence, series_id,
-        created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?)`)
+        created_by, created_at, updated_at, updated_by, effort, channel, publish_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(tid, projectId, sid, t.title, t.description || '', t.s != null ? addDays(start, t.s) : null, t.d != null ? addDays(start, t.d) : null,
-          t.priority || 'none', tRank, rule ? JSON.stringify(rule) : null, rule ? tid : null, user.email, ts, ts, user.email));
+          t.priority || 'none', tRank, rule ? JSON.stringify(rule) : null, rule ? tid : null, user.email, ts, ts, user.email,
+          Number.isInteger(t.effort) ? t.effort : null, t.channel || null, t.p != null ? addDays(start, t.p) : null));
+      for (const [key, v] of Object.entries(t.values || {})) {
+        const f = fieldIds[Number(key.slice(1))];
+        if (!f || v == null) continue;
+        const val = f.type === 'date' ? (v && v.rel != null ? addDays(start, v.rel) : null) : v;
+        if (val != null) stmts.push(env.DB.prepare('INSERT INTO task_field_values (task_id, field_id, value, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)').bind(tid, f.id, JSON.stringify(val), user.email, ts));
+      }
       let cRank = null;
       for (const text of t.checklist || []) {
         cRank = rankAfter(cRank);
@@ -208,6 +240,14 @@ export async function updateProject(env, user, id, b) {
   if ('start_date' in b) set.start_date = cleanDate(b.start_date, 'Start date');
   if ('due_date' in b) set.due_date = cleanDate(b.due_date, 'Due date');
   if ('owner' in b) set.owner_email = b.owner ? cleanEmails(b.owner, env)[0] || null : null;
+  if ('vertical' in b) { if (b.vertical && !VERTICALS.includes(b.vertical)) throw bad('Pick a vertical.'); set.vertical = b.vertical || null; }
+  if ('region' in b) { if (b.region && !REGIONS.includes(b.region)) throw bad('Pick a region.'); set.region = b.region || null; }
+  if ('status_day' in b) {
+    const d = b.status_day === '' || b.status_day === null ? null : Number(b.status_day);
+    if (d !== null && !(Number.isInteger(d) && d >= 0 && d <= 6)) throw bad('Pick a day of the week.');
+    set.status_day = d;
+  }
+  if (b.owner && b.owner_name) await rememberPeople(env, [{ email: set.owner_email, name: b.owner_name }]);
   if (project.is_personal && ('privacy' in set)) delete set.privacy;
   const cols = Object.keys(set);
   if (!cols.length) return { ok: true };

@@ -3,6 +3,8 @@
 //   /api/*               the JSON API (./api.js; CSRF rule in ./http.js; roles in ./access.js)
 //   /files/<id>          task attachments, for people who can see the task (./comments.js)
 //   GET /api/ops/health  Yondr Ops' deep check, with the X-Ops-Token header (no session, no personal data)
+//   POST /slack/*        Slack's slash command and message shortcut, signed by Slack (off until connected; ./slack.js)
+//   GET /cal/<secret>.ics  a person's private calendar feed (the secret is the key; off until an owner turns it on)
 //   /robots.txt, /brand/*, /icons/*, /manifest.webmanifest, /sw.js
 //                        public static files (fonts, logos, app icons, the install manifest and the service worker,
 //                        which browsers fetch without the session; none holds data)
@@ -20,6 +22,8 @@ import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { retry } from './util.js';
 import { loginUrl } from './yondr-session.js';
+import { slackCommand, slackInteractivity, slackOn } from './slack.js';
+import { serveFeed } from './ical.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+|icons\/[\w.-]+|manifest\.webmanifest|sw\.js)$/;
 // auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).
@@ -77,6 +81,16 @@ export default {
 
       // Server-to-server, no personal data: Yondr Ops' deep check with a shared token.
       if (method === 'GET' && path === '/api/ops/health') return await opsHealth(request, env);
+
+      // Slack (off until connected; src/slack.js): requests signed with the Slack signing secret, no session.
+      if (path === '/slack/commands' || path === '/slack/interactivity') {
+        if (method !== 'POST' || !(await slackOn(env))) return notFound();
+        await ensureSchemaSoft(env.DB);
+        return path === '/slack/commands' ? await slackCommand(request, env, ctx) : await slackInteractivity(request, env, ctx);
+      }
+      // A person's private calendar feed (src/ical.js): the long secret in the link is the key; calendar apps can't sign in.
+      const feed = path.match(/^\/cal\/([A-Za-z0-9_-]{40,64})\.ics$/);
+      if (feed && (method === 'GET' || method === 'HEAD')) { await ensureSchemaSoft(env.DB); return await serveFeed(env, feed[1]); }
 
       const user = await currentUser(request, env).catch(() => null);
 

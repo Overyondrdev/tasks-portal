@@ -5,7 +5,7 @@ import { bad } from './http.js';
 import { hourIn } from '../public/js/dates.js';
 import { nowIso, parseJson } from './util.js';
 
-export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed'];
+export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due'];
 /** Kinds that need the person to act: they may be emailed (after the delay, outside quiet hours). */
 export const ACTION_KINDS = ['assigned', 'mentioned'];
 
@@ -18,13 +18,15 @@ export const DEFAULTS = {
   quiet_end: 8,             // 8 am
   tz: 'America/Los_Angeles',
   browser: false,           // browser notifications (also needs the browser's permission)
+  push: false,              // desktop notifications when the app is closed (Web Push; src/push.js)
+  slack_dm: false,          // "needs you" alerts as a Slack DM instead of an email (once Slack is connected)
   off: [],                  // kinds I don't want in my Inbox at all (never 'assigned' or 'mentioned')
 };
 
 export function cleanPrefs(input, base = DEFAULTS) {
   const p = { ...base };
   if (!input || typeof input !== 'object') return p;
-  for (const k of ['email_action', 'digest', 'quiet', 'browser']) if (k in input) p[k] = !!input[k];
+  for (const k of ['email_action', 'digest', 'quiet', 'browser', 'push', 'slack_dm']) if (k in input) p[k] = !!input[k];
   for (const k of ['digest_hour', 'quiet_start', 'quiet_end']) {
     if (k in input) {
       const n = Number(input[k]);

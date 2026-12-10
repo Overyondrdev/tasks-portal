@@ -6,6 +6,7 @@
 //   overdue     your task is overdue                            (once per task and due date)
 //   unblocked   the last task yours was waiting for is done
 //   completed   a task you created and gave to someone is done
+//   status_due  your project's weekly status update is due (project item, no task; src/status.js)
 // Bundled: one UNREAD row per person and task. New events on that task join it (kinds, actors and a count) instead
 // of adding rows, in one atomic statement, so two events at once never make a duplicate. Never about your own actions.
 // Opening the task marks its row read, which also cancels its pending email (src/jobs.js sends only unread rows).
@@ -75,6 +76,27 @@ async function canSee(env, email, projectId) {
   return ok;
 }
 
+/**
+ * A project-level item (no task), e.g. the weekly status reminder. Not bundled (each is claimed once in notify_log by
+ * its caller) and never "action needed". { project_id, kind, recipients, snippet }
+ */
+export async function notifyProject(env, { project_id: projectId, kind, recipients, snippet }) {
+  return quietly('notify', async () => {
+    const people = [...new Set(recipients.filter(Boolean).map((e) => e.toLowerCase()))];
+    if (!people.length) return [];
+    const prefs = await prefsFor(env, people);
+    const ts = nowIso();
+    const out = [];
+    for (const p of people) {
+      if (prefs.get(p).off.includes(kind) || !(await canSee(env, p, projectId))) continue;
+      await env.DB.prepare(`INSERT INTO notifications (id, recipient, task_id, project_id, kinds, actors, events, last_kind, last_actor, snippet, action_needed, created_at, updated_at)
+        VALUES (?, ?, NULL, ?, json_array(?), '[]', 1, ?, NULL, ?, 0, ?, ?)`).bind(newId(), p, projectId, kind, kind, str(snippet, 280), ts, ts).run();
+      out.push(p);
+    }
+    return out;
+  }, []);
+}
+
 /** The comment's recipients: @mentioned people get "mentioned", other followers get "comment" (never both). */
 export async function notifyComment(env, ctx, { task, actor, mentions, body }) {
   const { results } = await env.DB.prepare('SELECT email FROM task_followers WHERE task_id = ?').bind(task.id).all();
@@ -96,7 +118,7 @@ export async function inboxList(env, user, { filter = 'all', limit = 100 } = {})
   const actors = results.flatMap((r) => JSON.parse(r.actors || '[]')).filter(Boolean);
   const names = await namesFor(env, actors);
   const items = results.filter((r) => !r.task_trashed).map((r) => ({
-    id: r.id, task_id: r.task_id, project_id: r.project_id, task_title: r.task_title || 'A task', task_done: !!r.task_done, task_due: r.task_due,
+    id: r.id, task_id: r.task_id, project_id: r.project_id, task_title: r.task_id ? r.task_title || 'A task' : null, task_done: !!r.task_done, task_due: r.task_due,
     project_name: r.project_name, project_color: r.project_color, kinds: JSON.parse(r.kinds || '[]'),
     actors: JSON.parse(r.actors || '[]').filter(Boolean).map((e) => ({ email: e, name: names.get(e) })), events: r.events, snippet: r.snippet,
     last_kind: r.last_kind, last_actor: r.last_actor ? { email: r.last_actor, name: names.get(r.last_actor) } : null,
