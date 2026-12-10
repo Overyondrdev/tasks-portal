@@ -26,6 +26,12 @@ test('drag a card to another column with the mouse, and reorder within a column'
   // Reorder: drag "Design the creative" above "Write the copy".
   await mouseDrag(page, card(page, 'Design the creative'), card(page, 'Write the copy'), { steps: 8 });
   await expect(column(page, 'Create').locator('.ct-title')).toHaveText(['Design the creative', 'Write the copy']);
+  // Saved (wait for the server before reloading).
+  await expect.poll(async () => {
+    const d = await req(page).get(`/api/projects/${spring.id}`);
+    const create = d.sections.find((s) => s.name === 'Create').id;
+    return d.tasks.filter((t) => t.section_id === create && !t.parent_id).sort((a, b) => (a.rank < b.rank ? -1 : 1)).map((t) => t.title);
+  }).toEqual(['Design the creative', 'Write the copy']);
   await page.reload();
   await settle(page);
   await expect(column(page, 'Create').locator('.ct-title')).toHaveText(['Design the creative', 'Write the copy']);

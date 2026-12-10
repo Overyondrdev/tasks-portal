@@ -5,8 +5,9 @@ Tasks as everyone's home; an Inbox that only tells you what needs you. Planned f
 (staging twin **https://staging-tasks.overyondrdev.com**), behind the shared Yondr Google sign-in. Installable as a
 desktop app from Chrome. Product spec: [docs/SPEC.md](docs/SPEC.md).
 
-**Status:** phase 1 built, not deployed. The hosts are not attached yet and the production database and bucket don't
-exist yet (owner's go-ahead first; see "First deploy").
+**Status (10 Dec 2026):** the staging twin is live at https://staging-tasks.overyondrdev.com. Production resources
+exist (D1 `yondr-tasks`, R2 `yondr-tasks`, the `yondr-tasks` Worker holding only its secrets) but nothing is deployed
+there until the owner says "ship it"; the `tasks.` custom domain attaches on that first `npm run deploy`.
 
 ## Map
 
@@ -68,25 +69,29 @@ cron, email to the Outbox (`/__staging/outbox`), the red ribbon. Test sign-in fo
 key pair; CI keys stored hash-only; owners get "Try it as someone else" at `/__staging/`.
 `E2E_TARGET=staging STAGING_TEST_SESSION_KEY=… npm run e2e:staging` runs the suite against staging.
 
-## First deploy (owner's go-ahead needed)
+## Launch ("ship it")
 
-1. `npx wrangler d1 create yondr-tasks` and `npx wrangler r2 bucket create yondr-tasks`; paste the D1 id into
-   `wrangler.jsonc`.
-2. `node scripts/make-staging-key.mjs` (writes the staging public key, sets `STAGING_TEST_PRIVATE_JWK` on staging).
-3. Secrets: production `OWNER_EMAILS`, `OPS_HEALTH_TOKEN`, `RESEND_API_KEY` (when email should start); staging
-   `OWNER_EMAILS`, `STAGING_TEST_PRIVATE_JWK`. Never `RESEND_API_KEY` on staging.
-4. Uncomment the two `routes` in `wrangler.jsonc` (tasks / staging-tasks.overyondrdev.com), then
-   `npm run deploy:staging` and `npm run deploy`. Add both hosts to the Access Bypass app and Ops' `GATE`.
-5. Owner: `/__staging/` → Create a CI key → GitHub secret `STAGING_TEST_SESSION_KEY`.
+Done on 10 Dec 2026: staging deployed on `staging-tasks.overyondrdev.com`; staging test key made with
+`node scripts/make-staging-key.mjs`; staging secrets `STAGING_TEST_PRIVATE_JWK` and `OWNER_EMAILS`; production D1 and
+R2 created; `OPS_HEALTH_TOKEN` set on `yondr-tasks` (paired with `TASKS_OPS_HEALTH_TOKEN` on `yondr-ops`).
+
+At "ship it":
+1. Set production `OWNER_EMAILS` (and `RESEND_API_KEY` when email should start).
+2. Merge this repository's PR, then `npm run deploy` (attaches `tasks.overyondrdev.com`). Check signed out → sign-in,
+   signed in → My Tasks.
+3. List `tasks.` (and `staging-tasks.` if not yet) in the Access Bypass app "Yondr sites (Google sign-in)" (Bypass only).
+4. Yondr Ops: `LAUNCHED.tasks = true` (and `'tasks-staging'`) in `src/checks.js`, deploy Ops.
+5. Dev Portal: move Yondr Tasks from `comingSoon` into `portals` (overyondr-website-v1 `src/pages/portal.astro`).
+6. Owner: `/__staging/` → Create a CI key → GitHub secret `STAGING_TEST_SESSION_KEY`.
 
 ## Secrets
 
 | Name | Where | What |
 | --- | --- | --- |
-| `OWNER_EMAILS` | production, staging | comma-separated app owners |
-| `OPS_HEALTH_TOKEN` | production | Yondr Ops' deep check (`GET /api/ops/health`); pair: `TASKS_OPS_HEALTH_TOKEN` on `yondr-ops` |
+| `OWNER_EMAILS` | production (at launch), staging (set) | comma-separated app owners |
+| `OPS_HEALTH_TOKEN` | production (set) | Yondr Ops' deep check (`GET /api/ops/health`); pair: `TASKS_OPS_HEALTH_TOKEN` on `yondr-ops` |
 | `RESEND_API_KEY` | production only | sending access, domain `overyondrdev.com`; from `tasks@overyondrdev.com` |
-| `STAGING_TEST_PRIVATE_JWK` | staging only | signs test sessions (`scripts/make-staging-key.mjs`) |
+| `STAGING_TEST_PRIVATE_JWK` | staging only (set) | signs test sessions (`scripts/make-staging-key.mjs`) |
 | `STAGING_TEST_SESSION_KEY` | GitHub Actions | a staging CI key (owner creates it at `/__staging/`) |
 
 ## API (all JSON under `/api/`, signed in; changes need `X-Yondr-Tasks: 1` and the site's Origin)

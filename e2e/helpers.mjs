@@ -78,12 +78,16 @@ export async function projects(page) {
 /** Wait until the app has drawn the page (no spinner, the page title focused or present). */
 export async function settle(page) {
   await expect(page.locator('#main .boot')).toHaveCount(0);
+  await expect(page.locator('#main .skel')).toHaveCount(0); // the data has arrived (pages first draw a skeleton)
   await expect(page.locator('#page-title')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
 
 /** Drag with a real mouse, in small steps (the app's pointer drag starts after a few pixels). */
 export async function mouseDrag(page, from, to, { steps = 12 } = {}) {
+  await from.waitFor({ state: 'visible' });
+  await to.waitFor({ state: 'visible' });
+  await page.waitForLoadState('networkidle').catch(() => {}); // let saves and their re-render finish first
   const a = await from.boundingBox();
   const b = await to.boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + Math.min(20, a.height / 2));

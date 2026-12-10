@@ -25,7 +25,7 @@ export default defineConfig({
   },
   ...(STAGING ? {} : {
     webServer: {
-      command: 'npx wrangler dev --env staging --local --port 8787 --var DEV_EMAIL:olive.owner@overyondr.com',
+      command: 'npx wrangler dev --env staging --local --port 8787 --local-upstream localhost:8787 --var DEV_EMAIL:olive.owner@overyondr.com',
       url: 'http://localhost:8787/robots.txt',
       reuseExistingServer: true,
       timeout: 120_000,

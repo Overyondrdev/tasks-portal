@@ -14,7 +14,20 @@ const GROUPS = [
 
 /** `prefetched`: the list fetched at boot, in parallel with the rest (first paint). A later visit shows the last copy
  * at once, then the fresh one. */
+let host = null;     // the page's <main> (replaced on every navigation)
+let opener = null;
+/** Fetch again and redraw in place (after quick add elsewhere), keeping focus where it is. */
+export async function refreshMyTasks() {
+  if (!host || !document.contains(host)) return;
+  data = await api('my-tasks');
+  const id = document.activeElement && document.activeElement.id;
+  draw(host, opener);
+  if (id && document.getElementById(id)) document.getElementById(id).focus();
+}
+
 export async function renderMyTasks(main, { openTask, prefetched }) {
+  host = main;
+  opener = openTask;
   if (prefetched) data = prefetched;
   else if (data) { draw(main, openTask); data = await api('my-tasks'); }
   else { render(main, skeleton()); data = await api('my-tasks'); }
@@ -102,15 +115,15 @@ function wire(main, openTask) {
       const temp = { id: `tmp-${Date.now()}`, title: q.title, due_date: q.due, priority: q.priority || 'none', tags: q.tags, project_id: null, status: 'todo', completed_at: null, subtasks: 0, checklist: 0, comments: 0, attachments: 0 };
       try {
         await optimistic({
-          apply: () => { data.tasks.unshift(temp); draw(main, openTask); $('#qa-input', main).focus(); },
-          undo: () => { data.tasks = data.tasks.filter((x) => x !== temp); draw(main, openTask); },
+          apply: () => { data.tasks.unshift(temp); draw(host, openTask); $('#qa-input', host).focus(); },
+          undo: () => { data.tasks = data.tasks.filter((x) => x !== temp); draw(host, openTask); },
           request: async () => {
             const t = await api('tasks', { method: 'POST', body: { title: q.title, due_date: q.due, priority: q.priority || undefined, tags: q.tags, assign_to_me: true, workspace_id: state.wsId } });
             const i = data.tasks.indexOf(temp);
             if (i >= 0) data.tasks[i] = t;
             if (!data.projects.some((p) => p.id === t.project_id)) data = await api('my-tasks');
-            draw(main, openTask);
-            $('#qa-input', main).focus();
+            draw(host, openTask);
+            $('#qa-input', host).focus();
             toast(`Added${t.due_date ? ` for ${dueLabel(t.due_date, today()).toLowerCase()}` : ''}.`);
           },
         });

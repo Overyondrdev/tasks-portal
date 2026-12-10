@@ -11,12 +11,11 @@
   "build": { "command": "node scripts/build-static.mjs", "watch_dir": "public" },
   "observability": { "enabled": true },
   "d1_databases": [
-    // NOT CREATED YET (needs the owner's go-ahead): `npx wrangler d1 create yondr-tasks`, then paste its id here.
-    // The schema is applied by the Worker itself (src/schema.js).
-    { "binding": "DB", "database_name": "yondr-tasks", "database_id": "00000000-0000-0000-0000-000000000000" }
+    // Created 10 Dec 2026 (empty until the first production deploy). The schema is applied by the Worker (src/schema.js).
+    { "binding": "DB", "database_name": "yondr-tasks", "database_id": "fce82a2d-76e1-47a2-9000-30c05aeeb0d3" }
   ],
   "r2_buckets": [
-    // Private bucket for task attachments. Never public. NOT CREATED YET: `npx wrangler r2 bucket create yondr-tasks`.
+    // Private bucket for task attachments. Never public. Created 10 Dec 2026.
     { "binding": "FILES", "bucket_name": "yondr-tasks" }
   ],
   // Background jobs (src/jobs.js): due-soon/overdue alerts, delayed "action needed" emails, daily digests.
@@ -38,8 +37,9 @@
   // Platform rule: no public *.workers.dev or preview URLs; the app lives only on its custom domain.
   "workers_dev": false,
   "preview_urls": false,
-  // NOT ATTACHED YET: the hub asks the owner first. Uncomment to attach on the next deploy.
-  // "routes": [{ "pattern": "tasks.overyondrdev.com", "custom_domain": true }],
+  // The custom domain attaches on the first production deploy (owner approved the host on 10 Dec 2026; production
+  // stays undeployed until the owner says "ship it").
+  "routes": [{ "pattern": "tasks.overyondrdev.com", "custom_domain": true }],
 
   // ---------------------------------------------------------------- the staging twin
   // `npm run deploy:staging` → Worker yondr-tasks-staging on https://staging-tasks.overyondrdev.com, with its own
@@ -54,8 +54,7 @@
       "name": "yondr-tasks-staging",
       "workers_dev": false,
       "preview_urls": false,
-      // NOT ATTACHED YET (the owner's go-ahead first):
-      // "routes": [{ "pattern": "staging-tasks.overyondrdev.com", "custom_domain": true }],
+      "routes": [{ "pattern": "staging-tasks.overyondrdev.com", "custom_domain": true }],
       "observability": { "enabled": true },
       "d1_databases": [
         // Fictional data only; emptied and re-filled by POST /__staging/reset. Created 10 Dec 2026.
@@ -70,7 +69,7 @@
         "YONDR_AUTH_PUBLIC_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"BpCjLJMykOsJbtPTm63rdbw2BzRUTNTz3jj9LWqK6AM\",\"y\":\"RyW0y7Dki1BQ6GnYdD-4FPovGYfoaMmDgr21lNU7xXQ\",\"kid\":\"yondr-2026-11-26-a3a7e6\"}",
         // Public key of the staging-only test sign-in (its private key is the STAGING_TEST_PRIVATE_JWK secret).
         // Replace both with `node scripts/make-staging-key.mjs` before the first staging deploy.
-        "STAGING_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"SOq9zI5DKWybEQAXz-Mpw_nh7k5U2fnd0qrXmBx_ukc\",\"y\":\"IKVDLfVMq4D9oQl4ZDkTbxHCmNEpULPAPFOs1UoRY4c\",\"kid\":\"yondr-staging-test-2026-12-10-727677\"}",
+        "STAGING_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"S7zoANNWoAsMkwmaAyKjwtlN1UzGVVq_00rKmQpSDgs\",\"y\":\"lZKc-HAlueVGOHRyAIIMglqCkpqk8zX9RhFU3oJSE_E\",\"kid\":\"yondr-staging-test-2026-12-10-b728fb\"}",
         "ALLOWED_EMAIL_DOMAINS": "overyondr.com",
         "APP_URL": "https://staging-tasks.overyondrdev.com",
         "REQUESTS_URL": "https://staging-requests.overyondrdev.com",

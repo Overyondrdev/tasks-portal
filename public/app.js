@@ -4,7 +4,7 @@
 //   /search?q=  /settings  /help        ?task=<id> on any of them opens that task in the panel.
 import { $, api, changed, html, icon, local, modKey, nameOf, onChange, raw, render, state, toast, typing } from './js/core.js';
 import { openTask, closeTask, isOpen, openId } from './js/detail.js';
-import { renderMyTasks, syncTask } from './js/mytasks.js';
+import { refreshMyTasks, renderMyTasks, syncTask } from './js/mytasks.js';
 import { renderInbox } from './js/inbox.js';
 import { P, VIEWS, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
 import { renderBoard, destroyBoard } from './js/board.js';
@@ -307,8 +307,7 @@ onChange(async (what, data) => {
       if (i >= 0) P.data.tasks[i] = { ...P.data.tasks[i], ...data }; else P.data.tasks.push(data);
       P.rerender();
     }
-    if (location.pathname === '/my' && syncTask(data) && !isOpen()) route({ keepFocus: true });
-    else if (location.pathname === '/my' && what === 'task-created') route({ keepFocus: true });
+    if (location.pathname === '/my' && (syncTask(data) || what === 'task-created')) refreshMyTasks().catch(() => {});
   } else if (what === 'task-trashed' || what === 'task-restored') {
     if (P.data && location.pathname.startsWith('/p/')) { await loadProject(P.data.project.id); P.rerender(); }
     if (location.pathname === '/my') route({ keepFocus: true });
