@@ -5,6 +5,8 @@
 //     person's tasks to another. Sign-in is respected: the page only shows data the API gives the signed-in person; a
 //     signed-out API answer (401) sends the person to the Yondr sign-in.
 //   - A page answer that isn't a plain 200 (e.g. a redirect to the sign-in page) is never stored.
+//   - Desktop notifications (Web Push, only for people who turned them on): shows what the Worker sent (a title, one
+//     line and a link inside this app); a click opens that task or the Inbox in an open Tasks window, or a new one.
 const CACHE = 'yondr-tasks-__BUILD__';
 const MODULES = '__MODULES__';
 const SHELL = ['/index.html', '/app.css?v=__HASH__', '/app.js?v=__HASH__', '/manifest.webmanifest',
@@ -68,4 +70,24 @@ self.addEventListener('fetch', (event) => {
       return res;
     })());
   }
+});
+
+self.addEventListener('push', (event) => {
+  let m = {};
+  try { m = event.data ? event.data.json() : {}; } catch { m = {}; }
+  const url = typeof m.url === 'string' && m.url.startsWith('/') && !m.url.startsWith('//') ? m.url : '/inbox';
+  event.waitUntil(self.registration.showNotification(String(m.title || 'Yondr Tasks').slice(0, 120), {
+    body: String(m.body || '').slice(0, 240), icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: String(m.tag || 'yondr-tasks').slice(0, 64), data: { url },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || '/inbox', self.location.origin).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    if (win) { await win.focus(); return win.navigate(url).catch(() => win.postMessage({ open: url })); }
+    return self.clients.openWindow(url);
+  })());
 });

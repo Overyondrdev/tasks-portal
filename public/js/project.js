@@ -7,6 +7,8 @@ import { $, $$, api, avatar, changed, confirmDialog, dialog, html, icon, local, 
 import { byRank, rankAt } from './rank.js';
 import { addDays, startOfWeek } from './dates.js';
 import { projectDot } from './taskui.js';
+import { matchFilter, REGION_LABEL, REGIONS, VERTICAL_LABEL, VERTICALS } from './fields.js';
+import { WEEKDAYS } from './rules.js';
 
 export const VIEWS = [
   { id: 'board', label: 'Board', icon: 'board' },
@@ -14,6 +16,8 @@ export const VIEWS = [
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
   { id: 'timeline', label: 'Timeline', icon: 'timeline' },
 ];
+/** Tabs: the four views of the tasks, plus the project's weekly status updates. */
+export const TABS = [...VIEWS, { id: 'updates', label: 'Updates', icon: 'pulse' }];
 
 /** The open project's data and helpers. One at a time. */
 export const P = {
@@ -23,6 +27,7 @@ export const P = {
   poll: null,
   view: 'board',
   rerender: () => {},
+  selected: new Set(), // bulk edit: the selected task ids (List and Board)
   get canEdit() { return this.data && ['edit', 'manage'].includes(this.data.project.level); },
   get canManage() { return this.data && this.data.project.level === 'manage'; },
   task(id) { return this.data && this.data.tasks.find((t) => t.id === id); },
@@ -31,6 +36,7 @@ export const P = {
 
 export async function loadProject(id) {
   const data = await api(`projects/${id}`);
+  if (!P.data || P.data.project.id !== data.project.id) P.selected.clear();
   P.data = data;
   P.since = data.server_time;
   P.flashes.clear();
@@ -150,9 +156,13 @@ export async function addSectionHere(name) {
 // ---------------------------------------------------------------- filters
 
 const FILTER_KEYS = ['assignee', 'due', 'priority', 'tag', 'q', 'done'];
+/** The filters in the URL. Custom fields are `cf.<field id>=<filter>` (public/js/fields.js matchFilter). */
 export function readFilters() {
   const sp = new URLSearchParams(location.search);
-  return Object.fromEntries(FILTER_KEYS.map((k) => [k, sp.get(k) || '']));
+  const f = Object.fromEntries(FILTER_KEYS.map((k) => [k, sp.get(k) || '']));
+  f.cf = {};
+  for (const [k, v] of sp) if (k.startsWith('cf.') && v) f.cf[k.slice(3)] = v;
+  return f;
 }
 /** Filter a project's tasks. Completed tasks show when "Show completed" is on, or when the view always shows them
  * (`keepDone`: the status board's Done column, the calendar and the timeline). */
@@ -171,10 +181,33 @@ export function applyFilters(tasks, f, { keepDone = false } = {}) {
     if (f.priority && t.priority !== f.priority) return false;
     if (f.tag && !t.tags.includes(f.tag)) return false;
     if (q && !t.title.toLowerCase().includes(q) && !(t.description || '').toLowerCase().includes(q)) return false;
+    for (const [fid, flt] of Object.entries(f.cf || {})) {
+      const field = (P.data.fields || []).find((x) => x.id === fid);
+      if (field && !matchFilter(field, (t.fields || {})[fid], flt, { me: state.me.email })) return false;
+    }
     return true;
   });
 }
-export const filtersActive = (f) => FILTER_KEYS.some((k) => f[k]);
+export const filtersActive = (f) => FILTER_KEYS.some((k) => f[k]) || Object.keys(f.cf || {}).length > 0;
+
+/** The filter control for one custom field (in "More"). Dates offer plain choices; numbers take ">=5". */
+function fieldFilter(field, value) {
+  const id = `f-cf-${field.id}`;
+  const name = `cf.${field.id}`;
+  const td = today();
+  const opt = (v, l) => html`<option value="${v}" ${value === v ? raw('selected') : ''}>${l}</option>`;
+  const has = [opt('*', `${field.name}: has a value`), opt('-', `${field.name}: empty`)];
+  if (field.type === 'select' || field.type === 'multi') {
+    return html`<label class="sr" for="${id}">${field.name}</label><select id="${id}" name="${name}" class="input sel${value ? ' set' : ''}">${opt('', `Any ${field.name}`)}${field.options.map((o) => opt(o, `${field.name}: ${o}`))}${has}</select>`;
+  }
+  if (field.type === 'person') {
+    return html`<label class="sr" for="${id}">${field.name}</label><select id="${id}" name="${name}" class="input sel${value ? ' set' : ''}">${opt('', `Any ${field.name}`)}${opt('me', `${field.name}: me`)}${has}</select>`;
+  }
+  if (field.type === 'date') {
+    return html`<label class="sr" for="${id}">${field.name}</label><select id="${id}" name="${name}" class="input sel${value ? ' set' : ''}">${opt('', `Any ${field.name}`)}${opt(`before:${td}`, `${field.name}: before today`)}${opt(`after:${td}`, `${field.name}: after today`)}${has}</select>`;
+  }
+  return html`<label class="sr" for="${id}">${field.name}</label><input id="${id}" name="${name}" class="input${value ? ' set' : ''}" value="${value}" placeholder="${field.name}${field.type === 'number' ? ' (e.g. >=5)' : ''}" autocomplete="off" />`;
+}
 
 /** The project header: name, view tabs, filter bar, members. Returns the element the view renders into. */
 export function renderHeader(main, view, f, go) {
@@ -200,15 +233,15 @@ export function renderHeader(main, view, f, go) {
     </div>
     ${p.archived_at ? html`<p class="banner warn">This project is archived. ${P.canManage ? html`<button type="button" class="linkish" data-unarchive>Restore it</button>` : 'Ask a project admin to restore it.'}</p>` : ''}
     <nav class="tabs" aria-label="Views">
-      ${VIEWS.map((v) => html`<a href="/p/${p.id}/${v.id}${location.search.replace(/[?&]task=[^&]+/, '')}" data-link class="tab" ${v.id === view ? raw('aria-current="page"') : ''}>${icon(v.icon, 16)}<span>${v.label}</span></a>`)}
+      ${(p.is_personal ? VIEWS : TABS).map((v) => html`<a href="/p/${p.id}/${v.id}${v.id === 'updates' ? '' : location.search.replace(/[?&]task=[^&]+/, '')}" data-link class="tab" ${v.id === view ? raw('aria-current="page"') : ''}>${icon(v.icon, 16)}<span>${v.label}</span></a>`)}
     </nav>
-    <form class="filterbar" role="search" data-filters>
+    ${view === 'updates' ? '' : html`<form class="filterbar" role="search" data-filters>
       <div class="search-pill"><label class="sr" for="f-q">Filter tasks in ${p.name}</label>${icon('search', 16)}
         <input id="f-q" name="q" type="search" placeholder="Filter tasks" value="${f.q}" autocomplete="off" /></div>
       <div class="chip-group" aria-label="Quick filters">
         ${chip('assignee', 'me', 'Assigned to me')}${chip('due', 'week', 'Due this week')}${chip('due', 'overdue', 'Overdue')}
       </div>
-      <details class="more-filters" ${f.priority || f.tag || (f.assignee && f.assignee !== 'me') || f.done ? raw('open') : ''}>
+      <details class="more-filters" ${f.priority || f.tag || (f.assignee && f.assignee !== 'me') || f.done || Object.keys(f.cf).length ? raw('open') : ''}>
         <summary class="chip">${icon('filter', 14)}<span>More</span></summary>
         <div class="mf-body">
           <label class="sr" for="f-assignee">Assignee</label>
@@ -221,28 +254,34 @@ export function renderHeader(main, view, f, go) {
             ${PRIORITIES.filter((x) => x !== 'none').map((x) => html`<option value="${x}" ${f.priority === x ? raw('selected') : ''}>${PRIORITY_LABEL[x]}</option>`)}</select>
           <label class="sr" for="f-tag">Tag</label>
           <select id="f-tag" name="tag" class="input sel${f.tag ? ' set' : ''}"><option value="">Any tag</option>${tags.map((x) => html`<option value="${x}" ${f.tag === x ? raw('selected') : ''}>#${x}</option>`)}</select>
+          ${(P.data.fields || []).map((fd) => fieldFilter(fd, f.cf[fd.id] || ''))}
           <label class="check"><input type="checkbox" name="done" value="all" ${f.done === 'all' ? raw('checked') : ''} /> Show completed</label>
         </div>
       </details>
+      ${view === 'board' && P.canEdit && !p.archived_at ? html`<button type="button" class="chip" data-select-mode aria-pressed="${P.selecting ? 'true' : 'false'}">${icon('check-square', 14)}<span>Select</span></button>` : ''}
       <span class="spacer"></span>
-      ${Object.values(f).some(Boolean) ? html`<a class="linkish" href="/p/${p.id}/${view}" data-link>Clear</a><button type="button" class="linkish" data-save-filter>Save filter</button>` : ''}
+      ${filtersActive(f) ? html`<a class="linkish" href="/p/${p.id}/${view}" data-link>Clear</a>${Object.keys(f.cf).length ? '' : html`<button type="button" class="linkish" data-save-filter>Save filter</button>`}` : ''}
       <span class="result-count" aria-live="polite" data-count></span>
-    </form>
+    </form>`}
   </header>
   <div class="view-body" data-view></div>`);
   mountRequestBrief($('.proj-head', main), p); // a project from Marketing Requests: its brief (js/integrations.js)
 
   const form = $('[data-filters]', main);
   let timer;
-  form.addEventListener('input', (e) => {
-    if (e.target.name === 'q') { clearTimeout(timer); timer = setTimeout(() => go(`/p/${p.id}/${view}${qs({ q: e.target.value.trim() })}`, { replace: true, keepFocus: true }), 250); }
-  });
-  form.addEventListener('change', (e) => {
-    const el = e.target;
-    if (el.name === 'q') return;
-    go(`/p/${p.id}/${view}${qs({ [el.name]: el.type === 'checkbox' ? (el.checked ? 'all' : '') : el.value })}`, { replace: true });
-  });
-  form.addEventListener('submit', (e) => e.preventDefault());
+  if (form) {
+    form.addEventListener('input', (e) => {
+      if (e.target.name === 'q') { clearTimeout(timer); timer = setTimeout(() => go(`/p/${p.id}/${view}${qs({ q: e.target.value.trim() })}`, { replace: true, keepFocus: true }), 250); }
+    });
+    form.addEventListener('change', (e) => {
+      const el = e.target;
+      if (el.name === 'q') return;
+      go(`/p/${p.id}/${view}${qs({ [el.name]: el.type === 'checkbox' ? (el.checked ? 'all' : '') : el.value.trim() })}`, { replace: true });
+    });
+    form.addEventListener('submit', (e) => e.preventDefault());
+    const sel = $('[data-select-mode]', form);
+    if (sel) sel.addEventListener('click', () => { P.selecting = !P.selecting; if (!P.selecting) P.selected.clear(); sel.setAttribute('aria-pressed', P.selecting ? 'true' : 'false'); changed('selection'); P.rerender(); });
+  }
   const save = $('[data-save-filter]', main);
   if (save) save.addEventListener('click', () => saveFilterDialog({ ...f, project_id: p.id }));
   const add = $('[data-add-task]', main);
@@ -317,6 +356,9 @@ function projectMenu(btn, go) {
   const items = [
     P.canEdit && { label: `Board columns: ${p.board_by === 'section' ? 'Sections' : 'Status'} → ${p.board_by === 'section' ? 'Status' : 'Sections'}`, run: async () => { await api(`projects/${p.id}`, { method: 'PATCH', body: { board_by: p.board_by === 'section' ? 'status' : 'section' } }); p.board_by = p.board_by === 'section' ? 'status' : 'section'; go(`/p/${p.id}/board${location.search}`, { replace: true }); } },
     P.canManage && { label: 'Project settings', run: () => settingsDialog(go) },
+    !p.is_personal && { label: P.canManage ? 'Automations' : 'Automations (view)', run: async () => (await import('./rulesui.js')).automationsDialog() },
+    P.canManage && !p.is_personal && { label: 'Custom fields', run: async () => (await import('./fieldsui.js')).fieldsDialog() },
+    state.me.features && state.me.features.ai && { label: 'What changed while I was away?', run: async () => (await import('./mytasks.js')).catchUp(btn, p.id) },
     P.canManage && { label: 'Save as template', run: async () => { const r = await api(`projects/${p.id}/template`, { method: 'POST', body: {} }); toast(`Saved “${r.name}”. Use it from New project.`); } },
     { label: 'Copy link', run: async () => { try { await navigator.clipboard.writeText(`${location.origin}/p/${p.id}`); toast('Link copied.'); } catch { toast('Couldn’t copy the link.', { error: true }); } } },
     P.canManage && !p.archived_at && { label: 'Archive project', run: async () => { if (await confirmDialog({ title: 'Archive this project?', text: 'It leaves the sidebar and My Tasks. You can restore it from the workspace page.', yes: 'Archive' })) { await api(`projects/${p.id}/archive`, { method: 'POST' }); toast('Archived.', { action: { label: 'Undo', run: async () => { await api(`projects/${p.id}/unarchive`, { method: 'POST' }); changed('workspace'); } } }); changed('workspace'); go(`/w/${p.workspace_id}`); } } },
@@ -364,14 +406,23 @@ function settingsDialog(go) {
     <div class="field"><label for="ps-desc">About</label><textarea id="ps-desc" class="input" name="description" rows="3" maxlength="4000">${p.description}</textarea></div>
     <div class="row2"><div class="field"><label for="ps-color">Colour</label><select id="ps-color" class="input sel" name="color">${['forest', 'moss', 'lichen', 'sky', 'plum', 'clay', 'sun', 'stone'].map((c) => html`<option value="${c}" ${p.color === c ? raw('selected') : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`)}</select></div>
     <div class="field"><label for="ps-view">Opens in</label><select id="ps-view" class="input sel" name="default_view">${VIEWS.map((v) => html`<option value="${v.id}" ${p.default_view === v.id ? raw('selected') : ''}>${v.label}</option>`)}</select></div></div>
+    <div class="row2"><div class="field"><label for="ps-vertical">Vertical</label><select id="ps-vertical" class="input sel" name="vertical"><option value="">None</option>${VERTICALS.map((v) => html`<option value="${v}" ${p.vertical === v ? raw('selected') : ''}>${VERTICAL_LABEL[v]}</option>`)}</select></div>
+    <div class="field"><label for="ps-region">Region</label><select id="ps-region" class="input sel" name="region"><option value="">None</option>${REGIONS.map((v) => html`<option value="${v}" ${p.region === v ? raw('selected') : ''}>${REGION_LABEL[v]}</option>`)}</select></div></div>
+    <div class="row2"><div class="field"><label for="ps-owner">Project owner</label><input id="ps-owner" class="input" type="email" name="owner" data-people placeholder="Type a name" value="${p.owner || ''}" autocomplete="off" /></div>
+    <div class="field"><label for="ps-day">Status update reminder</label><select id="ps-day" class="input sel" name="status_day"><option value="">No reminder</option>${WEEKDAYS.map((d, i) => html`<option value="${i}" ${p.status_day === i ? raw('selected') : ''}>Every ${d}</option>`)}</select></div></div>
+    <p class="hint">The owner gets an Inbox reminder on that day if there’s no status update yet that week.</p>
     <fieldset><legend class="label">Who can see it</legend>
       <label class="check"><input type="radio" name="privacy" value="workspace" ${p.privacy !== 'private' ? raw('checked') : ''} /> Everyone in the workspace</label>
       <label class="check"><input type="radio" name="privacy" value="private" ${p.privacy === 'private' ? raw('checked') : ''} /> Only its members (private)</label></fieldset>
     <div class="dlg-foot"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Save</button></div></form>` });
   el.querySelector('[data-cancel]').addEventListener('click', close);
+  let ownerName = null;
+  el.addEventListener('people:select', (e) => { ownerName = e.detail && e.detail.name; });
   el.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
+    fd.owner = (fd.owner || '').trim().toLowerCase() || null;
+    if (ownerName) fd.owner_name = ownerName;
     try { await api(`projects/${p.id}`, { method: 'PATCH', body: fd }); close(); toast('Saved.'); changed('workspace'); go(location.pathname + location.search, { replace: true }); } catch (err) { toast(err.message, { error: true }); }
   });
 }

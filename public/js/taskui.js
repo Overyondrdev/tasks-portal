@@ -3,6 +3,7 @@
 import { avatar, html, icon, nameOf, PRIORITY_LABEL, raw, STATUS_LABEL, today } from './core.js';
 import { dueLabel, daysBetween } from './dates.js';
 import { describeRule } from './recur.js';
+import { effortLabel } from './fields.js';
 
 export function completeBtn(t, { disabled = false } = {}) {
   const done = !!t.completed_at;
@@ -35,16 +36,19 @@ export function metaIcons(t) {
   if (t.checklist) bits.push(html`<span class="meta" title="Checklist">${icon('check-square', 13)}<span>${t.checklist_done}/${t.checklist}</span></span>`);
   if (t.comments) bits.push(html`<span class="meta" title="Comments">${icon('comment', 13)}<span>${t.comments}</span></span>`);
   if (t.attachments) bits.push(html`<span class="meta" title="Files">${icon('paperclip', 13)}<span>${t.attachments}</span></span>`);
+  if (t.links) bits.push(html`<span class="meta" title="Linked items">${icon('link', 13)}<span>${t.links}</span></span>`);
   return bits;
 }
 
 /** A board card. `flash` = { by } shows "Updated by X just now" for a minute. */
-export function card(t, { canEdit = true, flash = null } = {}) {
+export const effortPill = (t) => (t.effort == null ? '' : html`<span class="effort" title="Effort: ${effortLabel(t.effort)}">${effortLabel(t.effort).split(' · ')[0]}</span>`);
+
+export function card(t, { canEdit = true, flash = null, select = null } = {}) {
   return html`<article class="card-task${t.completed_at ? ' done' : ''}${flash ? ' flash' : ''}" data-drag="${t.id}" data-open="${t.id}" tabindex="0"
       aria-label="${t.title}${t.due_date ? `, due ${dueLabel(t.due_date, today())}` : ''}${t.assignee ? `, ${nameOf(t.assignee)}` : ''}"
       aria-roledescription="${canEdit ? 'Draggable task' : 'Task'}" aria-describedby="dnd-help">
-    <div class="ct-top">${completeBtn(t, { disabled: !canEdit })}<h3 class="ct-title">${t.title}</h3></div>
-    ${t.tags.length || t.priority !== 'none' ? html`<div class="ct-tags">${priorityPill(t.priority)}${tagChips(t.tags, 2)}</div>` : ''}
+    <div class="ct-top">${completeBtn(t, { disabled: !canEdit })}<h3 class="ct-title">${t.title}</h3>${select || ''}</div>
+    ${t.tags.length || t.priority !== 'none' || t.effort != null ? html`<div class="ct-tags">${priorityPill(t.priority)}${effortPill(t)}${tagChips(t.tags, 2)}</div>` : ''}
     <div class="ct-foot">${dueChip(t)}<span class="ct-meta">${metaIcons(t)}</span>${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}</div>
     ${flash ? html`<p class="ct-flash" role="status">Updated by ${nameOf(flash.by).split(' ')[0]} just now</p>` : ''}
   </article>`;

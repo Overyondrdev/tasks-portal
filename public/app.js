@@ -1,12 +1,17 @@
 // Yondr Tasks: the app shell. Sign-in is checked by the Worker on every request; this page only ever shows what the
 // API gives the signed-in person. One page: the sidebar, a router, keyboard shortcuts, the task panel and polling.
 //   /my  /inbox  /p/:id/(board|list|calendar|timeline)  /t/:id  /w/:id(/members|/trash)  /tasks?…  /filters/:id
-//   /search?q=  /settings  /help        ?task=<id> on any of them opens that task in the panel.
+//   /search?q=  /settings  /help  /workload  /calendar  /portfolio  /p/:id/updates
+//   ?task=<id> on any of them opens that task in the panel.
 import { $, api, changed, html, icon, local, modKey, nameOf, onChange, raw, render, state, toast, typing } from './js/core.js';
 import { openTask, closeTask, isOpen, openId } from './js/detail.js';
 import { refreshMyTasks, renderMyTasks, syncTask } from './js/mytasks.js';
 import { renderInbox } from './js/inbox.js';
-import { P, VIEWS, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
+import { P, TABS, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
+import { destroyBulk } from './js/bulkbar.js';
+import { renderUpdates, renderPortfolio } from './js/updates.js';
+import { renderWorkload, destroyWorkload } from './js/workloadview.js';
+import { renderContentCalendar, resetContentCalendar } from './js/contentcal.js';
 import { renderBoard, destroyBoard } from './js/board.js';
 import { renderList, destroyList } from './js/listview.js';
 import { renderCalendar, destroyCalendar } from './js/calendar.js';
@@ -72,6 +77,11 @@ function drawShell() {
       <li><a href="/my" data-link data-nav="my" ${raw(cur('/my'))}>${icon('home')}<span>My Tasks</span></a></li>
       <li><a href="/inbox" data-link data-nav="inbox" ${raw(cur('/inbox'))}>${icon('inbox')}<span>Inbox</span>${state.unread ? html`<span class="count" aria-label="${state.unread} unread">${state.unread > 99 ? '99+' : state.unread}</span>` : ''}</a></li>
     </ul>
+    ${me.workspaces.length ? html`<h2 class="side-h" data-nav-team>Team</h2><ul class="side-nav team">
+      <li><a href="/calendar" data-link data-nav="calendar" ${raw(cur('/calendar'))}>${icon('calendar')}<span>Content calendar</span></a></li>
+      <li><a href="/workload" data-link data-nav="workload" ${raw(cur('/workload'))}>${icon('team')}<span>Workload</span></a></li>
+      <li><a href="/portfolio" data-link data-nav="portfolio" ${raw(cur('/portfolio'))}>${icon('grid')}<span>Portfolio</span></a></li>
+    </ul>` : ''}
     ${me.workspaces.length ? html`<div class="side-ws">
       ${me.workspaces.length > 1 ? html`<label class="sr" for="ws-pick">Workspace</label><select id="ws-pick" class="ws-pick" data-ws>${me.workspaces.map((w) => html`<option value="${w.id}" ${w.id === state.wsId ? raw('selected') : ''}>${w.name}</option>`)}</select>`
         : html`<a href="/w/${state.wsId}" data-link class="ws-name" ${raw(cur(`/w/${state.wsId}`))}>${state.ws ? state.ws.workspace.name : ''}</a>`}
@@ -110,6 +120,11 @@ function wireShell() {
     else if (e.target.closest('[data-close-side]') || e.target.matches('.side-scrim')) closeSide();
     else if (e.target.closest('[data-install]')) install().then(drawShell);
     else if (e.target.closest('[data-install-later]')) { local.set('pwa.tip.dismissed', true); drawShell(); }
+  });
+  // The directory picker says who was picked (name and team): names show as names, teams feed the workload filter.
+  document.addEventListener('people:select', (e) => {
+    const d = e.detail || {};
+    if (d.email && d.name) api('people/seen', { method: 'POST', body: { people: [{ email: d.email, name: d.name, team: d.team || null }] } }).catch(() => {});
   });
   document.addEventListener('change', async (e) => {
     if (!e.target.matches('[data-ws]')) return;
@@ -188,6 +203,9 @@ async function route({ pop = false, keepFocus = false } = {}) {
     else if (path === '/inbox') await renderInbox(main, ctx);
     else if (path === '/settings') renderSettings(main);
     else if (path === '/help') renderHelp(main);
+    else if (path === '/workload') await renderWorkload(main, ctx);
+    else if (path === '/calendar') await renderContentCalendar(main, ctx);
+    else if (path === '/portfolio') await renderPortfolio(main);
     else if (path === '/tasks') {
       const q = Object.fromEntries(new URLSearchParams(location.search));
       delete q.task;
@@ -234,7 +252,7 @@ async function routeProject(path, ctx, keepFocus) {
       drawShell();
     }
   }
-  const view = VIEWS.some((v) => v.id === viewSeg) ? viewSeg : P.data.project.default_view;
+  const view = TABS.some((v) => v.id === viewSeg) && !(viewSeg === 'updates' && P.data.project.is_personal) ? viewSeg : P.data.project.default_view;
   if (!viewSeg) history.replaceState(null, '', `/p/${id}/${view}${location.search}`);
   current.key = withoutTask();
   P.view = view;
@@ -247,6 +265,7 @@ async function routeProject(path, ctx, keepFocus) {
     const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-drag]');
     const focusId = focused ? focused.dataset.drag : null;
     const sx = body.querySelector('[data-scroll]') ? body.querySelector('[data-scroll]').scrollLeft : 0;
+    if (view === 'updates') { if (!body.dataset.drawn) { body.dataset.drawn = '1'; renderUpdates(body).catch((e) => toast(e.message, { error: true })); } return; }
     const fn = { board: renderBoard, list: renderList, calendar: renderCalendar, timeline: renderTimeline }[view];
     fn(body, readFilters(), ctx);
     const sc = body.querySelector('[data-scroll]');
@@ -261,7 +280,8 @@ async function routeProject(path, ctx, keepFocus) {
 
 function teardown() {
   stopPolling();
-  destroyBoard(); destroyList(); destroyCalendar();
+  destroyBoard(); destroyList(); destroyCalendar(); destroyWorkload();
+  if (!location.pathname.startsWith('/p/') || !P.data || !location.pathname.startsWith(`/p/${P.data.project.id}`)) { destroyBulk(); P.selecting = false; }
   P.rerender = () => {};
   // A fresh element each page, so listeners of the last page never pile up.
   const fresh = main.cloneNode(false);
@@ -308,6 +328,7 @@ onChange(async (what, data) => {
       P.rerender();
     }
     if (location.pathname === '/my' && (syncTask(data) || what === 'task-created')) refreshMyTasks().catch(() => {});
+    resetContentCalendar();
   } else if (what === 'task-trashed' || what === 'task-restored') {
     if (P.data && location.pathname.startsWith('/p/')) { await loadProject(P.data.project.id); P.rerender(); }
     if (location.pathname === '/my') route({ keepFocus: true });
