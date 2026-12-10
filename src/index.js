@@ -84,8 +84,8 @@ export default {
 
       // Slack (off until connected; src/slack.js): requests signed with the Slack signing secret, no session.
       if (path === '/slack/commands' || path === '/slack/interactivity') {
-        if (method !== 'POST' || !(await slackOn(env))) return notFound();
         await ensureSchemaSoft(env.DB);
+        if (method !== 'POST' || !(await slackOn(env))) return notFound();
         return path === '/slack/commands' ? await slackCommand(request, env, ctx) : await slackInteractivity(request, env, ctx);
       }
       // A person's private calendar feed (src/ical.js): the long secret in the link is the key; calendar apps can't sign in.
