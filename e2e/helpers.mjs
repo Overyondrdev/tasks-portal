@@ -107,6 +107,10 @@ export async function mouseDrag(page, from, to, { steps = 12 } = {}) {
   await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 8, a.y + 24, { steps: 2 });
   await page.mouse.move(b.x + b.width / 2, b.y + Math.min(30, b.height / 2), { steps });
+  // Lifting a card can move what is below it (its slot closes, drop hints open): aim again at where the target is now.
+  await page.waitForTimeout(150);
+  const c = await boxOf(page, to);
+  await page.mouse.move(c.x + c.width / 2, c.y + Math.min(30, c.height / 2), { steps: 3 });
   await page.waitForTimeout(150);
   await page.mouse.up();
 }
