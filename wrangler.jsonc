@@ -16,7 +16,10 @@
   ],
   "r2_buckets": [
     // Private bucket for task attachments. Never public. Created 10 Dec 2026.
-    { "binding": "FILES", "bucket_name": "yondr-tasks" }
+    { "binding": "FILES", "bucket_name": "yondr-tasks" },
+    // The licensed brand fonts (Exposure, Milling; 205TF), shared by every signed-in tool and read only here
+    // (src/yondr-fonts.js serves /fonts/* after the sign-in). Never in the repository (public); handbook 13 "Brand type".
+    { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
   ],
   // Background jobs (src/jobs.js): due-soon/overdue alerts, delayed "action needed" emails, daily digests.
   "triggers": { "crons": ["*/15 * * * *"] },
@@ -71,7 +74,9 @@
         { "binding": "DB", "database_name": "yondr-tasks-staging", "database_id": "e2474a70-53df-449b-9b85-7ae99b5b094c" }
       ],
       "r2_buckets": [
-        { "binding": "FILES", "bucket_name": "yondr-tasks-staging" }
+        { "binding": "FILES", "bucket_name": "yondr-tasks-staging" },
+        // The same read-only brand fonts as production (no data in it; scripts/staging-rules.mjs allows only this one).
+        { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
       ],
       "triggers": { "crons": [] },
       "ai": { "binding": "AI" },

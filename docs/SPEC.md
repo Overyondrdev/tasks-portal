@@ -123,7 +123,8 @@ only for live cursors or sub-second co-editing, which the brief doesn't ask for.
 ## Installable app (PWA)
 
 Manifest (Yondr icon, maskable, shortcuts), a service worker that caches **only the app shell** of each build
-(network-only for `/api/`, `/files/`, `/__staging`; never stores a redirect or a non-200), so warm loads paint at once
+(network-only for `/api/`, `/files/`, `/__staging`; never stores a redirect or a non-200; the licensed brand fonts
+under `/fonts/` stay in the browser's private HTTP cache, not the shell), so warm loads paint at once
 and no one ever sees another person's data from a cache. Install offered once: a sidebar tip (dismissable), plus a card
 in Help and Settings. App badging for unread Inbox items.
 

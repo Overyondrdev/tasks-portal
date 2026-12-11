@@ -65,6 +65,15 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 - **People fields** use the shared directory picker (`data-people`, overyondr-website-v1 docs/PLATFORM.md §8).
   @mentions suggest only the project's people.
 - **Feedback widget** on every page (`data-project="tasks"`; the staging twin loads the feedback tool's twin).
+- **Brand type** (owner, 11 Dec 2026; overyondr-website-v1 handbook 13 "Brand type"): Exposure and Milling from 205TF.
+  Page titles Exposure [-20], section, card and panel titles Milling Triplex 1.5mm, eyebrows and the sidebar tool label
+  Exposure [-50] uppercase, buttons Exposure [-50], text Milling Triplex 1mm. `public/yondr-type.css` and
+  `src/yondr-fonts.js` are unchanged copies of overyondr-website-v1 `scripts/shared/` (CI compares them). The font files
+  are never in this repository (`npm run check` fails on any 205TF file): the Worker serves `/fonts/*` from the private
+  R2 bucket `yondr-v1-licensed-fonts` (binding `YONDR_FONTS`, read only, production and staging), same-origin, only
+  after the sign-in. The service worker keeps `yondr-type.css` in the shell but leaves the fonts to the browser's private
+  HTTP cache. Emails keep their system fonts. Locally, put the woff2 files into the local bucket (`npx wrangler r2 object
+  put yondr-v1-licensed-fonts/fonts/<name> --local --env staging --file …`), or you see the metric-matched fallbacks.
 
 ## Integrations
 
