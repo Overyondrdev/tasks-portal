@@ -48,9 +48,9 @@ export function renderSettings(main) {
   <div data-integrations></div>
   ${feats.ical ? html`<section class="card-sec" aria-labelledby="s-cal"><h2 id="s-cal">Your calendar</h2><div data-feed></div></section>` : ''}
   ${state.me.app_role === 'owner' ? html`<section class="card-sec" aria-labelledby="s-owner"><h2 id="s-owner">For app owners</h2><div data-owner></div></section>` : ''}
-  <section class="card-sec" aria-labelledby="s-app"><h2 id="s-app">Desktop app</h2><div data-install></div></section>
+  <section class="card-sec" aria-labelledby="s-app"><h2 id="s-app">Desktop app</h2><div data-install-slot></div></section>
   <section class="card-sec" aria-labelledby="s-tour"><h2 id="s-tour">Getting started</h2><p>See the short tour again.</p><button type="button" class="btn" data-tour>Take the tour</button></section>`);
-  installCard($('[data-install]', main));
+  installCard($('[data-install-slot]', main));
   integrationsCard($('[data-integrations]', main)); // owners and admins (js/integrations.js)
   $('[data-tour]', main).addEventListener('click', () => changed('tour'));
   const feed = $('[data-feed]', main);
@@ -158,11 +158,11 @@ export function renderHelp(main) {
     <section class="card-sec"><h2>Who sees what</h2><p>Workspace <b>members</b> see every project except private ones; <b>guests</b> see only the projects they’re added to. In a project, <b>viewers</b> can read and comment, <b>members</b> can change tasks, <b>admins</b> manage the project. Nothing is ever deleted for good: the trash keeps it, and you can restore it.</p></section>
     <section class="card-sec"><h2>Marketing Requests and the Asset Library</h2><p>An <b>approved marketing request</b> becomes a project here, with the brief (folded at the top of the project, read only), its files, the due date and the people. The requester sees its progress on their request. When every task is done, the person on it is reminded to deliver the work in Marketing Requests.</p>
       <p>On a task, <b>Link an asset</b> from the Asset Library (paste its link or pick one you can see). The task shows its version, review state and comments; <b>Review in Asset Library</b> opens the review. When the asset is approved there, the task moves to Done; if changes are requested, it moves back to Doing and the assignee hears about it. If you move the task yourself afterwards, it stays where you put it.</p></section>
-    <section class="card-sec"><h2>Desktop app</h2><div data-install></div></section>
+    <section class="card-sec"><h2>Desktop app</h2><div data-install-slot></div></section>
     <section class="card-sec"><h2>Still stuck?</h2><p>Use the <b>Feedback</b> tab on the right edge of the page: tell us what you expected, and we’ll fix it.</p>
       <button type="button" class="btn" data-tour>Take the tour</button></section>
   </div>`);
-  installCard($('[data-install]', main));
+  installCard($('[data-install-slot]', main));
   $('[data-tour]', main).addEventListener('click', () => changed('tour'));
 }
 

@@ -26,8 +26,7 @@ export async function renderWorkspace(main, id, tab, { go }) {
     changed('workspace');
     go(location.pathname, { replace: true });
   });
-  const np = main.querySelector('[data-new-project]');
-  if (np) np.addEventListener('click', () => newProjectDialog(go));
+  // [data-new-project] is handled once for the whole app (app.js); a second listener here opened two dialogs.
 }
 
 function projects(body, w, go) {

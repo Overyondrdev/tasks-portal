@@ -37,9 +37,9 @@ export function installCard(el) {
       <img src="/icons/icon-192.png" alt="" width="56" height="56" />
       <div><h3>Yondr Tasks on your desktop</h3>
       <p>${installed ? 'It’s installed. Open it from your dock, taskbar or Start menu, like any app.' : 'Install it as an app: its own window, a dock or taskbar icon with your unread count, and it opens in a second.'}</p>
-      ${installed ? '' : installEvent ? html`<button type="button" class="btn primary" data-install>${icon('download')}<span>Install the app</span></button>`
+      ${installed ? '' : installEvent ? html`<button type="button" class="btn primary" data-install-card>${icon('download')}<span>Install the app</span></button>`
         : html`<p class="hint">In Chrome or Edge on a computer: the install icon at the right of the address bar, or the ⋮ menu → <b>Cast, save and share → Install page as app</b>.</p>`}</div></div>`);
-    const b = el.querySelector('[data-install]');
+    const b = el.querySelector('[data-install-card]'); // not [data-install]: the sidebar's own handler (app.js) would prompt twice
     if (b) b.addEventListener('click', async () => { await install(); draw(); });
   };
   draw();
