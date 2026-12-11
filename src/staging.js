@@ -18,6 +18,10 @@
 //   - POST /__staging/run-jobs (CI key): runs the background jobs now (due alerts, pending emails, digests).
 //   - Nothing leaves staging: every email is kept in the Outbox (/__staging/outbox) instead of being sent.
 //   - A "STAGING · test data" ribbon on every page, and [STAGING] in the tab title.
+//   - Marketing Requests' twin (one database for its demo AND its tests) calls in over its binding: while its database
+//     holds its end-to-end tests' data it says so (x-staging-scope: e2e) and lands in DB_E2E (requestsLinkEnv); its
+//     demo reseeds make new link ids for the same demo requests, so a new link reuses the demo project of the same
+//     title (reuseDemoProject), and after a reseed it sends the link ids it still has, so the rest go (tidyRequestProjects).
 //   - The owner's role bar and walkthrough (src/staging-roles.js): switch the whole app to a fictional person for each
 //     account type (Marketing lead, Designer, Copywriter, Requester, Manager) and back; /__staging/flows has each
 //     role's steps, the cross-tool flow with the other twins, and "Reset the demo".
@@ -29,7 +33,7 @@ import { loadSample } from './sample.js';
 import { TEST_EMAILS, TEST_PEOPLE, testPerson } from './test-people.js';
 import { sha256Hex, trimSlashes } from './util.js';
 import { peerTestUser } from './integrations/staging-peers.js';
-import { crossToolFlow, OWNER_STAND_IN_COOKIE, ownerStandIn, ROLE_PEOPLE, ROLEBAR_CSS, ROLEBAR_JS, walkthrough } from './staging-roles.js';
+import { crossToolFlow, OWNER_STAND_IN_COOKIE, ownerStandIn, ROLE_PEOPLE, ROLEBAR_CSS, ROLEBAR_JS, SAMPLE_REQUEST, walkthrough } from './staging-roles.js';
 import { loginUrl, readCookie, SESSION_AUDIENCE, SESSION_ISSUER, verifySession, yondrUser } from './yondr-session.js';
 
 export const TEST_COOKIE = 'yondr_test_session';
@@ -81,7 +85,110 @@ export async function scopedEnv(request, env) {
     }
   }
   if (!e2e) return env;
-  return { ...env, DB: env.DB_E2E, KEYS_DB: env.DB, FILES: prefixedBucket(env.FILES, 'e2e/'), SCOPE: E2E_SCOPE };
+  return e2eEnv(env);
+}
+const e2eEnv = (env) => ({ ...env, DB: env.DB_E2E, KEYS_DB: env.DB, FILES: prefixedBucket(env.FILES, 'e2e/'), SCOPE: E2E_SCOPE });
+
+/**
+ * Staging only: the database for a call from the Marketing Requests twin over its binding (the RequestsLink entrypoint,
+ * which nothing on the internet can reach). Its staging has one database, holding either its demo or its end-to-end
+ * tests' data; while it holds the tests' it sends `x-staging-scope: e2e`, and those projects go to the tests' database
+ * here (DB_E2E), never the demo. Production (and a twin without DB_E2E) ignores the header.
+ */
+export function requestsLinkEnv(request, env) {
+  if (!isStaging(env) || !env.DB_E2E || env.SCOPE === E2E_SCOPE) return env;
+  return request.headers.get('x-staging-scope') === E2E_SCOPE ? e2eEnv(env) : env;
+}
+
+// ------------------------------------------------------------------ Marketing Requests' projects (staging only)
+
+/**
+ * Remove projects completely, with everything under them (tasks, comments, links, activity...). Staging only: the
+ * demo's leftovers from the Requests twin's earlier seeds. Stored files stay (never deleted).
+ */
+async function purgeProjects(env, ids) {
+  if (!isStaging(env)) throw new Error('not staging');
+  if (!ids.length) return 0;
+  const { results: tables } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
+  ).all();
+  const cols = {};
+  for (const t of tables) cols[t.name] = (await env.DB.prepare(`PRAGMA table_info("${t.name.replace(/"/g, '')}")`).all()).results.map((c) => c.name);
+  const has = (t, c) => (cols[t] || []).includes(c);
+  for (let i = 0; i < ids.length; i += 40) {
+    const chunk = ids.slice(i, i + 40);
+    const inList = `(${chunk.map(() => '?').join(',')})`;
+    const taskSub = `SELECT id FROM tasks WHERE project_id IN ${inList}`;
+    const stmts = [];
+    const del = (sql) => stmts.push(env.DB.prepare(sql).bind(...chunk));
+    for (const t of Object.keys(cols)) {
+      if (has(t, 'comment_id') && cols.comments) del(`DELETE FROM "${t}" WHERE comment_id IN (SELECT id FROM comments WHERE task_id IN (${taskSub}))`);
+    }
+    for (const t of Object.keys(cols)) {
+      if (t === 'tasks') continue;
+      if (has(t, 'task_id')) del(`DELETE FROM "${t}" WHERE task_id IN (${taskSub})`);
+      if (has(t, 'blocked_by')) del(`DELETE FROM "${t}" WHERE blocked_by IN (${taskSub})`);
+    }
+    for (const t of Object.keys(cols)) {
+      if (t !== 'tasks' && t !== 'projects' && has(t, 'project_id')) del(`DELETE FROM "${t}" WHERE project_id IN ${inList}`);
+    }
+    del(`DELETE FROM tasks WHERE project_id IN ${inList}`);
+    del(`DELETE FROM projects WHERE id IN ${inList}`);
+    await env.DB.batch(stmts);
+  }
+  return ids.length;
+}
+
+/** Every project made from a Requests request: { project_id, link_id, name, updated_at }, newest link first. */
+async function requestProjects(env) {
+  const { results } = await env.DB.prepare(`SELECT p.id AS project_id, COALESCE(l.link_id, p.source_ref) AS link_id, p.name, COALESCE(l.updated_at, p.updated_at) AS updated_at
+    FROM projects p LEFT JOIN request_links l ON l.project_id = p.id WHERE p.source = 'requests' ORDER BY COALESCE(l.updated_at, p.updated_at) DESC, p.created_at DESC`).all();
+  return results;
+}
+
+/**
+ * Staging only: a request from the Requests twin with a NEW link id (its demo was seeded again, which makes new
+ * requests with new link ids) whose title is already a project here takes that project over: one project per demo
+ * request, however often the twin reseeds. The sample's own request project (src/sample.js) is preferred; any other
+ * projects of the same title go. Returns the request_links row now under the new link id, or null (make a new project).
+ */
+export async function reuseDemoProject(env, b) {
+  // The demo only: the tests' database is emptied by their own runs, and a test may make two requests of one title.
+  if (!isStaging(env) || env.SCOPE === E2E_SCOPE) return null;
+  const same = (await requestProjects(env)).filter((r) => r.name === b.title);
+  if (!same.length) return null;
+  const keep = same.find((r) => r.link_id === SAMPLE_REQUEST.link_id) || same[0];
+  const row = await env.DB.prepare('SELECT * FROM request_links WHERE project_id = ?').bind(keep.project_id).first();
+  if (!row) return null;
+  await purgeProjects(env, same.filter((r) => r !== keep).map((r) => r.project_id));
+  const ts = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE request_links SET link_id = ?, request_ref = ?, request_url = ?, updated_at = ? WHERE link_id = ?').bind(b.link_id, b.request_ref, b.url, ts, row.link_id),
+    env.DB.prepare("UPDATE projects SET source_ref = ?, trashed_at = NULL, trashed_by = NULL, updated_at = ? WHERE id = ?").bind(b.link_id, ts, keep.project_id),
+  ]);
+  return { ...row, link_id: b.link_id, request_ref: b.request_ref, request_url: b.url, updated_at: ts };
+}
+
+/**
+ * Staging only: remove the projects the Requests twin no longer has. `keep` = the link ids it still has (it sends them
+ * after a demo reseed); without it (the owner's button), keep the newest project of each title and drop the tests'
+ * ("E2E ..."). The sample's own request project always stays. Returns { kept, removed }.
+ */
+export async function tidyRequestProjects(env, { keep = null } = {}) {
+  if (!isStaging(env)) throw new Error('not staging');
+  const all = await requestProjects(env);
+  let stay;
+  if (Array.isArray(keep)) {
+    const k = new Set(keep.map(String));
+    stay = all.filter((r) => k.has(r.link_id));
+  } else {
+    const seen = new Set();
+    stay = all.filter((r) => !/^E2E\b/i.test(r.name) && !seen.has(r.name) && seen.add(r.name));
+  }
+  const ids = new Set(stay.map((r) => r.project_id));
+  for (const r of all) if (r.link_id === SAMPLE_REQUEST.link_id) ids.add(r.project_id);
+  const removed = await purgeProjects(env, [...new Set(all.map((r) => r.project_id))].filter((id) => !ids.has(id)));
+  return { kept: ids.size, removed };
 }
 
 const devLocal = (request, env) => !!env.DEV_EMAIL && /^(localhost|127\.0\.0\.1)$/.test(new URL(request.url).hostname);
@@ -299,6 +406,20 @@ export async function stagingRoute(request, env, url, signedIn, { runJobs } = {}
     const b = await request.json().catch(() => ({}));
     return json({ ok: true, ...(await resetStaging(env, { sample: b.sample !== false })) });
   }
+  // Remove the Marketing Requests twin's leftover projects from this database (tidyRequestProjects): a CI key (with
+  // x-staging-scope: demo for the demo; { keep: [link_id] } optional), or an owner's button on the walkthrough page.
+  if (path === '/__staging/requests-tidy' && method === 'POST') {
+    const form = (request.headers.get('content-type') || '').includes('application/x-www-form-urlencoded');
+    if (form) {
+      if (!(await barOwner(request, env)) || !sameOrigin(request, url)) return json({ error: 'Only an owner, signed in with their own account, can do this.' }, 403);
+      const out = await tidyRequestProjects(env);
+      return new Response(null, { status: 303, headers: { location: `/__staging/flows?tidied=${out.removed}`, 'cache-control': 'no-store' } });
+    }
+    if (!(await hasCiKey(request, env))) return json({ error: 'A CI key (X-Staging-Key) is required.' }, 403);
+    const b = await request.json().catch(() => ({}));
+    const keep = Array.isArray(b.keep) ? b.keep.map(String).filter((k) => /^[\w-]{1,60}$/.test(k)) : null;
+    return json({ ok: true, ...(await tidyRequestProjects(env, { keep })) });
+  }
   if (path === '/__staging/run-jobs' && method === 'POST') {
     if (!(await hasCiKey(request, env))) return json({ error: 'A CI key (X-Staging-Key) is required.' }, 403);
     return json({ ok: true, ...(runJobs ? await runJobs(env) : {}) });
@@ -349,11 +470,13 @@ export async function stagingRoute(request, env, url, signedIn, { runJobs } = {}
     if (!owner) return page('Walkthrough', '<h1>Walkthrough</h1><p>Only owners, signed in with their own account, can use the walkthrough.</p>', 403);
     const flows = await walkthrough(env);
     const reset = url.searchParams.get('reset');
+    const tidied = url.searchParams.get('tidied');
     const go = (role, label, to, n) => `<li><form method="post" action="/__staging/go"><input type="hidden" name="role" value="${esc(role)}"><input type="hidden" name="to" value="${esc(to)}"><button type="submit" class="step"><span class="n">${n}</span>${esc(label)}</button></form></li>`;
     const ext = (label, to, n) => `<li><a class="step" href="${esc(to)}" target="_blank" rel="noopener"><span class="n">${n}</span>${esc(label)}<span class="ext">${esc(new URL(to).host.split('.')[0])} ↗</span></a></li>`;
     return page('Walkthrough', `<h1>Walkthrough: each role’s flow</h1>
 <p>Each step switches you to that role (a fictional person, for 2 hours) and opens the right screen with the demo data. Use the bar at the top of the app to switch at any time, or <strong>Back to me</strong>.</p>
 ${reset ? `<p class="card" role="status">The demo was reset: the sample workspace with ${esc(reset)} projects is back.</p>` : ''}
+${tidied ? `<p class="card" role="status">Tidied: ${esc(tidied)} leftover Marketing Requests projects removed.</p>` : ''}
 <div class="stg-flows">${Object.entries(ROLE_PEOPLE).map(([id, r]) => `<section class="card" aria-labelledby="flow-${id}"><h2 id="flow-${id}">${esc(r.label)}</h2><p class="muted">${esc(r.name)}, who ${esc(r.what)}</p><ol>${flows[id].map(([label, to], i) => go(id, label, to, i + 1)).join('')}</ol></section>`).join('')}</div>
 <section class="card stg-cross" aria-labelledby="flow-cross"><h2 id="flow-cross">Across the tools: request → project → asset → done</h2>
 <p class="muted">With the Marketing Requests and Asset Library staging twins (each has its own role bar; they open in a new tab). The Asset Library reads linked assets as the person, and it knows you, not our fictional people, so the asset steps are as yourself.</p>
@@ -361,6 +484,9 @@ ${reset ? `<p class="card" role="status">The demo was reset: the sample workspac
 <h2>Start again</h2>
 <p>Put everything back where the walkthrough expects it. This empties staging and loads the sample workspace again (a few seconds), and switches you back to yourself.</p>
 <form method="post" action="/__staging/reset-demo"><button type="submit" class="alt">Reset the demo</button></form>
+<h2>Marketing Requests projects</h2>
+<p>Each time the Marketing Requests twin seeds its demo again, its requests come here as the same projects. If older copies are left over, this keeps the newest project of each request and removes the rest and the tests’ (“E2E …”). Your own projects stay.</p>
+<form method="post" action="/__staging/requests-tidy"><button type="submit" class="alt">Tidy Marketing Requests projects</button></form>
 <form method="post" action="/__staging/go"><input type="hidden" name="role" value="me"><input type="hidden" name="to" value="/my"><p><button type="submit" class="alt">Back to me</button></p></form>`);
   }
 

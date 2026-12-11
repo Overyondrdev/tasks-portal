@@ -24,6 +24,7 @@ import { audit, cleanEmails, nowIso, parseJson, str } from '../util.js';
 import { isIsoDate } from '../../public/js/dates.js';
 import { upsertLink } from '../links.js';
 import { rememberAsset } from './assets.js';
+import { reuseDemoProject } from '../staging.js';
 
 const LINK_RE = /^[\w-]{8,60}$/;
 const REF_RE = /^[\w.:-]{1,40}$/;
@@ -95,6 +96,9 @@ export async function linkRequest(env, ctx, body) {
   if (existing) return updateLinked(env, ctx, existing, b);
   const made = await env.DB.prepare("SELECT id FROM projects WHERE source = 'requests' AND source_ref = ?").bind(b.link_id).first();
   if (made) throw new HttpError(409, 'That project is still being set up. Try again in a moment.', { code: 'in_progress' });
+  // Staging only (a no-op in production): the Requests twin's demo, seeded again, takes over its earlier projects.
+  const reused = await reuseDemoProject(env, b);
+  if (reused) return updateLinked(env, ctx, reused, b);
 
   const workspaceId = await getSetting(env, 'requests_workspace_id');
   if (!workspaceId) throw new HttpError(409, 'No workspace is set for Marketing Requests yet (Settings → Integrations).', { code: 'not_configured' });

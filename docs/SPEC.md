@@ -190,6 +190,9 @@ idempotent per request; Requests shows progress as the viewer and marks the requ
 project is complete. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
 current version moves the task to Done, Changes requested back to Doing (once per result, never over a person's move).
 Alert kind `changes_requested` (the assignee; Inbox only, no email).
+Staging only (README "Staging", the Marketing Requests twin's projects): its end-to-end tests' requests land in the
+tests' database, a reseed of its demo reuses the projects of the same titles, and the projects it no longer has are
+removed, so the demo keeps one project per demo request.
 
 ## Phase 2
 
