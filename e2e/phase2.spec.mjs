@@ -22,8 +22,9 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   await expect(page.locator('.wl-row')).toHaveCount(8); // the workspace's members; the guest isn't part of the team view
   const mo = page.locator('.wl-row', { hasText: 'Mo Member' });
   const mae = page.locator('.wl-row', { hasText: 'Mae Maker' });
-  await expect(mae.locator('.wl-over').first()).toBeVisible(); // Mae's 8 + 5 points this week: over 10
+  await expect(page.locator('.wl-row .wl-over').first()).toBeVisible(); // someone is over capacity this week (Dana; Mae too early in the week: her dates are relative to today)
   if (await mo.getByRole('button', { name: 'Show tasks' }).count()) await mo.getByRole('button', { name: 'Show tasks' }).click();
+  if (await mae.getByRole('button', { name: 'Show tasks' }).count()) await mae.getByRole('button', { name: 'Show tasks' }).click();
   await shot(page, 'workload-1280');
   // Drag Mae's "Design the creative" to Mo, same week.
   const design = mae.locator('.wl-task', { hasText: 'Design the creative' });
