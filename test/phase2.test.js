@@ -465,6 +465,14 @@ test('workload: managers see the team, members see themselves and their projects
   assert.equal((await put(env, '/api/workload/capacity', ADMIN, { workspace: ws, email: STAFF, points: 20 })).status, 200);
   assert.equal((await call(env, `/api/workload?workspace=${ws}&today=2026-12-10`, { as: ADMIN })).data.rows.find((r) => r.email === STAFF).over[0], false);
   assert.equal((await call(env, `/api/workload?workspace=${ws}`, { as: OUTSIDER })).status, 404);
+  // A private project lists who can take its tasks, so "Move to" never offers someone the Worker would refuse.
+  const secret = (await post(env, '/api/projects', OWNER, { workspace_id: ws, name: 'Secret', privacy: 'private' })).data.id;
+  await task(env, OWNER, { project_id: secret, title: 'Hush', assignee: OWNER, due_date: '2026-12-10' });
+  const wl = (await call(env, `/api/workload?workspace=${ws}&today=2026-12-10`, { as: OWNER })).data;
+  const sp = wl.projects.find((p) => p.id === secret);
+  assert.ok(Array.isArray(sp.only) && sp.only.includes(OWNER), 'the private project says who can take its tasks');
+  assert.ok(!sp.only.includes(STAFF), 'a member who isn’t in the private project can’t');
+  assert.equal(wl.projects.find((p) => p.id === project).only, undefined, 'workspace projects: anyone in the team');
 });
 
 test('content calendar: due and go-live dates across every project you can see', async () => {

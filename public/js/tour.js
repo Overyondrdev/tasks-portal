@@ -1,5 +1,6 @@
 // The six-step tour, shown once on a first visit (and from Help or Settings). Each step points at the real control.
-// Escape or Skip ends it; focus stays in the step card, and goes back to the page at the end.
+// Escape or Skip ends it, and so does a click anywhere else or going to another page: it never blocks the app.
+// Focus stays in the step card, and goes back to the page at the end.
 import { html, local, modKey, render, state } from './core.js';
 
 const STEPS = [
@@ -26,12 +27,24 @@ export function startTour() {
   ring.className = 'tour-ring';
   ring.setAttribute('aria-hidden', 'true');
   document.body.append(ring, pop);
-  const end = () => {
+  let over = false;
+  const end = ({ restoreFocus = true } = {}) => {
+    if (over) return;
+    over = true;
     local.set(tourKey(), true);
     pop.remove(); ring.remove();
     window.removeEventListener('resize', place);
-    if (back && document.contains(back)) back.focus();
+    document.removeEventListener('pointerdown', outside, true);
+    window.removeEventListener('popstate', quiet);
+    window.removeEventListener('tasks:navigate', quiet);
+    if (restoreFocus && back && document.contains(back)) back.focus();
   };
+  // The tour never stands in the way: a click anywhere else, or going to another page, ends it (and it stays done).
+  const quiet = () => end({ restoreFocus: false });
+  const outside = (e) => { if (!pop.contains(e.target)) quiet(); };
+  document.addEventListener('pointerdown', outside, true);
+  window.addEventListener('popstate', quiet);
+  window.addEventListener('tasks:navigate', quiet);
   const visible = (el) => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
   function target() {
     // On phones the sidebar is a drawer: point at the Menu button instead.

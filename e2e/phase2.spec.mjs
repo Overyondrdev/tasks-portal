@@ -15,11 +15,11 @@ test.beforeAll(async () => { await reset(); });
 const taskBy = async (page, projectId, title) => (await req(page).get(`/api/projects/${projectId}`)).tasks.find((t) => t.title === title);
 
 test('workload: bars per person and week; drag a task to someone with room; the keyboard does it too', async ({ browser }) => {
-  const page = await pageAs(browser, P.owner, { viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 2 });
+  const page = await pageAs(browser, P.owner, { viewport: { width: 1280, height: 1400 }, deviceScaleFactor: 2 });
   const spring = (await projects(page))['Spring campaign'];
   await page.goto('/workload');
   await settle(page);
-  await expect(page.locator('.wl-row')).toHaveCount(4); // the guest isn't part of the team view
+  await expect(page.locator('.wl-row')).toHaveCount(8); // the workspace's members; the guest isn't part of the team view
   const mo = page.locator('.wl-row', { hasText: 'Mo Member' });
   const mae = page.locator('.wl-row', { hasText: 'Mae Maker' });
   await expect(mae.locator('.wl-over').first()).toBeVisible(); // Mae's 8 + 5 points this week: over 10
@@ -45,7 +45,7 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   await expect(page).toHaveURL(/\/workload/);
   // The "Move to" menu (no drag needed), with the keyboard.
   await settle(page);
-  const again = page.locator('.wl-task', { hasText: 'Design the creative' }).first();
+  const again = page.locator('.wl-row', { hasText: 'Mo Member' }).locator('.wl-task', { hasText: 'Design the creative' }).first(); // Dana has tasks of that name too
   await again.getByRole('button', { name: /Move “Design the creative” to someone else/ }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: /Mae Maker/ }).focus();
@@ -56,6 +56,44 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   await expect(page).toHaveURL(/vertical=commercial/);
   await expect(page.getByLabel('Team')).toBeVisible();
 });
+
+for (const [who, width] of [['owner', 1280], ['owner', 375], ['manager', 1280], ['manager', 375]]) {
+  test(`workload: Show tasks / Hide tasks toggles both ways, every time (${who}, ${width} px)`, async ({ browser }) => {
+    const page = await pageAs(browser, P[who], { viewport: { width, height: 900 } });
+    await page.goto('/workload');
+    await settle(page);
+    // A row over capacity starts open; another starts closed. Each must toggle again and again (it once worked only once).
+    const rows = page.locator('.wl-row');
+    await expect(rows.first()).toBeVisible();
+    const n = await rows.count();
+    let checked = 0;
+    for (let i = 0; i < n && checked < 2; i++) {
+      const row = rows.nth(i);
+      const btn = row.locator('[data-toggle]');
+      const name = (await row.locator('.wl-name b').innerText()).trim();
+      for (let round = 0; round < 3; round++) {
+        const open = (await btn.getAttribute('aria-expanded')) === 'true';
+        await expect(btn).toHaveText(open ? 'Hide tasks' : 'Show tasks');
+        if (open) await expect(row.locator('.wl-tasks.closed')).toHaveCount(0); else await expect(row.locator('.wl-tasks:not(.closed)')).toHaveCount(0);
+        await btn.click();
+        const row2 = page.locator('.wl-row', { has: page.locator('.wl-name b', { hasText: name }) }).first();
+        const btn2 = row2.locator('[data-toggle]');
+        await expect(btn2).toHaveAttribute('aria-expanded', open ? 'false' : 'true');
+        await expect(btn2).toHaveText(open ? 'Show tasks' : 'Hide tasks');
+        await expect(btn2).toBeFocused();
+        if (open) await expect(row2.locator('.wl-task')).toHaveCount(0);
+        else await expect(row2.locator('.wl-tasks.closed')).toHaveCount(0);
+      }
+      // Leave it as it was found, so the next run starts the same.
+      await page.locator('.wl-row', { has: page.locator('.wl-name b', { hasText: name }) }).first().locator('[data-toggle]').click();
+      checked++;
+    }
+    expect(checked).toBe(2);
+    // Opened rows show their tasks (when they have any this month).
+    const anyOpen = page.locator('.wl-row').filter({ has: page.locator('[data-toggle][aria-expanded="true"]') }).first();
+    if (await anyOpen.count()) await expect(anyOpen.locator('.wl-tasks:not(.closed)').first()).toBeVisible();
+  });
+}
 
 test('content calendar: filters, colour by channel, list view, keyboard reschedule of a go-live date', async ({ browser }) => {
   const page = await pageAs(browser, P.member, { deviceScaleFactor: 2 });

@@ -20,7 +20,7 @@ export const proxy = STAGING && process.env.HTTPS_PROXY ? { proxy: { server: pro
 export const CSRF = { 'x-yondr-tasks': '1', origin: BASE };
 const keyHeader = STAGING ? { 'x-staging-key': KEY } : {};
 
-/** Empty the twin and load the sample workspace. */
+/** Empty the TESTS' database (never the demo people review; src/staging.js scopedEnv) and load the sample workspace. */
 export async function reset() {
   const ctx = await pwRequest.newContext({ baseURL: BASE, ...proxy });
   const res = await ctx.post('/__staging/reset', { headers: keyHeader, data: {} });
@@ -30,11 +30,14 @@ export async function reset() {
   return out;
 }
 
-/** Sign a browser context in as a test person. */
-export async function signInAs(context, email) {
+/**
+ * Sign a browser context in as a test person. On staging the session works in the TESTS' database (the CI key decides;
+ * src/staging.js scopedEnv); `{ demo: true }` signs in to the demo instead (the cross-tool test only, E2E_DEMO=1).
+ */
+export async function signInAs(context, email, { demo = false } = {}) {
   await context.clearCookies();
   if (STAGING) {
-    const res = await context.request.post('/__staging/test-login', { headers: keyHeader, data: { as: email } });
+    const res = await context.request.post('/__staging/test-login', { headers: { ...keyHeader, ...(demo ? { 'x-staging-scope': 'demo' } : {}) }, data: { as: email } });
     expect(res.status(), `test sign-in as ${email}`).toBe(200);
   } else {
     await context.addCookies([{ name: 'dev_as', value: email, url: BASE }]);
@@ -104,6 +107,10 @@ export async function mouseDrag(page, from, to, { steps = 12 } = {}) {
   await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 8, a.y + 24, { steps: 2 });
   await page.mouse.move(b.x + b.width / 2, b.y + Math.min(30, b.height / 2), { steps });
+  // Lifting a card can move what is below it (its slot closes, drop hints open): aim again at where the target is now.
+  await page.waitForTimeout(150);
+  const c = await boxOf(page, to);
+  await page.mouse.move(c.x + c.width / 2, c.y + Math.min(30, c.height / 2), { steps: 3 });
   await page.waitForTimeout(150);
   await page.mouse.up();
 }

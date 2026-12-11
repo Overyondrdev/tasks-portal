@@ -382,6 +382,6 @@ test('staging tools are a plain 404 in production; the reset refuses to run outs
   assert.equal((await call(st, '/__staging/reset', { method: 'POST', as: OWNER })).status, 403);
   const local = await call({ ...st, DEV_EMAIL: OWNER }, '/__staging/reset', { method: 'POST', as: null, base: 'http://localhost:8787', body: {} });
   assert.equal(local.status, 200);
-  assert.equal(local.data.sample.projects, 4);
+  assert.equal(local.data.sample.projects, 7);
   void BASE;
 });

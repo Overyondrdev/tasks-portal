@@ -38,7 +38,7 @@ people, the sample workspace and the role tools.
 | `src/slack.js`, `src/ical.js`, `slack/manifest.json` | Slack (signed requests, `/task`, shortcut, DMs) and private calendar links; both off until connected |
 | `src/firstrun.js` | Production first run: the first app owner to open the app creates the `FIRST_RUN_WORKSPACE` workspace ("Marketing") and points Marketing Requests at it (Campaign launch for every type); once, never on staging |
 | `src/schema.js` | D1 schema with the stored-version gate (`SCHEMA_VERSION`): a cold start reads one row; additive only |
-| `src/staging.js`, `src/sample.js`, `src/test-people.js` | The staging twin: test sign-in, reset, sample workspace, Outbox, ribbon; fictional people |
+| `src/staging.js`, `src/staging-roles.js`, `src/sample.js`, `src/test-people.js` | The staging twin: test sign-in, reset, sample workspace, Outbox, ribbon, the owner's role bar and walkthrough (`/__staging/flows`); fictional people |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
 | `public/app.js`, `public/js/*.js` | The app (plain ES modules, no framework): `core` (escaping `html`, API, toasts, dialogs), `dnd` (drag and drop + keyboard), `project`, `board`, `listview`, `calendar`, `timeline`, `detail` (task panel), `mytasks`, `inbox`, `workspace`, `palette` (Q and Ctrl/Cmd+K), `settings` (settings, help, filters), `tour`, `pwa` |
 | `public/js/rank.js`, `dates.js`, `recur.js`, `text.js` | Pure rules shared by the Worker and the page: ranks, natural dates, recurrence, rich text and mentions |
@@ -105,15 +105,47 @@ npm run e2e        # Playwright against the local twin (starts it if needed); E2
 
 `.dev.vars` (git-ignored): `DEV_EMAIL="olive.owner@overyondr.com"` signs you in on localhost; a `dev_as` cookie or an
 `X-Dev-Email` header acts as another fictional person. `POST /__staging/reset` (no key needed on localhost) loads the
-sample workspace: Olive Owner, Ari Admin, Mo Member, Mae Maker, Gil Guest; four projects.
+sample workspace: Olive Owner, Ari Admin, Mo Member, Mae Maker, Gil Guest and the role bar's Lee Lead, Dana Designer,
+Casey Copy, Sam Requester and Mira Manager; seven projects.
 
 ## Staging
 
-Same code as production plus `src/staging.js`, all behind `STAGING = "1"` (only in `env.staging`; `npm run
-check:staging` fails otherwise). Own D1 `yondr-tasks-staging` and R2 `yondr-tasks-staging` (created 10 Dec 2026), no
-cron, email to the Outbox (`/__staging/outbox`), the red ribbon. Test sign-in for fictional people with a staging-only
-key pair; CI keys stored hash-only; owners get "Try it as someone else" at `/__staging/`.
+Same code as production plus `src/staging.js` and `src/staging-roles.js`, all behind `STAGING = "1"` (only in
+`env.staging`; `npm run check:staging` fails otherwise; every `/__staging/*` path is a plain 404 in production, tested in
+`test/staging-roles.test.js` and `e2e/rolebar.spec.mjs`). Own D1 `yondr-tasks-staging` and R2 `yondr-tasks-staging`
+(created 10 Dec 2026), no cron, email to the Outbox (`/__staging/outbox`), the red ribbon. Test sign-in for fictional
+people with a staging-only key pair; CI keys stored hash-only; owners get "Try it as someone else" at `/__staging/`.
 `E2E_TARGET=staging STAGING_TEST_SESSION_KEY=… npm run e2e:staging` runs the suite against staging.
+
+**Two databases: the demo and the tests'.** `DB` (`yondr-tasks-staging`) is the **demo** the owner and the team review;
+only an owner's **Reset the demo** resets it. `DB_E2E` (`yondr-tasks-staging-e2e`, created 11 Dec 2026) belongs to the
+end-to-end tests: every request with a CI key (`X-Staging-Key`), or a test session or owner stand-in minted with one
+(signed claim `scope: "e2e"`), runs against it (`scopedEnv` in `src/staging.js`), with its attachments under `e2e/` in
+the bucket. So `POST /__staging/reset` and every e2e run reset only the tests' own data, never the demo someone is
+looking at. The cross-tool test (`e2e/integrations.spec.mjs`) has to use the demo, because the other twins reach this
+one over service bindings: it is opt-in (`E2E_DEMO=1`, header `X-Staging-Scope: demo`) and never resets anything.
+The same pattern fits the other twins: a second D1 bound only in `env.staging`, chosen per request by the CI key, and a
+reset that only ever touches that database.
+
+**Role bar and walkthrough** (like the Marketing Requests twin). Owners signed in with their own account (the staging
+`OWNER_EMAILS` secret) get a bar at the top of every page: **Marketing lead** (Lee Lead, workspace owner), **Designer**
+(Dana Designer, member), **Copywriter** (Casey Copy, member), **Requester** (Sam Requester, follows the project made from
+his request as a viewer) and **Manager** (Mira Manager, workspace admin: Portfolio, Workload, capacity). A click switches
+the whole app to that fictional person for 2 hours (the same test session as "Try it as someone else"); **Back to me**
+returns. Lee, Dana, Casey and Sam are the same fictional people as in the Marketing Requests twin, so a request
+submitted and approved there lands here with the same people. `/__staging/flows` is the walkthrough: numbered steps per
+role that switch the role and open the right screen, the cross-tool flow with the Requests and Asset Library twins, and
+**Reset the demo** (empties the demo and loads the sample again). On phones the bar is one **View as** menu. The bar's script is `/__staging/rolebar.js`, never in
+`public/` (`npm run check`). The e2e tests stand in for an owner with the CI key (`POST /__staging/test-login
+{ as_owner: true }`); locally DEV_EMAIL is the owner and the bar switches `dev_as`.
+
+**Sample workspace** (`src/sample.js`): seven projects in different states (a campaign At risk, a launch Off track, a
+content calendar On track, an event, a private project, a project made from a Marketing Requests request with its brief,
+and an archived one), automations on, custom fields, timeline dependencies, Dana over capacity in Workload, go-live dates
+and channels on the Content calendar, comments with @mentions in people's Inboxes, the Asset Library twin's draft
+(`smpflyerdraft`, In review) linked to a design task, and Settings → Integrations pointing Requests at the workspace. The
+library reads linked assets as the person, and it knows real people, not this twin's fictional ones: the asset's live
+review state shows when an owner views it as themselves.
 
 ## Launch ("ship it")
 

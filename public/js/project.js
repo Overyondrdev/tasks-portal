@@ -63,7 +63,11 @@ export function startPolling() {
         any = true;
       }
       if (any) { P.rerender(); changed('project-poll'); }
-    } catch { /* the next tick tries again */ }
+    } catch (e) {
+      // The project is gone (trashed, or your access changed): say so once, instead of a page that silently stops working.
+      if (e && e.status === 404) { stopPolling(); toast('This project was moved to the trash, or you no longer have access to it.', { error: true, action: { label: 'My Tasks', run: () => location.assign('/my') } }); }
+      /* otherwise the next tick tries again */
+    }
   };
   P.poll = setInterval(tick, 15000);
   document.addEventListener('visibilitychange', onVisible);
@@ -369,8 +373,9 @@ function projectMenu(btn, go) {
 
 /** A small menu under a button (Escape or a click outside closes it; arrow keys move). */
 export function popMenu(btn, items) {
+  // One menu at a time; the same button again closes it (and says so: aria-expanded back to false).
   const old = document.querySelector('.menu-pop');
-  if (old) { old.remove(); if (old.dataset.for === btn.dataset.menuId) return; }
+  if (old) { if (old.closeMenu) old.closeMenu(); else old.remove(); if (old.dataset.for === btn.dataset.menuId) return; }
   btn.dataset.menuId = btn.dataset.menuId || `m${Math.random().toString(36).slice(2)}`;
   const pop = document.createElement('div');
   pop.className = 'menu-pop';
@@ -380,6 +385,7 @@ export function popMenu(btn, items) {
   btn.parentElement.append(pop);
   btn.setAttribute('aria-expanded', 'true');
   const close = () => { pop.remove(); btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); };
+  pop.closeMenu = close;
   const outside = (e) => { if (!pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('click', outside, true));
   pop.addEventListener('click', async (e) => {

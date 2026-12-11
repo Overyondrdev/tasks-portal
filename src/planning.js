@@ -10,7 +10,7 @@
 // Content calendar (GET /api/calendar?workspace=&from=&to=): every task due or going live (publish_date) in the
 // range, in every project the person can see (their own list too), with the project's vertical, region and colour,
 // so the page can filter by vertical, region, channel and project and colour by project or channel.
-import { visibleProjects, workspaceAccess } from './access.js';
+import { ownerList, visibleProjects, workspaceAccess } from './access.js';
 import { bad, forbidden } from './http.js';
 import { hydrate } from './tasks.js';
 import { computeLoad } from '../public/js/workload.js';
@@ -73,12 +73,24 @@ export async function workload(env, user, q) {
   const listed = new Set(load.rows.flatMap((r) => r.weeks.flatMap((w) => w.tasks)));
   const hyd = await hydrate(env, tasks.filter((t) => listed.has(t.id)));
   const used = new Set(tasks.map((t) => t.project_id));
+  // Private projects: who can be given their tasks (members, workspace owners and admins, app owners), so the page
+  // only offers people who can actually take a task ("Move to"), instead of an error after the click.
+  const priv = projects.filter((p) => p.privacy === 'private' && used.has(p.id));
+  const only = {};
+  if (priv.length) {
+    const [pm, wm] = await env.DB.batch([
+      env.DB.prepare(`SELECT project_id, email FROM project_members WHERE project_id IN (${priv.map(() => '?').join(',')})`).bind(...priv.map((p) => p.id)),
+      env.DB.prepare("SELECT email FROM workspace_members WHERE workspace_id = ? AND role IN ('owner', 'admin')").bind(wsId),
+    ]);
+    const always = [...wm.results.map((r) => r.email), ...ownerList(env)];
+    for (const p of priv) only[p.id] = [...new Set([...always, ...pm.results.filter((r) => r.project_id === p.id).map((r) => r.email)])];
+  }
   load.rows.sort((a, b) => (a.email === user.email ? -1 : b.email === user.email ? 1 : 0) || ((info.get(a.email) || {}).name || a.email).localeCompare((info.get(b.email) || {}).name || b.email));
   return {
     today, weeks: load.weeks, scope: manager ? 'team' : 'mine', can_manage: manager,
     rows: load.rows.map((r) => ({ ...r, name: (info.get(r.email) || {}).name || null, team: (info.get(r.email) || {}).team || null })),
     tasks: hyd.map((t) => ({ id: t.id, title: t.title, project_id: t.project_id, assignee: t.assignee, due_date: t.due_date, effort: t.effort, priority: t.priority, status: t.status, parent_id: t.parent_id })),
-    projects: projects.filter((p) => used.has(p.id) || (q.project && p.id === q.project) || allIds.includes(p.id)).map((p) => ({ id: p.id, name: p.name, color: p.color, vertical: p.vertical || null, level: p.level })),
+    projects: projects.filter((p) => used.has(p.id) || (q.project && p.id === q.project) || allIds.includes(p.id)).map((p) => ({ id: p.id, name: p.name, color: p.color, vertical: p.vertical || null, level: p.level, ...(only[p.id] ? { only: only[p.id] } : {}) })),
     teams, capacity: cap,
   };
 }

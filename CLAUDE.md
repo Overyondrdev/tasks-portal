@@ -26,8 +26,8 @@ secrets and first deploy.
 - **Alerts stay calm**: new alert kinds go through `src/inbox.js` (bundled), only to people directly concerned, email
   only for action-needed kinds through `notify()` in `src/notify.js`. Update docs/SPEC.md "Alerts".
 - **Service worker** caches the app shell only; `/api/`, `/files/`, `/__staging` stay network-only (`npm run check`).
-- **Staging** (`src/staging.js`): everything staging-only behind `STAGING = "1"`, only in `env.staging`
-  (`npm run check:staging`). Fictional people only (`src/test-people.js`); never copy production data.
+- **Staging** (`src/staging.js`, `src/staging-roles.js`: the owner's role bar and walkthrough): everything staging-only
+  behind `STAGING = "1"`, only in `env.staging` (`npm run check:staging`); production answers 404 (keep the tests). Fictional people only (`src/test-people.js`); never copy production data.
 - **Automations never loop** (src/automations.js, `canFire`): rule changes carry their chain; keep the guard and its
   tests. New presets go in `public/js/rules.js`, src/automations.js and docs/SPEC.md "Automations".
 - **AI help** is always a preview the person accepts, marked "AI draft", cached and capped (src/ai.js); never a

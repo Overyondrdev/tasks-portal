@@ -162,6 +162,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document
 // ---------------------------------------------------------------- router
 
 export function go(path, { replace = false, keepFocus = false } = {}) {
+  window.dispatchEvent(new Event('tasks:navigate'));
   if (replace) history.replaceState(null, '', path); else history.pushState(null, '', path);
   return route({ keepFocus });
 }
@@ -180,7 +181,20 @@ function showTask(id) {
   openTask(id, { onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
 }
 
-async function route({ pop = false, keepFocus = false } = {}) {
+const TEAM_PAGES = ['/workload', '/calendar', '/portfolio'];
+/** Ask the server again who I am and what I can open (after something disappeared), and redraw the sidebar. */
+async function refreshMe() {
+  try {
+    const me = await api('me');
+    state.me = me;
+    state.unread = me.unread;
+    if (!me.workspaces.some((w) => w.id === state.wsId)) state.wsId = me.workspaces[0] ? me.workspaces[0].id : null;
+    await loadWorkspace();
+    drawShell();
+  } catch { /* offline or signed out: api() handled it */ }
+}
+
+async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   const path = location.pathname;
   const key = withoutTask();
   const task = taskParam();
@@ -226,7 +240,16 @@ async function route({ pop = false, keepFocus = false } = {}) {
     else notFoundPage();
   } catch (e) {
     if (e.status === 401) return;
-    render(main, html`<div class="empty"><h1 id="page-title" tabindex="-1">${e.status === 404 ? 'Not found' : 'Something went wrong'}</h1><p>${e.message || ''}</p><a class="btn primary" href="/my" data-link>Go to My Tasks</a></div>`);
+    // Gone or moved (trashed, your access changed, or the workspace was replaced): refresh what the sidebar knows, and
+    // retry a team page once in the workspace you now have, so no link is left pointing at nothing.
+    if (e.status === 404 && !retried) {
+      const before = state.wsId;
+      await refreshMe();
+      if (TEAM_PAGES.includes(path) && state.wsId && state.wsId !== before) return route({ keepFocus, retried: true });
+    }
+    render(main, html`<div class="empty"><h1 id="page-title" tabindex="-1">${e.status === 404 ? 'This isn’t here any more' : 'Something went wrong'}</h1>
+      <p>${e.status === 404 ? 'It may have been moved to the trash, or you no longer have access. The sidebar shows what you can open now.' : e.message || ''}</p>
+      <a class="btn primary" href="/my" data-link>Go to My Tasks</a></div>`);
   }
   myPrefetch = null;
   if (task && task !== openId()) openTask(task, { onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });

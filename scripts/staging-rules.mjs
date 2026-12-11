@@ -15,6 +15,7 @@ export function stagingProblems(cfg) {
   if (!st) return [...p, 'env.staging is missing'];
   const sv = st.vars || {};
   if (sv.STAGING !== '1') p.push('env.staging.vars.STAGING must be "1"');
+  if ('FIRST_RUN_WORKSPACE' in sv) p.push('env.staging must not have FIRST_RUN_WORKSPACE (production first run only; staging has its sample workspace)');
   if ('DEV_EMAIL' in sv) p.push('env.staging vars must not contain DEV_EMAIL (local .dev.vars only)');
   if (!sv.STAGING_TEST_JWK) p.push('env.staging.vars.STAGING_TEST_JWK (public key) is missing: run node scripts/make-staging-key.mjs');
   else if (/"d"\s*:/.test(sv.STAGING_TEST_JWK)) p.push('env.staging.vars.STAGING_TEST_JWK must be the PUBLIC key (it has "d")');
@@ -31,6 +32,11 @@ export function stagingProblems(cfg) {
   }
   const dbs = (c) => (c.d1_databases || []).flatMap((d) => [d.database_name, d.database_id]);
   if (!(st.d1_databases || []).length) p.push('env.staging needs its own database');
+  // The end-to-end tests' separate database (src/staging.js scopedEnv) is a staging-only binding.
+  if ((cfg.d1_databases || []).some((d) => d.binding === 'DB_E2E')) p.push('production must not bind DB_E2E (the staging tests\' database)');
+  const e2e = (st.d1_databases || []).find((d) => d.binding === 'DB_E2E');
+  const demo = (st.d1_databases || []).find((d) => d.binding === 'DB');
+  if (e2e && demo && (e2e.database_id === demo.database_id || e2e.database_name === demo.database_name)) p.push('env.staging DB_E2E must be a different database from DB (tests must never reset the demo)');
   for (const d of dbs(st)) if (dbs(cfg).includes(d)) p.push(`env.staging must not use the production database ${d}`);
   // The brand fonts bucket is the one bucket both may bind: fonts only, read only, as YONDR_FONTS (handbook 13 "Brand type").
   const shared = (b) => b.binding === SHARED_FONTS.binding && b.bucket_name === SHARED_FONTS.bucket_name;

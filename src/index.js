@@ -18,7 +18,7 @@ import { COMMON, csrfProblem, HttpError, json } from './http.js';
 import { maybeRunJobs, runJobs } from './jobs.js';
 import { opsHealth } from './ops.js';
 import { ensureSchema, ensureSchemaSoft } from './schema.js';
-import { isStaging, stagingRoute, withRibbon } from './staging.js';
+import { isStaging, scopedEnv, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { retry } from './util.js';
 import { loginUrl } from './yondr-session.js';
@@ -74,8 +74,16 @@ function notFound() {
 const APP_ROUTE = /^\/(?:[a-z0-9-]+(?:\/[\w%.-]*)*)?$/i;
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, baseEnv, ctx) {
     const url = new URL(request.url);
+    // Plain http (someone typed the address without https): straight to https first. Otherwise the sign-in's return
+    // address would be http://…, which yondr-auth refuses, and people would land on the Dev Portal instead of here.
+    if (url.protocol === 'http:' && !/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) {
+      url.protocol = 'https:';
+      return new Response(null, { status: 301, headers: { location: url.toString(), 'cache-control': 'no-store' } });
+    }
+    // Staging only: the end-to-end tests work in their own database, never the demo (src/staging.js scopedEnv).
+    const env = isStaging(baseEnv) ? await scopedEnv(request, baseEnv) : baseEnv;
     const path = url.pathname;
     const method = request.method;
     const isApi = path.startsWith('/api/');
