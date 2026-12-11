@@ -7,8 +7,8 @@ sign-in, deploys, DNS or Cloudflare settings, and
 [docs/OPERATIONS.md](https://github.com/Overyondrdev/overyondr-website-v1/blob/main/docs/OPERATIONS.md) for how
 sessions work.
 
-Yondr Tasks, the marketing team's task manager: Worker `yondr-tasks` on **tasks.overyondrdev.com** (not attached
-yet), D1 `yondr-tasks`, private R2 `yondr-tasks`. Product spec: `docs/SPEC.md`. README.md has the map, API, staging,
+Yondr Tasks, the marketing team's task manager: Worker `yondr-tasks` on **tasks.overyondrdev.com** (live since
+11 Dec 2026), D1 `yondr-tasks`, private R2 `yondr-tasks`. Product spec: `docs/SPEC.md`. README.md has the map, API, staging,
 secrets and first deploy.
 
 ## Rules
@@ -49,5 +49,5 @@ secrets and first deploy.
    pass. Look at it at desktop width and 375 px.
 3. Staging first (once it exists): `npm run deploy:staging`, `npm run e2e:staging`.
 4. Commit, push, open a PR into `main` with `.github/pull_request_template.md`. Never push or force-push `main`.
-5. Until the owner has approved the first launch, **don't merge or deploy production**; afterwards follow
-   OPERATIONS.md §2 (merge when ready; ask first for DNS/Access, domains, new secrets, deleting data).
+5. Live since 11 Dec 2026: follow OPERATIONS.md §2 (merge when ready, then `npm run deploy` and check it; ask first
+   for DNS/Access, domains, new secrets, deleting data).

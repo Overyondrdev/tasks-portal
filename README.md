@@ -11,9 +11,9 @@ Timeline, **desktop notifications** with the app closed (Web Push), **AI help** 
 other Yondr tools, and **Slack** and **calendar links** (built, off until connected:
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
 
-**Status (10 Dec 2026):** the staging twin is live at https://staging-tasks.overyondrdev.com. Production resources
-exist (D1 `yondr-tasks`, R2 `yondr-tasks`, the `yondr-tasks` Worker holding only its secrets) but nothing is deployed
-there until the owner says "ship it"; the `tasks.` custom domain attaches on that first `npm run deploy`.
+**Status (11 Dec 2026): live** at https://tasks.overyondrdev.com (production: features only, no sample data or
+staging tools; `/__staging/*` is a 404). The staging twin at https://staging-tasks.overyondrdev.com keeps the fictional
+people, the sample workspace and the role tools.
 
 ## Map
 
@@ -36,6 +36,7 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 | `src/push.js`, `src/webpush.js` | Desktop notifications: subscriptions, bundling; RFC 8291 encryption and VAPID with WebCrypto |
 | `src/ai.js`, `src/appsettings.js` | AI help (cache, daily limit, owner switch); owner settings and `features` |
 | `src/slack.js`, `src/ical.js`, `slack/manifest.json` | Slack (signed requests, `/task`, shortcut, DMs) and private calendar links; both off until connected |
+| `src/firstrun.js` | Production first run: the first app owner to open the app creates the `FIRST_RUN_WORKSPACE` workspace ("Marketing") and points Marketing Requests at it (Campaign launch for every type); once, never on staging |
 | `src/schema.js` | D1 schema with the stored-version gate (`SCHEMA_VERSION`): a cold start reads one row; additive only |
 | `src/staging.js`, `src/sample.js`, `src/test-people.js` | The staging twin: test sign-in, reset, sample workspace, Outbox, ribbon; fictional people |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
@@ -120,7 +121,9 @@ Done on 10 Dec 2026: staging deployed on `staging-tasks.overyondrdev.com`; stagi
 `node scripts/make-staging-key.mjs`; staging secrets `STAGING_TEST_PRIVATE_JWK` and `OWNER_EMAILS`; production D1 and
 R2 created; `OPS_HEALTH_TOKEN` set on `yondr-tasks` (paired with `TASKS_OPS_HEALTH_TOKEN` on `yondr-ops`).
 
-At "ship it":
+Done on 11 Dec 2026 ("put tasks live"): production `OWNER_EMAILS` and a new production VAPID pair set; PRs #1–#3
+merged; `npm run deploy` attached `tasks.overyondrdev.com`. The first owner to open the app gets the "Marketing"
+workspace and the Settings → Integrations defaults (`src/firstrun.js`). The steps, for the record:
 1. Set production `OWNER_EMAILS` (and `RESEND_API_KEY` when email should start).
 2. Merge this repository's PR, then `npm run deploy` (attaches `tasks.overyondrdev.com`). Check signed out → sign-in,
    signed in → My Tasks.
