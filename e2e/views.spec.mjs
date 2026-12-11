@@ -72,3 +72,21 @@ test('timeline: drag a bar to move the task; arrow keys move it too', async ({ b
   await page.keyboard.press('ArrowLeft');
   await expect.poll(async () => (await req(page).get(`/api/projects/${spring.id}`)).tasks.find((t) => t.id === before.id).due_date, { timeout: 5000 }).toBe(plus(before.due_date, 2));
 });
+
+test('every New project button opens one dialog, and Cancel closes it (no stacked twins)', async ({ browser }) => {
+  const page = await pageAs(browser, P.owner);
+  const me = await req(page).get('/api/me');
+  for (const path of ['/my', `/w/${me.workspaces[0].id}`]) {
+    await page.goto(path);
+    await settle(page);
+    const buttons = page.locator('[data-new-project]:visible, [data-new]:visible');
+    const n = await buttons.count();
+    expect(n).toBeGreaterThan(0);
+    for (let i = 0; i < n; i++) {
+      await buttons.nth(i).click();
+      await expect(page.locator('dialog[open]')).toHaveCount(1);
+      await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+    }
+  }
+});
