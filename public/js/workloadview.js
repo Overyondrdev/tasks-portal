@@ -26,7 +26,9 @@ export async function renderWorkload(main, ctx) {
   draw(main, q);
 }
 
+let curQ = null;
 function draw(main, q) {
+  curQ = q;
   const sp = new URLSearchParams(location.search);
   const narrow = window.matchMedia('(max-width: 760px)').matches;
   const wk = Math.min(3, Math.max(0, Number(sp.get('week') || 0)));
@@ -86,10 +88,12 @@ function draw(main, q) {
   main.addEventListener('change', (e) => { if (e.target.closest('[data-wlf]')) ctxRef.go(link({ [e.target.name]: e.target.value }), { replace: true }); });
   main.addEventListener('click', (e) => {
     const t = e.target.closest('[data-toggle]');
-    if (t) { const o = local.get('workload.open', {}); const r = data.rows.find((x) => x.email === t.dataset.toggle); o[r.email] = !isOpen(r); local.set('workload.open', o); draw(main, q); $(`[data-toggle="${CSS.escape(r.email)}"]`, main).focus(); return; }
-    if (e.target.closest('[data-capacity]')) { capacityDialog(main, q); return; }
+    // This listener is added once per page, so it reads the CURRENT state (the button's aria-expanded), never the first
+    // draw's snapshot (which made Show/Hide work only once).
+    if (t) { const o = local.get('workload.open', {}); const email = t.dataset.toggle; o[email] = t.getAttribute('aria-expanded') !== 'true'; local.set('workload.open', o); draw(main, curQ); const again = $(`[data-toggle="${CSS.escape(email)}"]`, main); if (again) again.focus(); announce(o[email] ? `Showing ${nameOf(email)}’s tasks.` : `Hiding ${nameOf(email)}’s tasks.`); return; }
+    if (e.target.closest('[data-capacity]')) { capacityDialog(main, curQ); return; }
     const m = e.target.closest('[data-move]');
-    if (m) { moveMenu(main, q, m); return; }
+    if (m) { moveMenu(main, curQ, m); return; }
     const o = e.target.closest('[data-open]');
     if (o && !document.documentElement.classList.contains('dragging')) ctxRef.openTask(o.dataset.open);
   });

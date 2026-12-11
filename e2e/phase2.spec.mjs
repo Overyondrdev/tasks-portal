@@ -57,6 +57,44 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   await expect(page.getByLabel('Team')).toBeVisible();
 });
 
+for (const [who, width] of [['owner', 1280], ['owner', 375], ['manager', 1280], ['manager', 375]]) {
+  test(`workload: Show tasks / Hide tasks toggles both ways, every time (${who}, ${width} px)`, async ({ browser }) => {
+    const page = await pageAs(browser, P[who], { viewport: { width, height: 900 } });
+    await page.goto('/workload');
+    await settle(page);
+    // A row over capacity starts open; another starts closed. Each must toggle again and again (it once worked only once).
+    const rows = page.locator('.wl-row');
+    await expect(rows.first()).toBeVisible();
+    const n = await rows.count();
+    let checked = 0;
+    for (let i = 0; i < n && checked < 2; i++) {
+      const row = rows.nth(i);
+      const btn = row.locator('[data-toggle]');
+      const name = (await row.locator('.wl-name b').innerText()).trim();
+      for (let round = 0; round < 3; round++) {
+        const open = (await btn.getAttribute('aria-expanded')) === 'true';
+        await expect(btn).toHaveText(open ? 'Hide tasks' : 'Show tasks');
+        if (open) await expect(row.locator('.wl-tasks.closed')).toHaveCount(0); else await expect(row.locator('.wl-tasks:not(.closed)')).toHaveCount(0);
+        await btn.click();
+        const row2 = page.locator('.wl-row', { has: page.locator('.wl-name b', { hasText: name }) }).first();
+        const btn2 = row2.locator('[data-toggle]');
+        await expect(btn2).toHaveAttribute('aria-expanded', open ? 'false' : 'true');
+        await expect(btn2).toHaveText(open ? 'Show tasks' : 'Hide tasks');
+        await expect(btn2).toBeFocused();
+        if (open) await expect(row2.locator('.wl-task')).toHaveCount(0);
+        else await expect(row2.locator('.wl-tasks.closed')).toHaveCount(0);
+      }
+      // Leave it as it was found, so the next run starts the same.
+      await page.locator('.wl-row', { has: page.locator('.wl-name b', { hasText: name }) }).first().locator('[data-toggle]').click();
+      checked++;
+    }
+    expect(checked).toBe(2);
+    // Opened rows show their tasks (when they have any this month).
+    const anyOpen = page.locator('.wl-row').filter({ has: page.locator('[data-toggle][aria-expanded="true"]') }).first();
+    if (await anyOpen.count()) await expect(anyOpen.locator('.wl-tasks:not(.closed)').first()).toBeVisible();
+  });
+}
+
 test('content calendar: filters, colour by channel, list view, keyboard reschedule of a go-live date', async ({ browser }) => {
   const page = await pageAs(browser, P.member, { deviceScaleFactor: 2 });
   const content = (await projects(page))['Content calendar'];

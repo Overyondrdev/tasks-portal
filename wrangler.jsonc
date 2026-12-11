@@ -74,7 +74,11 @@
       "observability": { "enabled": true },
       "d1_databases": [
         // Fictional data only; emptied and re-filled by POST /__staging/reset. Created 10 Dec 2026.
-        { "binding": "DB", "database_name": "yondr-tasks-staging", "database_id": "e2474a70-53df-449b-9b85-7ae99b5b094c" }
+        { "binding": "DB", "database_name": "yondr-tasks-staging", "database_id": "e2474a70-53df-449b-9b85-7ae99b5b094c" },
+        // The end-to-end tests' own database (created 11 Dec 2026): every request made with a CI key, or with a test
+        // session minted with one, runs against this instead (src/staging.js scopedEnv), so a test run never wipes the
+        // demo people are reviewing. Only "Reset the demo" (an owner, signed in) resets DB.
+        { "binding": "DB_E2E", "database_name": "yondr-tasks-staging-e2e", "database_id": "29cf445e-0f48-49a9-a70d-6cab43a9a094" }
       ],
       "r2_buckets": [
         { "binding": "FILES", "bucket_name": "yondr-tasks-staging" },

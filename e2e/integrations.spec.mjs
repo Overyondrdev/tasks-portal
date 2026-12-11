@@ -4,12 +4,14 @@
 // approved in the library's review (the feedback tool), and the task moves to Done.
 //
 // Staging only, and only with CI keys for the other twins too:
-//   E2E_TARGET=staging STAGING_TEST_SESSION_KEY=… STAGING_REQUESTS_KEY=… STAGING_FEEDBACK_KEY=… npm run e2e:staging
+//   E2E_DEMO=1 E2E_TARGET=staging STAGING_TEST_SESSION_KEY=… STAGING_REQUESTS_KEY=… STAGING_FEEDBACK_KEY=… npm run e2e:staging
+// It works in the DEMO (the other twins reach this one over service bindings, which land in the demo), so it is opt-in
+// (E2E_DEMO=1), never resets it, and adds one request's project to it. Every other test uses the tests' own database.
 // Their fictional people sign in with THEIR twins' test sessions, which this twin, the Asset Library's and the feedback
 // tool's twins accept (src/integrations/staging-peers.js). E2E_SHOTS=<dir> also saves screenshots at 2x.
 import { expect, request as pwRequest, test } from '@playwright/test';
 import { LAYOUT_DEFAULTS, layoutProblems } from './layout.mjs';
-import { BASE, CSRF, P, proxy, reset, signInAs, STAGING } from './helpers.mjs';
+import { BASE, CSRF, P, proxy, signInAs, STAGING } from './helpers.mjs';
 
 const RQ = 'https://staging-requests.overyondrdev.com';
 const FB = 'https://staging-feedback.overyondrdev.com';
@@ -24,7 +26,7 @@ const DANA = 'dana.designer@overyondr.com';
 const VAL = 'val.viewer@overyondr.com';
 const BEA = 'bea.brand@overyondr.com';
 
-test.skip(!STAGING || !RQ_KEY || !FB_KEY, 'staging only, with the other twins\' CI keys (STAGING_REQUESTS_KEY, STAGING_FEEDBACK_KEY)');
+test.skip(!STAGING || !RQ_KEY || !FB_KEY || process.env.E2E_DEMO !== '1', 'staging only, in the demo (E2E_DEMO=1), with the other twins\' CI keys (STAGING_REQUESTS_KEY, STAGING_FEEDBACK_KEY)');
 
 /** A test session token from a twin (its /__staging/test-login with its CI key). */
 async function tokenFrom(base, key, email) {
@@ -64,7 +66,6 @@ async function cleanLayout(page, name) {
 
 test('request → project → progress; asset approved in the library → task Done', async ({ browser }) => {
   test.setTimeout(240_000);
-  await reset();
   const rqTok = Object.fromEntries(await Promise.all([SAM, MORGAN, DANA].map(async (e) => [e, await tokenFrom(RQ, RQ_KEY, e)])));
   const fbTok = Object.fromEntries(await Promise.all([VAL, BEA].map(async (e) => [e, await tokenFrom(FB, FB_KEY, e)])));
   const rq = (email) => client(RQ, rqTok[email], { 'x-requested-with': 'mrp', origin: RQ });
@@ -72,7 +73,7 @@ test('request → project → progress; asset approved in the library → task D
 
   // 1. An owner of Tasks chooses where approved requests land (Settings → Integrations).
   const owner = await browser.newContext({ baseURL: BASE, ...proxy, serviceWorkers: 'block' });
-  await signInAs(owner, P.owner);
+  await signInAs(owner, P.owner, { demo: true });
   const ownerApi = owner.request;
   const me = await (await ownerApi.get('/api/me')).json();
   const ws = me.workspaces[0].id;
@@ -160,7 +161,7 @@ test('request → project → progress; asset approved in the library → task D
 
     const op = await (await browser.newContext({ baseURL: BASE, ...proxy, viewport: vp, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
     await op.context().addInitScript((e) => { try { localStorage.setItem(`tour.done.${e}`, 'true'); } catch { /* */ } }, P.owner);
-    await signInAs(op.context(), P.owner);
+    await signInAs(op.context(), P.owner, { demo: true });
     await op.goto(`/p/${pid}/board`);
     await op.locator('.int-brief summary').click();
     await expect(op.locator('.int-brief .ib-dl')).toBeVisible();

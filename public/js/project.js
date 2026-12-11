@@ -63,7 +63,11 @@ export function startPolling() {
         any = true;
       }
       if (any) { P.rerender(); changed('project-poll'); }
-    } catch { /* the next tick tries again */ }
+    } catch (e) {
+      // The project is gone (trashed, or your access changed): say so once, instead of a page that silently stops working.
+      if (e && e.status === 404) { stopPolling(); toast('This project was moved to the trash, or you no longer have access to it.', { error: true, action: { label: 'My Tasks', run: () => location.assign('/my') } }); }
+      /* otherwise the next tick tries again */
+    }
   };
   P.poll = setInterval(tick, 15000);
   document.addEventListener('visibilitychange', onVisible);

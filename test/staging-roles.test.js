@@ -147,3 +147,54 @@ test('Reset the demo: owners only; the sample workspace shows every feature', as
   // An archived project.
   assert.ok(await env.DB.prepare('SELECT id FROM projects WHERE archived_at IS NOT NULL').first());
 });
+
+test('staging: the end-to-end tests work in their own database; a test run never resets the demo', async () => {
+  const env = await stagingEnv();
+  const { fakeD1, fakeR2 } = await import('./helpers.js');
+  env.DB_E2E = fakeD1();
+  env.FILES = fakeR2();
+  // The demo: an owner signed in for real resets it (the sample workspace), and a demo file sits in the bucket.
+  assert.equal((await as(env, '/__staging/reset-demo', { real: OWNER, method: 'POST', csrf: false })).status, 303);
+  await env.FILES.put('demo-file', new Uint8Array([1]));
+  const demoWs = env.DB.sqlite.prepare('SELECT id FROM workspaces').all().map((r) => r.id);
+  assert.equal(demoWs.length, 1);
+  // A CI key (stored hash-only in the demo database, as today).
+  const key = 'stgkey_' + 'k'.repeat(40);
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  env.DB.sqlite.prepare("INSERT INTO staging_test_keys (hash, label, created_by, created_at) VALUES (?, 'ci', 'x', 'now')").run(hash);
+  // The tests' reset: their own database (with the sample), not the demo; their files only.
+  await env.FILES.put('e2e/old-test-file', new Uint8Array([1]));
+  const reset = await as(env, '/__staging/reset', { method: 'POST', body: {}, headers: { 'x-staging-key': key }, csrf: false });
+  assert.equal(reset.status, 200);
+  assert.deepEqual(env.DB.sqlite.prepare('SELECT id FROM workspaces').all().map((r) => r.id), demoWs, 'the demo is untouched');
+  assert.equal(env.DB_E2E.sqlite.prepare('SELECT COUNT(*) AS n FROM workspaces').get().n, 1, 'the tests got their sample');
+  assert.ok(env.FILES.map.has('demo-file'), 'demo files stay');
+  assert.ok(!env.FILES.map.has('e2e/old-test-file'), 'the tests\' old files go');
+  // A test session minted with the CI key works in the tests' database; the owner's own "Try it as" works in the demo.
+  const login = await as(env, '/__staging/test-login', { method: 'POST', body: { as: TEST_PEOPLE.lead.email }, headers: { 'x-staging-key': key }, csrf: false });
+  const tc = testCookie(login.res);
+  const meE2e = (await as(env, '/api/me', { cookies: `yondr_test_session=${tc}` })).data;
+  assert.equal(meE2e.workspaces[0].id, env.DB_E2E.sqlite.prepare('SELECT id FROM workspaces').get().id);
+  const act = await as(env, '/__staging/act', { real: OWNER, method: 'POST', body: { role: 'lead' } });
+  const meDemo = (await as(env, '/api/me', { real: OWNER, cookies: `yondr_test_session=${testCookie(act.res)}` })).data;
+  assert.equal(meDemo.email, TEST_PEOPLE.lead.email);
+  assert.deepEqual(meDemo.workspaces.map((w) => w.id), demoWs);
+  // A forged scope (not signed by the staging key) is the demo at most, and still needs a valid session.
+  const [h, , s] = tc.split('.');
+  const p = Buffer.from(JSON.stringify({ typ: 'session', scope: 'e2e', email: TEST_PEOPLE.lead.email })).toString('base64url');
+  assert.equal((await as(env, '/api/me', { cookies: `yondr_test_session=${h}.${p}.${s}` })).status, 401);
+});
+
+test('production: no tests\' database, ever (staging rules)', async () => {
+  const { stagingProblems } = await import('../scripts/staging-rules.mjs');
+  const fs = await import('node:fs');
+  const strip = (t) => t.replace(/^\s*\/\/.*$/gm, '');
+  const cfg = JSON.parse(strip(fs.readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8')));
+  assert.deepEqual(stagingProblems(cfg), []);
+  const bad = structuredClone(cfg);
+  bad.d1_databases.push({ binding: 'DB_E2E', database_name: 'x', database_id: 'y' });
+  assert.ok(stagingProblems(bad).some((p) => /DB_E2E/.test(p)));
+  const same = structuredClone(cfg);
+  same.env.staging.d1_databases.find((d) => d.binding === 'DB_E2E').database_id = same.env.staging.d1_databases[0].database_id;
+  assert.ok(stagingProblems(same).some((p) => /different database/.test(p)));
+});

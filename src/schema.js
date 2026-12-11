@@ -367,15 +367,15 @@ export async function upgradeIfNeeded(db, { version = SCHEMA_VERSION, tries = 3,
   return { applied: true, version };
 }
 
-let ready = null;
-/** Once per isolate (concurrent first requests share one promise). Two isolates upgrading at once is safe. */
+let ready = new WeakMap();
+/** Once per isolate and database (concurrent first requests share one promise). Two isolates upgrading at once is safe. */
 export function ensureSchema(db) {
-  if (!ready) ready = upgradeIfNeeded(db).catch((e) => { ready = null; throw e; });
-  return ready;
+  if (!ready.has(db)) ready.set(db, upgradeIfNeeded(db).catch((e) => { ready.delete(db); throw e; }));
+  return ready.get(db);
 }
 /** For ordinary requests: a failed check logs and carries on (the next request tries again). */
 export async function ensureSchemaSoft(db) {
   try { await ensureSchema(db); } catch (e) { console.error('schema check failed; serving anyway', e); }
 }
 /** For tests: forget that the schema was applied in this isolate. */
-export function resetSchemaCache() { ready = null; }
+export function resetSchemaCache() { ready = new WeakMap(); }

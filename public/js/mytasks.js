@@ -70,6 +70,7 @@ function draw(main, openTask) {
     <button class="btn primary sm">Add</button>
     <p id="qa-preview" class="qa-preview" aria-live="polite"></p>
   </form>
+  ${startCard(data.tasks.length)}
   ${GROUPS.map((g) => {
     const list = byGroup[g.key];
     if (g.key === 'overdue' && !list.length) return '';
@@ -78,11 +79,46 @@ function draw(main, openTask) {
       ${list.length ? html`<ul class="mt-list">${list.map((t) => row(t, proj.get(t.project_id), td))}</ul>` : html`<p class="empty-line">${g.empty}</p>`}
     </section>`;
   })}
-  ${!data.tasks.length ? html`<div class="empty teach"><h2>Your day starts here</h2><p>Tasks assigned to you, in every project, show up here by date.
+  ${!data.tasks.length && !showStart(0) ? html`<div class="empty teach"><h2>Your day starts here</h2><p>Tasks assigned to you, in every project, show up here by date.
     Add one above, press <kbd>Q</kbd> anywhere, or open a project from the sidebar.</p></div>` : ''}
   ${done.length ? html`<section class="mt-group mt-done" aria-labelledby="g-done"><h2 id="g-done" class="group-h"><button type="button" class="linkish" data-toggle-done aria-expanded="${showDone ? 'true' : 'false'}">${icon(showDone ? 'chevron-down' : 'chevron-right', 16)}Done in the last 7 days <span class="count-pill">${done.length}</span></button></h2>
     ${showDone ? html`<ul class="mt-list">${done.map((t) => row(t, proj.get(t.project_id), td))}</ul>` : ''}</section>` : ''}`}`);
   wire(main, openTask);
+}
+
+// First run (an empty workspace): three short steps, each ticked off as it is done, until all are done or hidden.
+const startKey = () => `start.hidden.${state.me.email}.${state.wsId}`;
+function startSteps(taskCount) {
+  const ws = state.ws;
+  if (!ws) return null;
+  const projects = ws.projects.filter((p) => !p.is_personal && !p.archived_at).length;
+  return [
+    { done: projects > 0, can: ws.can_create, title: 'Create your first project', text: 'Start from a template, such as Campaign launch: the usual steps come with their dates.', action: html`<button type="button" class="btn sm primary" data-start-project>${icon('plus', 16)}<span>New project</span></button>` },
+    { done: ws.members.length > 1, can: ws.can_manage, title: 'Invite your team', text: 'Add colleagues from the Yondr directory, so you can share projects and assign them work.', action: html`<a class="btn sm" href="/w/${ws.workspace.id}/members" data-link>${icon('team', 16)}<span>Add people</span></a>` },
+    { done: taskCount > 0, can: true, title: 'Add a task for yourself', text: 'Type it in the box above, or press Q anywhere. “Send the deck fri” sets the date for you.', action: '' },
+  ].filter((x) => x.can);
+}
+function showStart(taskCount) {
+  const steps = startSteps(taskCount);
+  if (!steps || steps.length < 2 || steps.every((x) => x.done) || local.get(startKey(), false)) return false;
+  // Only for a workspace being set up: it has no project yet, or this card was already showing when it had none.
+  const seen = `start.seen.${state.me.email}.${state.wsId}`;
+  const first = steps.find((x) => /project/.test(x.title));
+  if (first && !first.done) { local.set(seen, true); return true; }
+  return local.get(seen, false);
+}
+function startCard(taskCount) {
+  if (!showStart(taskCount)) return '';
+  const steps = startSteps(taskCount);
+  const left = steps.filter((x) => !x.done).length;
+  return html`<section class="start-card" aria-labelledby="start-h">
+    <div class="start-head"><h2 id="start-h">Set up ${state.ws.workspace.name}</h2><span class="muted small">${left} of ${steps.length} to go</span>
+      <button type="button" class="linkish small" data-start-hide>Hide</button></div>
+    <ol class="start-steps">${steps.map((x, i) => html`<li class="${x.done ? 'done' : ''}">
+      <span class="start-n" aria-hidden="true">${x.done ? icon('check', 14) : i + 1}</span>
+      <div><h3>${x.title}${x.done ? html`<span class="sr"> (done)</span>` : ''}</h3><p>${x.text}</p></div>
+      ${x.done ? '' : x.action}</li>`)}</ol>
+  </section>`;
 }
 
 function row(t, p, td) {
@@ -99,6 +135,10 @@ function wire(main, openTask) {
   const form = $('[data-qa]', main);
   const ws = $('[data-new-ws]', main);
   if (ws) ws.addEventListener('click', () => changed('new-workspace'));
+  const sp = $('[data-start-project]', main);
+  if (sp) sp.addEventListener('click', () => changed('new-project'));
+  const sh = $('[data-start-hide]', main);
+  if (sh) sh.addEventListener('click', () => { local.set(startKey(), true); draw(main, openTask); });
   if (form) {
     const input = $('#qa-input', main);
     const preview = $('#qa-preview', main);

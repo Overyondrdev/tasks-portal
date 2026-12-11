@@ -10,8 +10,11 @@
 //   - Test sign-ins are handed out by POST /__staging/test-login to (a) the end-to-end tests, holding a CI key (the
 //     GitHub secret STAGING_TEST_SESSION_KEY; only its SHA-256 is stored here), or (b) an owner signed in for real
 //     (OWNER_EMAILS), who wants to try the app as someone else ("Try it as someone else").
-//   - POST /__staging/reset (CI key): empties the staging database and bucket, then loads the sample workspace
-//     (src/sample.js: fictional people, projects and tasks).
+//   - Two databases: DB, the DEMO the owner and the team review (reset only by an owner's "Reset the demo"), and
+//     DB_E2E, the end-to-end tests' own. Every request carrying a CI key, or a test session minted with one, runs
+//     against DB_E2E (scopedEnv below), with its files under e2e/ in the bucket. A test run never touches the demo.
+//   - POST /__staging/reset (CI key): empties the TESTS' database (and their e2e/ files), then loads the sample
+//     workspace there (src/sample.js: fictional people, projects and tasks).
 //   - POST /__staging/run-jobs (CI key): runs the background jobs now (due alerts, pending emails, digests).
 //   - Nothing leaves staging: every email is kept in the Outbox (/__staging/outbox) instead of being sent.
 //   - A "STAGING · test data" ribbon on every page, and [STAGING] in the tab title.
@@ -35,6 +38,52 @@ const KEY_HEADER = 'x-staging-key';
 const REPO = 'Overyondrdev/tasks-portal';
 
 export const isStaging = (env) => !!env && env.STAGING === '1';
+export const E2E_SCOPE = 'e2e';
+
+/** The end-to-end tests' files: the same bucket, under e2e/ (so their reset never removes a demo file). */
+function prefixedBucket(bucket, prefix) {
+  return {
+    put: (k, ...a) => bucket.put(prefix + k, ...a),
+    get: (k, ...a) => bucket.get(prefix + k, ...a),
+    head: (k, ...a) => bucket.head(prefix + k, ...a),
+    delete: (keys) => bucket.delete(Array.isArray(keys) ? keys.map((k) => prefix + k) : prefix + keys),
+    list: async (o = {}) => {
+      const page = await bucket.list({ ...o, prefix: prefix + (o.prefix || '') });
+      return { ...page, objects: page.objects.map((x) => ({ ...x, key: x.key.slice(prefix.length) })) };
+    },
+  };
+}
+
+function claimsOf(token) {
+  try {
+    const p = String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(p + '='.repeat((4 - (p.length % 4)) % 4)));
+  } catch { return {}; }
+}
+
+/**
+ * Staging only: which database this request works on. The tests' (DB_E2E) when it carries a CI key, or a test session
+ * (or the owner stand-in) that was minted with one, and only after its signature checks out; the demo (DB) otherwise.
+ * Production, local development and a twin without DB_E2E get env unchanged.
+ */
+export async function scopedEnv(request, env) {
+  if (!isStaging(env) || !env.DB_E2E || devLocal(request, env)) return env;
+  // The cross-tool test (e2e/integrations.spec.mjs) asks for the demo on purpose: the other twins reach this one over
+  // their service bindings, which always land in the demo. It is opt-in (E2E_DEMO=1) and never resets the demo.
+  if (request.headers.get('x-staging-scope') === 'demo') return env;
+  let e2e = !!request.headers.get(KEY_HEADER);
+  if (!e2e && env.STAGING_TEST_JWK) {
+    for (const name of [TEST_COOKIE, OWNER_STAND_IN_COOKIE]) {
+      const token = readCookie(request, name);
+      if (!token) continue;
+      const ok = await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS });
+      if (ok && claimsOf(token).scope === E2E_SCOPE) { e2e = true; break; }
+    }
+  }
+  if (!e2e) return env;
+  return { ...env, DB: env.DB_E2E, KEYS_DB: env.DB, FILES: prefixedBucket(env.FILES, 'e2e/'), SCOPE: E2E_SCOPE };
+}
+
 const devLocal = (request, env) => !!env.DEV_EMAIL && /^(localhost|127\.0\.0\.1)$/.test(new URL(request.url).hostname);
 
 // ------------------------------------------------------------------ test sign-in
@@ -59,7 +108,7 @@ const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/
 const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
 
 /** A session token for a test person, signed with the staging-only private key (Worker secret STAGING_TEST_PRIVATE_JWK). */
-export async function mintTestSession(env, email) {
+export async function mintTestSession(env, email, { scope = env.SCOPE || null } = {}) {
   if (!isStaging(env) || !env.STAGING_TEST_PRIVATE_JWK || !env.STAGING_TEST_JWK) throw new Error('test sign-in is not set up');
   const pub = JSON.parse(env.STAGING_TEST_JWK);
   const priv = JSON.parse(env.STAGING_TEST_PRIVATE_JWK);
@@ -68,7 +117,7 @@ export async function mintTestSession(env, email) {
   const person = testPerson(email);
   const now = Math.floor(Date.now() / 1000);
   const h = enc({ alg: 'ES256', typ: 'JWT', kid: pub.kid });
-  const p = enc({ typ: 'session', iss: SESSION_ISSUER, aud: SESSION_AUDIENCE, email, name: person ? person.name : null, staging_test: true,
+  const p = enc({ typ: 'session', iss: SESSION_ISSUER, aud: SESSION_AUDIENCE, email, name: person ? person.name : null, staging_test: true, ...(scope ? { scope } : {}),
     iat: now, nbf: now, exp: now + TEST_SESSION_SECONDS });
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(`${h}.${p}`));
   return `${h}.${p}.${b64u(sig)}`;
@@ -80,9 +129,11 @@ async function hasCiKey(request, env) {
   const key = request.headers.get(KEY_HEADER) || '';
   if (key.length < 32) return false;
   const hash = await sha256Hex(key);
-  const row = await env.DB.prepare('SELECT hash FROM staging_test_keys WHERE hash = ? AND revoked_at IS NULL').bind(hash).first();
+  const keys = env.KEYS_DB || env.DB; // the CI keys live in the demo database, whichever database the request uses
+  await stagingTables({ DB: keys });
+  const row = await keys.prepare('SELECT hash FROM staging_test_keys WHERE hash = ? AND revoked_at IS NULL').bind(hash).first();
   if (!row) return false;
-  await env.DB.prepare('UPDATE staging_test_keys SET last_used_at = ? WHERE hash = ?').bind(new Date().toISOString(), hash).run();
+  await keys.prepare('UPDATE staging_test_keys SET last_used_at = ? WHERE hash = ?').bind(new Date().toISOString(), hash).run();
   return true;
 }
 
@@ -107,18 +158,18 @@ function sameOrigin(request, url) {
 
 // ------------------------------------------------------------------ staging-only tables (never in production)
 
-let tablesReady = false;
+const tablesReady = new WeakSet();
 export async function stagingTables(env) {
-  if (tablesReady) return;
+  if (tablesReady.has(env.DB)) return;
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS staging_test_keys (hash TEXT PRIMARY KEY, label TEXT NOT NULL, created_by TEXT NOT NULL,
       created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS staging_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, kind TEXT,
       to_email TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT)`),
   ]);
-  tablesReady = true;
+  tablesReady.add(env.DB);
 }
-export function resetStagingCache() { tablesReady = false; }
+export function resetStagingCache() { /* per database (WeakSet); nothing to forget */ }
 
 /** Staging: keep the emails in the Outbox instead of sending them. */
 export async function captureEmails(env, messages) {
@@ -165,6 +216,7 @@ const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofoll
 /** Styles for the ribbon and the staging pages (a file, so the strict CSP needs no inline styles). */
 export const STAGING_CSS = ROLEBAR_CSS + `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center;pointer-events:auto}
 .stg-ribbon a{color:#fff}
+@media (max-width:640px){.stg-ribbon{font-size:11px;padding:4px 10px;bottom:6px;letter-spacing:.02em;white-space:nowrap}.stg-ribbon .rb-long{display:none}}
 .stg-page{margin:0;background:#FAFBF7;color:#1E1E1E;font:16px/1.5 'Inter Tight',Arial,sans-serif}
 .stg-page main{max-width:880px;margin:0 auto;padding:24px 16px 96px}
 .stg-page h1{font:500 30px/1.2 Fraunces,Georgia,serif;color:#1C300B;margin:8px 0 12px}
@@ -182,7 +234,7 @@ export const STAGING_CSS = ROLEBAR_CSS + `.stg-ribbon{position:fixed;z-index:214
 .stg-page form{margin:0}
 `;
 
-export const RIBBON = '<div class="stg-ribbon" role="note" aria-label="Staging">STAGING · test data, not the live Yondr Tasks · <a href="/__staging/outbox">Outbox</a> · <a href="/__staging/">Staging tools</a></div>';
+export const RIBBON = '<div class="stg-ribbon" role="note" aria-label="Staging">STAGING<span class="rb-long"> · test data, not the live Yondr Tasks</span> · <a href="/__staging/outbox">Outbox</a> · <a href="/__staging/">Staging tools</a></div>';
 
 function page(title, body, status = 200) {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
