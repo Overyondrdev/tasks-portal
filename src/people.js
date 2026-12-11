@@ -16,11 +16,13 @@ export async function touchPerson(env, user) {
 
 /** Remember names picked from the directory ([{ email, name }]); never overwrites a name from the sign-in. */
 export async function rememberPeople(env, list) {
-  const rows = (Array.isArray(list) ? list : []).map((p) => ({ email: String((p && p.email) || '').trim().toLowerCase(), name: String((p && p.name) || '').trim().slice(0, 120) }))
+  const rows = (Array.isArray(list) ? list : []).map((p) => ({ email: String((p && p.email) || '').trim().toLowerCase(), name: String((p && p.name) || '').trim().slice(0, 120),
+    team: String((p && p.team) || '').trim().slice(0, 60) || null }))
     .filter((p) => EMAIL_RE.test(p.email) && p.name);
   if (!rows.length) return;
-  await quietly('people', () => env.DB.batch(rows.slice(0, 50).map((p) => env.DB.prepare(`INSERT INTO people (email, name, first_seen) VALUES (?, ?, ?)
-    ON CONFLICT(email) DO UPDATE SET name = COALESCE(people.name, excluded.name)`).bind(p.email, p.name, nowIso()))));
+  // The directory's team (when the picker gives one) is kept up to date: it is the workload view's Team filter.
+  await quietly('people', () => env.DB.batch(rows.slice(0, 50).map((p) => env.DB.prepare(`INSERT INTO people (email, name, first_seen, team) VALUES (?, ?, ?, ?)
+    ON CONFLICT(email) DO UPDATE SET name = COALESCE(people.name, excluded.name), team = COALESCE(excluded.team, people.team)`).bind(p.email, p.name, nowIso(), p.team))));
 }
 
 /** "cora.contrib@…" → "Cora Contrib" (when no name is known). */

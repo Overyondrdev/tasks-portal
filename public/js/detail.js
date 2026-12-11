@@ -2,7 +2,7 @@
 // keeps the page behind it, and closes with Escape (focus goes back where it was). Changes are optimistic.
 // While open it checks for other people's changes every 20 seconds ("Updated by Mae just now").
 import {
-  $, $$, api, askText, avatar, changed, confirmDialog, html, icon, learnNames, nameOf, onChange, PRIORITIES, PRIORITY_LABEL, raw, render, state,
+  $, $$, api, askText, avatar, changed, confirmDialog, dialog, html, icon, learnNames, nameOf, onChange, PRIORITIES, PRIORITY_LABEL, raw, render, state,
   STATUS_LABEL, STATUSES, toast, fmtAgo, today,
 } from './core.js';
 import { addDays } from './dates.js';
@@ -10,6 +10,11 @@ import { renderRich } from './text.js';
 import { FREQS, describeRule } from './recur.js';
 import { dueChip, completeBtn } from './taskui.js';
 import { P, popMenu } from './project.js';
+import { CHANNEL_LABEL, CHANNELS, EFFORT_SIZES, effortLabel, fieldText } from './fields.js';
+import { ruleName } from './rules.js';
+
+const LINK_LABEL = { request: 'Marketing request', asset: 'Asset', asset_review: 'Asset review', feedback: 'Feedback' };
+import { assetsSlot, mountTaskAssets, reviewActivity } from './integrations.js';
 
 let pane = null;
 let d = null;             // GET /api/tasks/:id
@@ -28,11 +33,20 @@ const ACTIVITY = {
   moved: () => 'moved it to another section',
   trashed: () => 'moved it to the trash',
   restored: () => 'restored it',
+  review_result: reviewActivity, // the Asset Library review moved it (js/integrations.js)
   attached: (a) => `attached ${a.detail.name}`,
   removed_file: (a) => `removed ${a.detail.name}`,
   blocked_by: () => 'added a task it waits for',
   unblocked_by: () => 'removed a task it waited for',
   collaborators: (a) => [a.detail.added && a.detail.added.length ? `added ${a.detail.added.map(nameOf).join(', ')}` : '', a.detail.removed && a.detail.removed.length ? `removed ${a.detail.removed.map(nameOf).join(', ')}` : ''].filter(Boolean).join(' and ') + ' as collaborators',
+  auto: (a) => {
+    const inner = ACTIVITY[a.detail.as] && a.detail.as !== 'auto' ? ACTIVITY[a.detail.as](a) : 'made a change';
+    return `${inner} (done automatically by the rule “${ruleName(a.detail.rule)}”)`;
+  },
+  linked: (a) => `linked ${LINK_LABEL[a.detail.type] ? `the ${LINK_LABEL[a.detail.type].toLowerCase()}` : 'an item'} “${a.detail.title}”`,
+  unlinked: (a) => `removed the link to “${a.detail.title}”`,
+  link_status: (a) => `“${a.detail.title}” is now ${a.detail.status || 'without a status'}`,
+  moved_project: (a) => `moved it from ${a.detail.from_name || 'another project'} to ${a.detail.to_name || 'this project'}`,
   changed: (a) => {
     const c = a.detail;
     const v = (x) => (x == null || x === '' ? 'nothing' : x);
@@ -44,6 +58,10 @@ const ACTIVITY = {
     if (c.field === 'description') return 'edited the description';
     if (c.field === 'tags') return [c.added.length ? `added ${c.added.map((t) => `#${t}`).join(' ')}` : '', c.removed.length ? `removed ${c.removed.map((t) => `#${t}`).join(' ')}` : ''].filter(Boolean).join(' and ');
     if (c.field === 'recurrence') return c.to ? `set it to repeat: ${describeRule(c.to).toLowerCase()}` : 'stopped it repeating';
+    if (c.field === 'effort') return c.to == null ? 'removed the effort' : `set the effort to ${effortLabel(c.to)}`;
+    if (c.field === 'publish_date') return c.to ? `set the go-live date to ${c.to}` : 'removed the go-live date';
+    if (c.field === 'channel') return c.to ? `set the channel to ${CHANNEL_LABEL[c.to] || c.to}` : 'removed the channel';
+    if (c.field === 'custom') return c.to == null ? `cleared ${c.name}` : `set ${c.name} to ${c.type === 'person' ? nameOf(c.to) : [].concat(c.to).join(', ')}`;
     return 'changed it';
   },
 };
@@ -153,6 +171,10 @@ function draw({ focusTitle = false, keep = true } = {}) {
       ${!t.parent_id && ctxProject.sections.length > 1 ? field('Section', 'd-section', edit ? html`<select id="d-section" class="input sel" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : '') : ''}
       ${field('Tags', 'd-tag', html`<div class="tags-edit">${t.tags.map((g) => html`<span class="tag">#${g}${edit ? html`<button type="button" class="tag-x" data-untag="${g}" aria-label="Remove tag ${g}">${icon('x', 12)}</button>` : ''}</span>`)}
         ${edit ? html`<form data-form="tag" class="inline-form"><label class="sr" for="d-tag">Add a tag</label><input id="d-tag" class="input bare" placeholder="Add tag" maxlength="40" autocomplete="off" /></form>` : t.tags.length ? '' : '—'}</div>`)}
+      ${field('Effort', 'd-effort', edit ? html`<select id="d-effort" class="input sel" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized'))}
+      ${field('Go-live', 'd-live', edit ? html`<input id="d-live" class="input date" type="date" data-field="publish_date" value="${t.publish_date || ''}" />` : t.publish_date || '—')}
+      ${field('Channel', 'd-channel', edit ? html`<select id="d-channel" class="input sel" data-field="channel"><option value="">None</option>${CHANNELS.map((c) => html`<option value="${c}" ${t.channel === c ? raw('selected') : ''}>${CHANNEL_LABEL[c]}</option>`)}</select>` : (t.channel ? CHANNEL_LABEL[t.channel] : '—'))}
+      ${(d.fields || []).map((f) => field(f.name, `d-cf-${f.id}`, customEditor(f, (t.fields || {})[f.id], edit)))}
       ${field('Repeats', 'd-repeat', edit ? html`<select id="d-repeat" class="input sel" data-repeat>${['', ...FREQS].map((f) => html`<option value="${f}" ${(t.recurrence ? t.recurrence.freq : '') === f ? raw('selected') : ''}>${f ? describeRule({ freq: f, interval: 1 }) : 'Doesn’t repeat'}</option>`)}</select>` : (t.recurrence ? describeRule(t.recurrence) : 'Doesn’t repeat'))}
       ${field('Waits for', 'd-dep', html`<ul class="deps">${d.blocked_by.map((b) => html`<li class="${b.done ? 'done' : ''}">${icon(b.done ? 'check' : 'block', 14)}${b.id ? html`<button type="button" class="linkish" data-open-task="${b.id}">${b.title}</button>` : html`<span>${b.title}</span>`}${edit && b.id ? html`<button type="button" class="icon-btn sm" data-undep="${b.id}" aria-label="Stop waiting for ${b.title}">${icon('x', 14)}</button>` : ''}</li>`)}</ul>
         ${edit ? html`<label class="sr" for="d-dep">Add a task this one waits for</label><select id="d-dep" class="input sel sm" data-dep><option value="">${d.blocked_by.length ? 'Add another…' : 'Add a task it waits for…'}</option>
@@ -162,6 +184,10 @@ function draw({ focusTitle = false, keep = true } = {}) {
         ${edit ? html`<label class="sr" for="d-follow">Add a collaborator</label><input id="d-follow" class="input bare" type="email" data-people data-pick="follower" placeholder="Add someone" autocomplete="off" />` : ''}</div>
         <p class="hint">Collaborators get replies and changes in their Inbox.</p>`)}
     </div>
+
+    ${genericLinks().length ? html`<section class="pane-sec" aria-labelledby="h-links"><div class="sec-head"><h3 id="h-links">Linked</h3><span class="count-pill">${genericLinks().length}</span></div>
+      <ul class="links">${genericLinks().map((l) => html`<li><span class="lk-type">${LINK_LABEL[l.type] || l.type}</span><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title}<span class="sr"> (opens in a new tab)</span>${icon('external', 13)}</a>
+        ${l.status ? html`<span class="lk-status">${l.status}</span>` : ''}${edit ? html`<button type="button" class="icon-btn xs" data-unlink="${l.id}" aria-label="Remove the link to ${l.title}">${icon('x', 12)}</button>` : ''}</li>`)}</ul></section>` : ''}
 
     <section class="pane-sec" aria-labelledby="h-desc"><div class="sec-head"><h3 id="h-desc">Description</h3>${edit && !pane.dataset.editingDesc ? html`<button type="button" class="linkish" data-edit-desc>${t.description ? 'Edit' : 'Add'}</button>` : ''}</div>
       ${pane.dataset.editingDesc ? html`<form data-form="desc"><div class="rt-bar" role="toolbar" aria-label="Formatting">
@@ -180,7 +206,8 @@ function draw({ focusTitle = false, keep = true } = {}) {
       ${edit ? html`<form data-form="sub" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-sub">Add a subtask</label><input id="d-sub" class="input bare" placeholder="Add subtask" maxlength="300" autocomplete="off" /></form>` : ''}
     </section>`}
 
-    <section class="pane-sec" aria-labelledby="h-check"><div class="sec-head"><h3 id="h-check">Checklist</h3>${d.checklist.length ? html`<span class="count-pill">${d.checklist.filter((c) => c.done).length}/${d.checklist.length}</span>` : ''}</div>
+    <section class="pane-sec" aria-labelledby="h-check"><div class="sec-head"><h3 id="h-check">Checklist</h3>${d.checklist.length ? html`<span class="count-pill">${d.checklist.filter((c) => c.done).length}/${d.checklist.length}</span>` : ''}
+      ${edit && state.me.features && state.me.features.ai && (t.description || '').trim().length >= 20 ? html`<button type="button" class="linkish small ai-btn" data-ai-checklist>${icon('sparkle', 14)}<span>Suggest steps from the brief</span></button>` : ''}</div>
       <ul class="checks">${d.checklist.map((c) => html`<li class="${c.done ? 'done' : ''}"><input type="checkbox" id="ck-${c.id}" data-check="${c.id}" ${c.done ? raw('checked') : ''} ${!edit ? raw('disabled') : ''} />
         <label for="ck-${c.id}">${c.text}</label>${edit ? html`<button type="button" class="icon-btn xs" data-uncheck-item="${c.id}" aria-label="Remove “${c.text}”">${icon('x', 12)}</button>` : ''}</li>`)}</ul>
       ${edit ? html`<form data-form="check" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-check">Add a checklist item</label><input id="d-check" class="input bare" placeholder="Add item" maxlength="300" autocomplete="off" /></form>` : ''}
@@ -193,7 +220,10 @@ function draw({ focusTitle = false, keep = true } = {}) {
         ${edit ? html`<button type="button" class="icon-btn xs" data-unfile="${a.id}" aria-label="Remove ${a.name}">${icon('x', 12)}</button>` : ''}</li>`)}</ul>` : html`<p class="muted small">${edit ? 'Drop files here, or Attach. Up to 25 MB each.' : 'No files.'}</p>`}
     </section>
 
+    ${assetsSlot()}
+
     <section class="pane-sec feed" aria-labelledby="h-feed"><div class="sec-head"><h3 id="h-feed">Comments</h3>
+      ${state.me.features && state.me.features.ai && d.comments.length >= 4 ? html`<button type="button" class="linkish small ai-btn" data-ai-thread>${icon('sparkle', 14)}<span>Summarise</span></button>` : ''}
       <label class="check small"><input type="checkbox" data-show-activity ${pane.dataset.activity ? raw('checked') : ''} /> Show history</label></div>
       <ol class="feed-list">${feedItems().map((it) => it.c ? commentItem(it.c) : html`<li class="act">${avatar(it.a.actor, { size: 'xs' })}<span><b>${nameOf(it.a.actor).split(' ')[0]}</b> ${ACTIVITY[it.a.action] ? ACTIVITY[it.a.action](it.a) : it.a.action} · <time datetime="${it.a.created_at}">${fmtAgo(it.a.created_at)}</time></span></li>`)}</ol>
       ${t.trashed_at ? '' : html`<form data-form="comment" class="composer"><label for="d-comment" class="sr">Write a comment</label>
@@ -204,9 +234,26 @@ function draw({ focusTitle = false, keep = true } = {}) {
   </div>`);
   const ta = pane.querySelector('#d-title');
   if (ta) autoGrow(ta);
+  mountTaskAssets(pane.querySelector('[data-int-assets]'), d, edit && !t.trashed_at, refresh); // js/integrations.js
   pane.querySelector('.pane-body').scrollTop = scroll;
   if (focusTitle) (ta || pane.querySelector('[data-close]')).focus();
   else if (active && pane.querySelector(`#${CSS.escape(active)}`)) pane.querySelector(`#${CSS.escape(active)}`).focus();
+}
+
+/** Linked items shown in the generic "Linked" list. Asset Library assets have their own richer section
+ * (src/integrations/, the Asset Library integration), so they are left out here and never show twice. */
+const genericLinks = () => (d.links || []).filter((l) => l.type !== 'asset');
+
+/** A custom field's editor in the panel (or its value, read-only). */
+function customEditor(f, v, edit) {
+  const id = `d-cf-${f.id}`;
+  if (!edit) return fieldText(f, v, nameOf) || '—';
+  if (f.type === 'select') return html`<select id="${id}" class="input sel" data-cfield="${f.id}"><option value="">—</option>${f.options.map((o) => html`<option ${v === o ? raw('selected') : ''}>${o}</option>`)}</select>`;
+  if (f.type === 'multi') { const have = new Set(Array.isArray(v) ? v : []); return html`<div class="multi" id="${id}">${f.options.map((o, i) => html`<label class="check small"><input type="checkbox" data-cmulti="${f.id}" value="${o}" id="${id}-${i}" ${have.has(o) ? raw('checked') : ''} /> ${o}</label>`)}</div>`; }
+  if (f.type === 'date') return html`<input id="${id}" class="input date" type="date" data-cfield="${f.id}" value="${v || ''}" />`;
+  if (f.type === 'number') return html`<input id="${id}" class="input" type="number" step="any" data-cfield="${f.id}" value="${v ?? ''}" />`;
+  if (f.type === 'person') return html`<div class="assignee">${v ? avatar(v, { size: 'sm' }) : ''}<input id="${id}" class="input bare" type="email" data-people data-pick="cf" data-fid="${f.id}" placeholder="${v ? nameOf(v) : 'Pick someone'}" autocomplete="off" />${v ? html`<button type="button" class="icon-btn sm" data-cf-clear="${f.id}" aria-label="Clear ${f.name}">${icon('x', 14)}</button>` : ''}</div>`;
+  return html`<input id="${id}" class="input" data-cfield="${f.id}" value="${v || ''}" maxlength="500" />`;
 }
 
 function field(label, id, content) {
@@ -236,7 +283,7 @@ function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scroll
 async function save(patch, { reload = false } = {}) {
   const t = d.task;
   const before = JSON.parse(JSON.stringify(t));
-  Object.assign(t, patch);
+  Object.assign(t, patch.fields ? { ...patch, fields: { ...(t.fields || {}), ...patch.fields } } : patch);
   if ('status' in patch) t.completed_at = patch.status === 'done' ? new Date().toISOString() : null;
   draw();
   try {
@@ -322,6 +369,12 @@ async function onClick(e) {
   if (unf) return act(() => api(`tasks/${d.task.id}/followers`, { method: 'POST', body: { remove: [unf.dataset.unfollow] } }));
   const open = b('[data-open-task]');
   if (open) return openTask(open.dataset.openTask);
+  const unlink = b('[data-unlink]');
+  if (unlink) return act(() => api(`links/${unlink.dataset.unlink}/remove`, { method: 'POST' }), 'Link removed.');
+  const cfc = b('[data-cf-clear]');
+  if (cfc) return save({ fields: { [cfc.dataset.cfClear]: null } }, { reload: true });
+  if (b('[data-ai-checklist]')) return aiChecklist(b('[data-ai-checklist]'));
+  if (b('[data-ai-thread]')) return aiThread(b('[data-ai-thread]'));
   if (b('[data-edit-desc]')) { pane.dataset.editingDesc = '1'; draw(); const ta = $('#d-desc', pane); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
   if (b('[data-cancel-desc]')) { delete pane.dataset.editingDesc; draw(); return; }
   const fmt = b('[data-fmt]');
@@ -352,6 +405,14 @@ function onChangeEvt(e) {
   if (el.dataset.field === 'title') { const v = el.value.trim(); if (v && v !== d.task.title) save({ title: v }); else el.value = d.task.title; return; }
   if (el.dataset.field) { save({ [el.dataset.field]: el.value || null }); return; }
   if (el.dataset.repeat !== undefined) { save({ recurrence: el.value ? { freq: el.value, interval: 1 } : null }); return; }
+  if (el.dataset.effort !== undefined) { save({ effort: el.value === '' ? null : Number(el.value) }); return; }
+  if (el.dataset.cfield) {
+    const f = d.fields.find((x) => x.id === el.dataset.cfield);
+    const v = el.value.trim() === '' ? null : f.type === 'number' ? Number(el.value) : el.value.trim();
+    save({ fields: { [f.id]: v } }, { reload: true });
+    return;
+  }
+  if (el.dataset.cmulti) { const fid = el.dataset.cmulti; save({ fields: { [fid]: [...pane.querySelectorAll(`[data-cmulti="${CSS.escape(fid)}"]:checked`)].map((x) => x.value) } }, { reload: true }); return; }
   if (el.dataset.dep !== undefined && el.value) { act(() => api(`tasks/${d.task.id}/deps`, { method: 'POST', body: { blocked_by: el.value, on: true } })); return; }
   if (el.dataset.check) { act(() => api(`checklist/${el.dataset.check}`, { method: 'PATCH', body: { done: el.checked } })); return; }
   if (el.dataset.showActivity !== undefined) { if (el.checked) pane.dataset.activity = '1'; else delete pane.dataset.activity; draw(); return; }
@@ -369,6 +430,7 @@ function onPeople(e) {
   if (!email) return;
   if (name) state.names.set(email, name);
   if (el.dataset.pick === 'assignee') save({ assignee: email, assignee_name: name });
+  if (el.dataset.pick === 'cf') save({ fields: { [el.dataset.fid]: email } }, { reload: true });
   if (el.dataset.pick === 'follower') act(() => api(`tasks/${d.task.id}/followers`, { method: 'POST', body: { add: [email], names: name ? [{ email, name }] : [] } }), `${name || email} will get updates.`);
 }
 
@@ -509,6 +571,35 @@ function pickMention(email) {
   ta.setAttribute('aria-expanded', 'false');
   ta.removeAttribute('aria-activedescendant');
   ta.focus();
+}
+
+// ---------------------------------------------------------------- AI help (a preview the person accepts)
+
+async function aiChecklist(btn) {
+  btn.disabled = true;
+  const id = d.task.id;
+  try {
+    const r = await api('ai/checklist', { method: 'POST', body: { task_id: id } });
+    const { el, close } = dialog({ title: 'Suggested steps', body: html`<p class="ai-mark">${icon('sparkle', 14)} AI draft from the brief. Check them: untick what you don’t want, then add.</p>
+      <form><fieldset class="ai-items"><legend class="sr">Steps</legend>${r.items.map((it, i) => html`<label class="check"><input type="checkbox" value="${i}" checked /> <span>${it}</span></label>`)}</fieldset>
+      <div class="dlg-foot"><button type="button" class="btn" data-no>Cancel</button><button type="button" class="btn" data-as="sub">Add as subtasks</button><button class="btn primary">Add to checklist</button></div></form>` });
+    const chosen = () => [...el.querySelectorAll('input:checked')].map((x) => r.items[Number(x.value)]);
+    el.querySelector('[data-no]').addEventListener('click', close);
+    el.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); const items = chosen(); close(); if (items.length) await act(() => api(`tasks/${id}/checklist`, { method: 'POST', body: { items } }), `Added ${items.length} to the checklist.`); });
+    const sub = el.querySelector('[data-as]');
+    if (d.task.parent_id) sub.remove();
+    else sub.addEventListener('click', async () => { const items = chosen(); close(); await act(async () => { for (const title of items) await api('tasks', { method: 'POST', body: { parent_id: id, title } }); }, `Added ${items.length} subtasks.`); });
+  } catch (e) { toast(e.message, { error: true }); }
+  if (btn.isConnected) btn.disabled = false;
+}
+
+async function aiThread(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api('ai/thread', { method: 'POST', body: { task_id: d.task.id } });
+    dialog({ title: 'The thread so far', body: html`<p class="ai-mark">${icon('sparkle', 14)} AI draft from ${r.comments} comments. It can be wrong: the comments are the record.</p><ul class="ai-summary">${r.summary.map((l) => html`<li>${l}</li>`)}</ul>` });
+  } catch (e) { toast(e.message, { error: true }); }
+  if (btn.isConnected) btn.disabled = false;
 }
 
 // ---------------------------------------------------------------- presence-lite

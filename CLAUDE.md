@@ -12,8 +12,9 @@ yet), D1 `yondr-tasks`, private R2 `yondr-tasks`. Product spec: `docs/SPEC.md`. 
 secrets and first deploy.
 
 ## Rules
-- **Sign-in on everything** except `/robots.txt`, `/brand/*`, `/icons/*`, `/manifest.webmanifest`, `/sw.js` and the
-  token-only `GET /api/ops/health`. Pages → 302 to `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback.
+- **Sign-in on everything** except `/robots.txt`, `/brand/*`, `/icons/*`, `/manifest.webmanifest`, `/sw.js`, the
+  token-only `GET /api/ops/health`, Slack's signed `POST /slack/*` (src/slack.js; 404 until connected) and a person's
+  secret calendar link `GET /cal/<secret>.ics` (src/ical.js; 404 until an owner turns it on). Pages → 302 to `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback.
   `workers_dev` and `preview_urls` stay `false`.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js` (CI compares).
 - **CSRF**: every change needs `X-Yondr-Tasks: 1` and the site's own Origin (Ops only on `PUT /api/ops/roles`,
@@ -27,9 +28,14 @@ secrets and first deploy.
 - **Service worker** caches the app shell only; `/api/`, `/files/`, `/__staging` stay network-only (`npm run check`).
 - **Staging** (`src/staging.js`): everything staging-only behind `STAGING = "1"`, only in `env.staging`
   (`npm run check:staging`). Fictional people only (`src/test-people.js`); never copy production data.
+- **Automations never loop** (src/automations.js, `canFire`): rule changes carry their chain; keep the guard and its
+  tests. New presets go in `public/js/rules.js`, src/automations.js and docs/SPEC.md "Automations".
+- **AI help** is always a preview the person accepts, marked "AI draft", cached and capped (src/ai.js); never a
+  silent edit, never more input than the person can see.
 - **Front end**: plain ES modules, no framework or build step; render with the escaping `html` template and
   `render()` from `public/js/core.js` (no `innerHTML` elsewhere, no inline scripts or `style=`). Yondr UI tokens
-  (handbook 13). Every drag has a keyboard alternative. Accessible, works at 375 px, `prefers-reduced-motion`.
+  (handbook 13) and the brand type (Exposure + Milling) from the shared `public/yondr-type.css`; `src/yondr-fonts.js`
+  serves `/fonts/*` from R2 after the sign-in; both are unchanged copies (CI compares); font files never in the repo. Every drag has a keyboard alternative. Accessible, works at 375 px, `prefers-reduced-motion`.
 - **Person fields use the shared directory picker** (`data-people`); no `<datalist>`s or staff dropdowns.
 - **Never commit secrets, personal email addresses or client data** (the repository may be public). Tests use the
   fictional people in `scripts/check.mjs`. `DEV_EMAIL` only in `.dev.vars`.

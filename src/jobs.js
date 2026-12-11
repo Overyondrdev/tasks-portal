@@ -3,7 +3,16 @@
 //   alerts   due soon (today/tomorrow, in the assignee's time zone) and overdue, once per task and due date
 //   emails   action-needed Inbox items still unread after their delay, outside quiet hours: one email per person
 //   digest   the opt-in daily email at the person's hour (once a day)
+//   rules    scheduled automations: weekly recurring tasks, start date → Doing (src/automations.js)
+//   status   the weekly status-update reminder to project owners on their chosen day (src/status.js)
+//   push     desktop notifications (Web Push) for what needs you, bundled, outside quiet hours (src/push.js)
+// Slack DMs replace the email for people who chose them, once Slack is connected (src/slack.js).
 import { notifyTask } from './inbox.js';
+import { automationJobs, ruleOn } from './automations.js';
+import { statusReminders } from './status.js';
+import { pushPending } from './push.js';
+import { slackDm, slackOn } from './slack.js';
+import { appUrl } from './notify.js';
 import { notify } from './notify.js';
 import { inQuietHours, prefsFor } from './prefs.js';
 import { namesFor } from './people.js';
@@ -36,13 +45,16 @@ export async function runJobs(env, ctx, now = new Date()) {
   out.alerts = await quietly('alerts', () => dueAlerts(env, ctx, now), 0);
   out.emails = await quietly('emails', () => sendPendingEmails(env, now), 0);
   out.digests = await quietly('digest', () => digests(env, now), 0);
+  out.rules = await quietly('rules', () => automationJobs(env, ctx, now), {});
+  out.status = await quietly('status', () => statusReminders(env, ctx, now), 0);
+  out.push = await quietly('push', () => pushPending(env, now), 0);
   return out;
 }
 
 /** "Due soon" and "overdue" for open, assigned tasks due between 3 days ago and 2 days ahead. */
 export async function dueAlerts(env, ctx, now = new Date()) {
   const utc = todayIn('UTC', now);
-  const { results } = await env.DB.prepare(`SELECT t.* FROM tasks t JOIN projects p ON p.id = t.project_id
+  const { results } = await env.DB.prepare(`SELECT t.*, p.owner_email AS project_owner FROM tasks t JOIN projects p ON p.id = t.project_id
     WHERE t.completed_at IS NULL AND t.trashed_at IS NULL AND t.assignee_email IS NOT NULL AND t.due_date >= ? AND t.due_date <= ?
     AND p.archived_at IS NULL AND p.trashed_at IS NULL AND p.is_template = 0 LIMIT 2000`).bind(addDays(utc, -3), addDays(utc, 2)).all();
   if (!results.length) return 0;
@@ -53,10 +65,15 @@ export async function dueAlerts(env, ctx, now = new Date()) {
     const today = todayIn(p.tz, now);
     const kind = t.due_date < today ? 'overdue' : t.due_date <= addDays(today, 1) ? 'due_soon' : null;
     if (!kind) continue;
+    // The project's "overdue_alert" rule (on by default) decides the overdue alert; its option adds the project owner.
+    const rule = kind === 'overdue' ? await ruleOn(env, t.project_id, 'overdue_alert') : null;
+    if (kind === 'overdue' && !rule) continue;
     // Once per task, due date and kind (notify_log), whoever runs it.
     const r = await env.DB.prepare('INSERT OR IGNORE INTO notify_log (kind, recipient, ref, at) VALUES (?, ?, ?, ?)').bind(kind, t.assignee_email, `${t.id}:${t.due_date}`, nowIso()).run();
     if (!r.meta || r.meta.changes !== 1) continue;
-    await notifyTask(env, ctx, { task: t, kind, actor: null, recipients: [t.assignee_email], snippet: kind === 'overdue' ? `Was due ${dueLabel(t.due_date, today)}` : `Due ${dueLabel(t.due_date, today).toLowerCase()}` });
+    const to = [t.assignee_email];
+    if (rule && rule.config.owner && t.project_owner && t.project_owner !== t.assignee_email) to.push(t.project_owner);
+    await notifyTask(env, ctx, { task: t, kind, actor: null, recipients: to, snippet: kind === 'overdue' ? `Was due ${dueLabel(t.due_date, today)}` : `Due ${dueLabel(t.due_date, today).toLowerCase()}` });
     n++;
   }
   return n;
@@ -82,12 +99,19 @@ export async function sendPendingEmails(env, now = new Date()) {
     byPerson.get(r.recipient).push(r);
   }
   const messages = [];
+  const slack = await slackOn(env);
   for (const [to, rows] of byPerson) {
     const items = rows.map((r) => {
       const who = JSON.parse(r.actors || '[]').filter(Boolean).map((e) => names.get(e)).slice(0, 2).join(' and ') || 'Someone';
       const kinds = JSON.parse(r.kinds || '[]').filter((k) => KIND_LINE[k]).map((k) => KIND_LINE[k]);
       return { label: r.task_title || 'A task', note: `${who} ${kinds.join(' and ') || 'needs you'}`, path: `/t/${r.task_id}` };
     });
+    // Slack DM instead of the email, for people who chose it (same items, same timing, same quiet hours).
+    if (slack && prefs.get(to).slack_dm) {
+      const text = items.length === 1 ? `${items[0].note}: <${appUrl(env, items[0].path)}|${items[0].label}>`
+        : `${items.length} tasks need you in Yondr Tasks:\n${items.map((it) => `• <${appUrl(env, it.path)}|${it.label}> (${it.note})`).join('\n')}`;
+      if (await quietly('slack dm', () => slackDm(env, to, text), false)) { await markEmailed(env, rows.map((r) => r.id), ts); continue; }
+    }
     messages.push({
       to, kind: 'action', ref: rows.map((r) => r.id).join('.').slice(0, 120),
       subject: items.length === 1 ? `${items[0].note}: ${items[0].label}` : `${items.length} tasks need you`,

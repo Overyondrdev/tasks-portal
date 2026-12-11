@@ -1,4 +1,4 @@
-# Yondr Tasks: product spec (phase 1)
+# Yondr Tasks: product spec (phases 1 and 2)
 
 **Job:** the Yondr marketing team plans projects and runs its day in one place, sees what needs them, and works
 together on tasks, without the tool getting in the way.
@@ -31,6 +31,9 @@ workspace ─┬─ workspace_members (owner | admin | member | guest)
                                 ├─ task_tags, task_deps ("blocked by"), attachments (R2), comments → reactions
                                 └─ activity (append-only history)
 notifications (the Inbox; one unread row per person and task) · prefs · saved_filters · notify_log · jobs · roles · audit
+phase 2: task_links · custom_fields → task_field_values · automations → automation_runs · status_updates · bulk_ops
+         push_subs · ai_cache · ai_usage · cal_feeds; new columns tasks.effort/publish_date/channel,
+         projects.vertical/region/status_day, people.team, notifications.pushed_at   (SCHEMA_VERSION 2)
 ```
 
 - **Task fields:** title, description (plain text with **bold**, *italic*, lists, links, @mentions; rendered with
@@ -71,7 +74,18 @@ notifications (the Inbox; one unread row per person and task) · prefs · saved_
 | comment | collaborators (never also as "mentioned") | no |
 | due_soon / overdue | the assignee, once per task and due date, in their time zone | no (digest) |
 | unblocked | the assignee, when the last task theirs waited for is done | no |
-| completed | the person who created it and gave it to someone else | no |
+| completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |
+| status_due | a project's owner, on the weekly day they chose, when there's no status update that week (a project item, no task) | no |
+
+The project's automations switch three of these per project (on by default): `done_notify` (completed),
+`unblocked_notify` (unblocked) and `overdue_alert` (overdue; option: also the project owner).
+
+**Desktop notifications (Web Push, phase 2).** Opt-in per person and browser (Settings). Only action-needed items
+(assigned, mentioned) still unread a minute later, never in quiet hours (they wait), nothing older than a day, one
+bundled notification per person per run ("3 tasks need you"); a click opens the task or the Inbox. Sent by the jobs;
+off until the VAPID secrets exist. Encryption is RFC 8291 with WebCrypto (`src/webpush.js`, tested against the RFC's
+vector). **Slack DMs** (when Slack is connected, docs/INTEGRATIONS.md) replace the email for people who choose them:
+same items, same timing.
 
 - Never about your own actions. One unread row per person and task: new events merge into it atomically (an upsert on
   a partial unique index), showing the newest first ("Mo mentioned you · 3 updates").
@@ -102,14 +116,15 @@ only for live cursors or sub-second co-editing, which the brief doesn't ask for.
 - **Quick add** (`Q`): "Book the venue next fri #events !high" → title, due date, tag, priority (preview shown).
 - **Command palette** (`Ctrl/Cmd+K`): go to My Tasks/Inbox/projects, find tasks, create a task from what you typed.
 - Shortcuts: `/` filter, `?` help, `G I` Inbox, `G M` My Tasks, `Esc` closes.
-- **Onboarding:** empty states that teach; a five-step tour on the first visit (again from Help/Settings); Help page;
+- **Onboarding:** empty states that teach; a six-step tour on the first visit (again from Help/Settings); Help page;
   sample data on staging.
 - **Templates:** Campaign launch, Event, Content calendar (structure only, relative dates), plus "Save as template".
 
 ## Installable app (PWA)
 
 Manifest (Yondr icon, maskable, shortcuts), a service worker that caches **only the app shell** of each build
-(network-only for `/api/`, `/files/`, `/__staging`; never stores a redirect or a non-200), so warm loads paint at once
+(network-only for `/api/`, `/files/`, `/__staging`; never stores a redirect or a non-200; the licensed brand fonts
+under `/fonts/` stay in the browser's private HTTP cache, not the shell), so warm loads paint at once
 and no one ever sees another person's data from a cache. Install offered once: a sidebar tip (dismissable), plus a card
 in Help and Settings. App badging for unread Inbox items.
 
@@ -130,8 +145,152 @@ Member, and one high-priority task "Deliver: <title>" with the brief, link and d
 `{ project_id, created, url }`. Not wired: needs the service binding, a settings UI for the two settings, and a
 decision on which request statuses trigger it.
 
-## Phase 2 (deferred)
+## Linked items (phase 2; the contract the integrations rely on)
 
-Web Push (notifications with the app closed; needs VAPID keys), dependency arrows on the timeline, custom fields and
-statuses per project, workload view, project status updates, moving tasks between projects, multi-select bulk edit,
-import from Asana/Teamwork CSV, the requests wiring above, and Ops wiring.
+A task can show items that live in another Yondr tool: a Marketing Request, an Asset Library asset or its review, a
+feedback item. Yondr Tasks only **shows** them and links out; the other tool stays the source of truth.
+
+**Shape** (returned as `links: [...]` on `GET /api/tasks/:id`, and as `links` counts on task cards):
+
+```json
+{ "id": "k3m9…", "task_id": "a7k2…", "type": "request", "ref_id": "MR-1042",
+  "url": "https://requests.overyondrdev.com/r/MR-1042", "title": "Spring flyer", "status": "In review",
+  "created_by": "<email>", "created_at": "…", "updated_at": "…" }
+```
+
+| Field | Rule |
+| --- | --- |
+| `type` | `^[a-z][a-z0-9_-]{1,30}$`. Known now: `request` (Marketing Requests), `asset` and `asset_review` (Asset Library), `feedback`. Unknown types are shown with a generic icon. |
+| `ref_id` | the item's id in its own tool, `^[\w.:-]{1,80}$`. Unique per task with `type`: sending the same (`type`, `ref_id`) again **updates** that row (idempotent). |
+| `url` | `https://` on `overyondrdev.com` or a subdomain only (anything else is refused); opened in a new tab. |
+| `title` | ≤ 200 characters, plain text (escaped when shown). |
+| `status` | optional, ≤ 40 characters, plain text shown as a small chip ("Approved", "Changes requested"). |
+
+**Write** (needs edit rights on the task; CSRF as every change):
+- `POST /api/tasks/:id/links` with `{ type, ref_id, url, title, status? }` → `201 { link }` (or `200` when it updated
+  an existing one). Logged in the task's history (`linked`).
+- `PATCH /api/links/:id` with `{ title?, status?, url? }` → `{ link }` (status changes are logged).
+- `POST /api/links/:id/remove` → `{ ok }`. Soft: sets `removed_at` (nothing is hard-deleted); sending the same
+  (`type`, `ref_id`) again brings it back.
+- In-Worker (for code under `src/integrations/`): `import { upsertLink, updateLinkStatus } from '../links.js'`.
+  `upsertLink(env, user, taskId, item)` applies the same checks as the API (the `user` must be able to edit the task);
+  `updateLinkStatus(env, { type, ref_id, status, title? })` updates every task's link to that item (for status
+  callbacks from the other tool; no user, no history noise beyond a `link_status` activity line per task).
+
+Storage: table `task_links` (additive), unique index on (`task_id`, `type`, `ref_id`). The task panel's generic
+"Linked" list leaves out `asset` links (the Asset Library integration shows them in its own section).
+
+## Integrations (Marketing Requests, Asset Library reviews)
+
+Wired: docs/LINKED-TOOLS.md. An approved request becomes a project (workspace and template per request type in
+Settings → Integrations; brief read only; file links; people) through the binding-only entrypoint `RequestsLink`,
+idempotent per request; Requests shows progress as the viewer and marks the request "ready to deliver" when the
+project is complete. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
+current version moves the task to Done, Changes requested back to Doing (once per result, never over a person's move).
+Alert kind `changes_requested` (the assignee; Inbox only, no email).
+
+## Phase 2
+
+### Team workload (`/workload`)
+
+Each person's load this week and the next three: open tasks due that week (overdue counts in this week), as a bar of
+effort points against their weekly capacity, with the task count and "Over by N" / "N free" in words (never colour
+alone). **Effort** is an optional task field: S 1 · M 3 · L 5 · XL 8 points, or any whole number; a task without one
+counts as 1. Capacity: 10 points a week by default; managers set a default and per-person values. Rows over capacity
+open by default to show their tasks; **drag a task** to another person (and/or week) to hand it over; keyboard: Space,
+arrows (up/down another person, left/right another week), Space; or the task's **Move to** menu (people with the most
+room first, or anyone from the directory). Filters (in the URL): project, vertical, team (the directory's team, as
+last picked). **Managers** (workspace owners/admins, app owners/admins) see everyone in the workspace; **members** see
+themselves and the people in their projects (member of, created, or have work in). Phones: one week at a time.
+Maths: `public/js/workload.js` (shared, tested).
+
+### Content calendar (`/calendar`)
+
+Everything due or going live across every project the person can see (their own list too). Built-in optional task
+fields **go-live date** (`publish_date`) and **channel** (email, social, website, blog, print, event, PR, video, paid
+ads, other); projects have an optional **vertical** (education, entertainment, commercial: the Asset Library's) and
+**region** (Americas, EMEA, APAC, Global). Month, week or list; filters (vertical, region, channel, project) and
+colour by project or by channel, all in the URL; a legend names the colours. A task shows on its go-live date
+("Live") and on its due date; **drag a chip** to move that date (keyboard too). The same calendar component as a
+project's Calendar view (`drawCalendar` in `public/js/calendar.js`).
+
+### Automations (project menu → Automations)
+
+Ten presets, each a plain-language switch, grouped (When work moves / Who hears what / New tasks / On a schedule).
+Settings appear only while a preset is on. Project admins change them; everyone sees them.
+
+| Preset | Default | Does |
+| --- | --- | --- |
+| `review_assign` | off | moved to Review → the approver (picked with the directory picker) becomes the assignee |
+| `subtasks_review` | off | all subtasks done → the parent moves to Review (if it was To do/Doing) |
+| `checklist_review` | off | every checklist item ticked → Review (if To do/Doing) |
+| `start_doing` | off | the start date comes → To do becomes Doing (once per start date; moving it back sticks) |
+| `done_notify` | on | done → tell the person who asked (option: and followers) |
+| `unblocked_notify` | on | the last blocker is done → tell the assignee |
+| `overdue_alert` | on | overdue → alert the assignee once (option: and the project owner) |
+| `section_assignee` | off | new tasks in a section → a set person (when they have no assignee) |
+| `assign_creator` | off | new tasks with no assignee → the person who added them |
+| `weekly_tasks` | off | every week on a chosen day (owner's time zone) → add listed tasks, due that day, once per date |
+
+Rule changes are made by **Automation** (a system actor with the rights it needs) through the ordinary task code, so
+roles, history and alerts behave as usual. The task's history says "… (done automatically by the rule "X")".
+**No loops:** every automatic change carries the chain of rules that led to it; a rule never fires when it's already
+in the chain, and chains stop after 3 (`canFire`, `public/js/rules.js`). Scheduled rules claim each
+(rule, project, task/date) once in `automation_runs`. They run with the background jobs (no extra cron).
+
+### Project status updates and the Portfolio
+
+A project's **Updates** tab: On track / At risk / Off track and a short note, newest first. **Draft from this week**
+fills the form with a factual summary of the last 7 days (done, added, in review, overdue, next due, comments; and a
+suggested status: off track with 3+ overdue or any late high/urgent task, at risk with any overdue). It is
+deterministic (no AI), so it only says what the activity log and the tasks say; the person edits it and posts. The
+**Portfolio** (`/portfolio`) lists every project in the workspace the person can see: latest status and note, owner,
+progress (done of total), next due date and overdue count, worst first. Project settings add the owner (directory
+picker), vertical, region and a **status reminder day**: from 9 am in the owner's time zone that day, if there's no
+update in the last 6 days, an Inbox item (`status_due`), once per project and date.
+
+### Slack and Google Calendar (built, off)
+
+Everything is behind owner switches (Settings → For app owners) that only work once the secrets exist; set-up steps
+for the IT admin are in [docs/INTEGRATIONS.md](INTEGRATIONS.md), the Slack app manifest in `slack/manifest.json`.
+- **Slack** (`SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`): `/task …` (quick-add rules) and the message shortcut "Create
+  task from message" add a task to the person's own list; alerts as Slack DMs instead of email (per person). Every
+  request is verified with the signing secret (v0 HMAC, within 5 minutes); the Slack user is matched by their verified
+  profile email, which must be an allowed Yondr address of someone with a workspace. `POST /slack/commands`,
+  `POST /slack/interactivity` (404 while off).
+- **Calendar link** (no admin, no secret; owner switch "Calendar links"): each person makes a private iCal URL
+  (`GET /cal/<secret>.ics`: their open tasks' due and go-live dates as all-day events, projects they can still see).
+  Only the SHA-256 of the secret is stored; a new link revokes the old; "Turn it off" revokes it. The OAuth /
+  service-account push-sync design is in INTEGRATIONS.md (not built).
+
+### AI help (Workers AI, binding `AI`)
+
+Only three things, each a preview the person accepts, marked **AI draft**, never a silent edit:
+"Suggest steps from the brief" (checklist or subtasks), "Summarise" a thread of 4+ comments, and "What changed while
+I was away?" (My Tasks, or a project; fewer than 6 changes → just the list, no AI; otherwise a summary plus the list
+to check it). The prompt tells the model to use only what it's given; the input is only what the person can see.
+Costs: a small model (`@cf/meta/llama-3.1-8b-instruct-fast`), answers cached per input hash (free, not counted),
+a daily limit per person (default 20; owner setting), and an owner switch to turn it off.
+
+### Custom fields, dependency arrows, bulk edit
+
+- **Custom fields per project** (text, number, date, pick one, pick several, person): project admins add, rename,
+  reorder, change choices (a choice in use can't be removed) and archive them (project menu → Custom fields). They are
+  List columns (edited in place; phones show them as labelled lines), task-panel fields, and filters under **More**
+  (`cf.<id>=` in the URL: a choice, `me`, "has a value" `*`, "empty" `-`, `>=5`, `before:`/`after:` dates). Values
+  are checked by the shared rules (`public/js/fields.js`). Templates keep the fields and the tasks' values (dates
+  relative).
+- **Dependency arrows** on the Timeline: from the end of the task waited for to the start of the waiting task; red and
+  dashed when the waiting task starts before the other is due. Bars' labels say "waits for …".
+- **Bulk edit** in List (a tick column) and Board (a tick on each card, shown on hover/focus or with **Select**):
+  Shift+click selects a range, Ctrl/⌘+click a card adds it; Escape clears. The bar at the bottom sets assignee, due
+  date, status, section, and under More: tags (add/remove), priority, a custom field, move to another project, or the
+  trash. Each task goes through the ordinary rules; ones that can't change are listed with why. **Undo** (in the
+  toast) puts every changed task back exactly as it was (`bulk_ops`, the person who did it, within a day).
+- **Moving tasks between projects** (bulk, or `POST /api/tasks/:id/move`): edit rights on both; subtasks come along;
+  the assignee must see the new project.
+
+### Not in phase 2
+
+Custom statuses per project, import from Asana/Teamwork CSV, Google Calendar push sync (designed), the Marketing
+Requests and Asset Library wiring (the integrations work, on top of "Linked items" above), Ops wiring.

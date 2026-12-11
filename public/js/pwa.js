@@ -66,3 +66,47 @@ export function notifyNew(items) {
   const n = new Notification(fresh.length === 1 ? it.task_title : `${fresh.length} tasks need you`, { body: fresh.length === 1 ? it.line : 'Open your Inbox.', icon: '/icons/icon-192.png', tag: 'yondr-tasks' });
   n.onclick = () => { window.focus(); location.href = fresh.length === 1 ? `/t/${it.task_id}` : '/inbox'; };
 }
+
+// ---------------------------------------------------------------- desktop notifications with the app closed (Web Push)
+
+const b64ToBytes = (s) => { const t = s.replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(t + '==='.slice((t.length + 3) % 4)); return Uint8Array.from(bin, (c) => c.charCodeAt(0)); };
+export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+/** This browser's push subscription, or null. */
+export async function currentSubscription() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+/**
+ * Turn desktop notifications on for this browser: ask the browser's permission (only now, after the person chose it),
+ * subscribe with the app's public key, and tell the Worker. Returns true when it worked.
+ */
+export async function enablePush(api, key) {
+  if (!pushSupported() || !key) return false;
+  // Some browsers (no push service, e.g. a locked-down or headless one) never answer: give up after 15 seconds.
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('This browser couldn’t set up notifications. Try Chrome or Edge on a computer.')), 15000); });
+  try { return await Promise.race([subscribePush(api, key), late]); } catch (e) {
+    // Browser errors ("Registration failed - permission denied", AbortError…) in plain words; our API's own stay.
+    if (e && e.status) throw e;
+    throw new Error('This browser couldn’t set up notifications. Check that notifications are allowed for this site, or try Chrome or Edge on a computer.');
+  } finally { clearTimeout(timer); }
+}
+async function subscribePush(api, key) {
+  if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') return false;
+  const reg = (await navigator.serviceWorker.getRegistration('/')) || (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
+  await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  const json = sub.toJSON();
+  await api('push/subscribe', { method: 'POST', body: { endpoint: json.endpoint, keys: json.keys, label: navigator.userAgent.slice(0, 80) } });
+  return true;
+}
+
+export async function disablePush(api) {
+  const sub = await currentSubscription().catch(() => null);
+  await api('push/unsubscribe', { method: 'POST', body: sub ? { endpoint: sub.endpoint } : {} });
+  if (sub) await sub.unsubscribe().catch(() => {});
+}

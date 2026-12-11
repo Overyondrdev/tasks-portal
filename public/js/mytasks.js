@@ -1,6 +1,6 @@
 // My Tasks: one personal home. Everything assigned to me, in every project, grouped Overdue / Today / Upcoming
 // (next 7 days) / Later, with quick add at the top (natural dates: "Send the deck fri #sales !high").
-import { $, api, changed, html, icon, local, nameOf, optimistic, render, state, toast, today } from './core.js';
+import { $, api, changed, html, icon, local, nameOf, optimistic, raw, render, state, toast, today } from './core.js';
 import { dueGroup, dueLabel, parseQuickAdd } from './dates.js';
 import { completeBtn, dueChip, metaIcons, priorityPill, projectDot, tagChips } from './taskui.js';
 
@@ -60,6 +60,7 @@ function draw(main, openTask) {
     <p class="eyebrow">My Tasks</p>
     <h1 id="page-title" tabindex="-1">${greeting()}</h1>
     <p class="lede">${noWorkspace ? 'Start by creating a workspace for your team.' : open.length ? `${dueToday ? `${dueToday} due today` : 'Nothing due today'}${overdue ? `, ${overdue} overdue` : ''}. ${open.length} open in all.` : 'You’re all caught up.'}</p>
+    ${state.me.features && state.me.features.ai && !noWorkspace ? html`<button type="button" class="linkish small ai-btn" data-catch-up>${icon('sparkle', 14)}<span>What changed while I was away?</span></button>` : ''}
   </header>
   ${noWorkspace ? html`<div class="empty"><h2>No workspace yet</h2><p>A workspace holds your team’s projects. Make one now, or ask a colleague to add you to theirs.</p>
     <button type="button" class="btn primary" data-new-ws>${icon('plus')}<span>Create a workspace</span></button></div>` : html`
@@ -133,6 +134,8 @@ function wire(main, openTask) {
   if (main.dataset.wired) return;
   main.dataset.wired = '1';
   main.addEventListener('click', async (e) => {
+    const cu = e.target.closest('[data-catch-up]');
+    if (cu) { catchUp(cu, null); return; }
     const tog = e.target.closest('[data-toggle-done]');
     if (tog) { local.set('my.showDone', !local.get('my.showDone', false)); draw(main, openTask); return; }
     const c = e.target.closest('[data-complete]');
@@ -170,3 +173,22 @@ export function syncTask(t) {
   return false;
 }
 export const myTasksData = () => data;
+
+/**
+ * "What changed while I was away?": other people's changes on my tasks (or a project's) since my last visit here. A
+ * few changes are just listed; more get an AI summary, marked as a draft, with the list underneath to check it.
+ */
+export async function catchUp(btn, projectId) {
+  const key = `away.${state.me.email}.${projectId || 'my'}`;
+  const since = local.get(key, new Date(Date.now() - 3 * 86400000).toISOString());
+  btn.disabled = true;
+  try {
+    const r = await api('ai/catch-up', { method: 'POST', body: { since, ...(projectId ? { project_id: projectId } : {}) } });
+    const { dialog } = await import('./core.js');
+    dialog({ title: 'While you were away', body: html`<p class="hint">Since ${new Date(r.since).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.</p>
+      ${r.summary ? html`<p class="ai-mark">${icon('sparkle', 14)} AI draft. Check it against the changes below.</p><ul class="ai-summary">${r.summary.map((l) => html`<li>${l}</li>`)}</ul>` : ''}
+      ${r.changes.length ? html`<details ${r.summary ? '' : raw('open')}><summary>${r.changes.length} ${r.changes.length === 1 ? 'change' : 'changes'}</summary><ul class="ai-changes">${r.changes.map((l) => html`<li>${l}</li>`)}</ul></details>` : html`<p>Nothing changed on your tasks while you were away.</p>`}` });
+    local.set(key, new Date().toISOString());
+  } catch (err) { toast(err.message, { error: true }); }
+  if (btn.isConnected) btn.disabled = false;
+}

@@ -1,4 +1,4 @@
-// The five-step tour, shown once on a first visit (and from Help or Settings). Each step points at the real control.
+// The six-step tour, shown once on a first visit (and from Help or Settings). Each step points at the real control.
 // Escape or Skip ends it; focus stays in the step card, and goes back to the page at the end.
 import { html, local, modKey, render, state } from './core.js';
 
@@ -6,6 +6,7 @@ const STEPS = [
   { sel: '[data-nav="my"]', title: 'Your day starts here', text: 'My Tasks shows everything assigned to you, in every project: overdue, today, the next 7 days, later.' },
   { sel: '[data-quick-add]', title: 'Add a task in a second', text: 'Press Q anywhere. Type it as you’d say it: “Send the deck fri #sales”. The date and tag are picked out for you.' },
   { sel: '[data-nav-projects]', title: 'Projects, your way', text: 'Open a project as a Board, a List, a Calendar or a Timeline. Drag cards to move them; on a phone, press and hold.' },
+  { sel: '[data-nav-team]', title: 'The whole team’s work', text: 'Content calendar: everything going out. Workload: who has room this week. Portfolio: how every project is doing.' },
   { sel: '[data-nav="inbox"]', title: 'Only what needs you', text: 'The Inbox collects what’s yours: assigned to you, @mentions, replies, due dates. Email only when you haven’t seen it here.' },
   { sel: '[data-search]', title: 'Find anything', text: `${modKey}+K finds any task or project, and can create a task too. That’s it: you’re ready.` },
 ];

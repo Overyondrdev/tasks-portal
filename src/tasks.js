@@ -9,6 +9,10 @@ import { byRank, isRank, rankAfter, rankBefore, rankBetween } from '../public/js
 import { cleanRule, nextDue } from '../public/js/recur.js';
 import { cleanEmails, newId, nowIso, parseJson, quietly, str } from './util.js';
 import { rememberPeople } from './people.js';
+import { fieldStatements, fieldValues, projectFields } from './fields.js';
+import { linkCounts, linksFor } from './links.js';
+import { afterChecklist, afterCreate, afterUpdate, ruleOn } from './automations.js';
+import { CHANNELS, cleanEffort } from '../public/js/fields.js';
 
 export const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'];
 export const STATUSES = ['todo', 'doing', 'review', 'done'];
@@ -28,7 +32,7 @@ const COUNTS = (where) => [
    FROM tasks t WHERE ${where}`,
 ];
 
-/** A task row as the API returns it. `extra` = { tags, counts }. */
+/** A task row as the API returns it. `extra` = { tags, counts, fields, links }. */
 export function shape(t, extra = {}) {
   const c = extra.counts || {};
   return {
@@ -40,6 +44,8 @@ export function shape(t, extra = {}) {
     tags: extra.tags || [],
     subtasks: c.subtasks || 0, subtasks_done: c.subtasks_done || 0, comments: c.comments || 0, attachments: c.attachments || 0,
     checklist: c.checklist || 0, checklist_done: c.checklist_done || 0, blocked: (c.blocked_by_open || 0) > 0,
+    effort: t.effort == null ? null : t.effort, publish_date: t.publish_date || null, channel: t.channel || null,
+    fields: extra.fields || {}, links: extra.links || 0,
   };
 }
 
@@ -49,6 +55,7 @@ async function hydrate(env, rows) {
   const ids = rows.map((r) => r.id);
   const tags = new Map();
   const counts = new Map();
+  const [fields, links] = await Promise.all([fieldValues(env, ids), linkCounts(env, ids)]);
   for (let i = 0; i < ids.length; i += 80) {
     const chunk = ids.slice(i, i + 80);
     const q = chunk.map(() => '?').join(',');
@@ -59,13 +66,14 @@ async function hydrate(env, rows) {
     for (const r of tg.results) { if (!tags.has(r.task_id)) tags.set(r.task_id, []); tags.get(r.task_id).push(r.tag); }
     for (const r of ct.results) counts.set(r.id, r);
   }
-  return rows.map((r) => shape(r, { tags: tags.get(r.id) || [], counts: counts.get(r.id) }));
+  return rows.map((r) => shape(r, { tags: tags.get(r.id) || [], counts: counts.get(r.id), fields: fields.get(r.id), links: links.get(r.id) }));
 }
+export { hydrate };
 
 /** Everything a project's views need, in one batch: sections, tasks (with subtasks), members, tags. */
 export async function projectData(env, user, projectId) {
   const { project, level } = await projectAccess(env, user, projectId);
-  const [sec, tasks, tags, counts, members, wsm] = await env.DB.batch([
+  const [sec, tasks, tags, counts, members, wsm, deps, fv, lc] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, rank FROM sections WHERE project_id = ? AND archived_at IS NULL').bind(projectId),
     env.DB.prepare('SELECT * FROM tasks WHERE project_id = ? AND trashed_at IS NULL').bind(projectId),
     env.DB.prepare('SELECT tt.task_id, tt.tag FROM task_tags tt JOIN tasks t ON t.id = tt.task_id WHERE t.project_id = ? AND t.trashed_at IS NULL ORDER BY tt.tag').bind(projectId),
@@ -73,11 +81,18 @@ export async function projectData(env, user, projectId) {
     env.DB.prepare('SELECT pm.email, pm.role, p.name FROM project_members pm LEFT JOIN people p ON p.email = pm.email WHERE pm.project_id = ? ORDER BY pm.email').bind(projectId),
     env.DB.prepare(`SELECT wm.email, wm.role, p.name FROM workspace_members wm LEFT JOIN people p ON p.email = wm.email
       WHERE wm.workspace_id = ? ${project.privacy === 'private' ? "AND wm.role IN ('owner', 'admin')" : "AND wm.role != 'guest'"} ORDER BY wm.email`).bind(project.workspace_id),
+    env.DB.prepare(`SELECT d.task_id, d.blocked_by FROM task_deps d JOIN tasks t ON t.id = d.task_id JOIN tasks b ON b.id = d.blocked_by
+      WHERE t.project_id = ? AND b.project_id = ? AND t.trashed_at IS NULL AND b.trashed_at IS NULL`).bind(projectId, projectId),
+    env.DB.prepare('SELECT v.task_id, v.field_id, v.value FROM task_field_values v JOIN tasks t ON t.id = v.task_id WHERE t.project_id = ? AND t.trashed_at IS NULL AND v.value IS NOT NULL').bind(projectId),
+    env.DB.prepare('SELECT l.task_id, COUNT(*) AS n FROM task_links l JOIN tasks t ON t.id = l.task_id WHERE t.project_id = ? AND l.removed_at IS NULL GROUP BY l.task_id').bind(projectId),
   ]);
   const tagMap = new Map();
   for (const r of tags.results) { if (!tagMap.has(r.task_id)) tagMap.set(r.task_id, []); tagMap.get(r.task_id).push(r.tag); }
   const countMap = new Map(counts.results.map((r) => [r.id, r]));
-  const all = tasks.results.map((t) => shape(t, { tags: tagMap.get(t.id) || [], counts: countMap.get(t.id) }));
+  const fieldMap = new Map();
+  for (const r of fv.results) { if (!fieldMap.has(r.task_id)) fieldMap.set(r.task_id, {}); fieldMap.get(r.task_id)[r.field_id] = parseJson(r.value, null); }
+  const linkMap = new Map(lc.results.map((r) => [r.task_id, r.n]));
+  const all = tasks.results.map((t) => shape(t, { tags: tagMap.get(t.id) || [], counts: countMap.get(t.id), fields: fieldMap.get(t.id), links: linkMap.get(t.id) }));
   // People who can see this project: its members, plus the workspace members who see it through the workspace.
   const people = new Map();
   for (const m of wsm.results) people.set(m.email, { email: m.email, name: m.name || null, role: null, via: 'workspace', ws_role: m.role });
@@ -87,6 +102,8 @@ export async function projectData(env, user, projectId) {
     sections: sec.results.sort(byRank),
     tasks: all,
     people: [...people.values()],
+    fields: await projectFields(env, projectId),
+    deps: deps.results,
     server_time: nowIso(),
   };
 }
@@ -97,6 +114,7 @@ export function shapeProject(p, level) {
     default_view: p.default_view, board_by: p.board_by || 'status', owner: p.owner_email, start_date: p.start_date, due_date: p.due_date,
     is_template: !!p.is_template, is_personal: !!p.is_personal, source: p.source, source_ref: p.source_ref,
     created_by: p.created_by, created_at: p.created_at, updated_at: p.updated_at, archived_at: p.archived_at, trashed_at: p.trashed_at, level,
+    vertical: p.vertical || null, region: p.region || null, status_day: p.status_day == null ? null : p.status_day,
   };
 }
 
@@ -146,6 +164,8 @@ export async function taskDetail(env, user, id) {
     blocking: blocking.results.map(dep),
     activity: act.results.map((a) => ({ ...a, detail: parseJson(a.detail, {}) })),
     following: followers.results.some((f) => f.email === user.email),
+    links: await linksFor(env, id),
+    fields: await projectFields(env, task.project_id),
     server_time: nowIso(),
   };
 }
@@ -160,6 +180,16 @@ function dateOrNull(v, label) {
 function cleanTags(list) {
   if (!Array.isArray(list)) throw bad('Tags must be a list.');
   return [...new Set(list.map((t) => str(t, 40).toLowerCase().replace(/^#/, '').replace(/\s+/g, '-')).filter((t) => /^[\p{L}\p{N}_-]{1,40}$/u.test(t)))].slice(0, 20);
+}
+function cleanChannel(v) {
+  if (v === null || v === '' || v === undefined) return null;
+  if (!CHANNELS.includes(v)) throw bad('Pick a channel.');
+  return v;
+}
+function effortOrThrow(v) {
+  const e = cleanEffort(v);
+  if (e === undefined) throw bad('Effort is a size (S, M, L, XL) or a number of points from 0 to 99.');
+  return e;
 }
 async function assigneeOk(env, project, email) {
   // The assignee must be able to see the project (otherwise the task would vanish for them).
@@ -185,7 +215,7 @@ async function follow(env, taskId, email, by) {
  * priority?, status?, tags?, recurrence?, position?: 'top' | 'bottom', after_id? }.
  * No project_id and no parent: it goes to the person's own list (their personal project, made on first use).
  */
-export async function createTask(env, ctx, user, b) {
+export async function createTask(env, ctx, user, b, { via = [] } = {}) {
   const title = str(b.title, MAX_TITLE);
   if (!title) throw bad('Give the task a name.');
   let projectId = b.project_id ? str(b.project_id, 40) : null;
@@ -219,6 +249,9 @@ export async function createTask(env, ctx, user, b) {
   const status = b.status ? (STATUSES.includes(b.status) ? b.status : null) : 'todo';
   if (!status) throw bad('Pick a status.');
   const rule = b.recurrence ? cleanRule(b.recurrence) : null;
+  const effort = 'effort' in b ? effortOrThrow(b.effort) : null;
+  const publish = dateOrNull(b.publish_date, 'Go-live date');
+  const channel = cleanChannel(b.channel);
 
   // Position: the top or bottom of its section (or right after another task).
   const scope = parent
@@ -238,21 +271,27 @@ export async function createTask(env, ctx, user, b) {
   const tags = b.tags ? cleanTags(b.tags) : [];
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO tasks (id, project_id, section_id, parent_id, title, description, assignee_email, start_date, due_date, priority,
-      status, rank, recurrence, series_id, completed_at, completed_by, created_by, created_at, updated_at, updated_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      status, rank, recurrence, series_id, completed_at, completed_by, created_by, created_at, updated_at, updated_by, effort, publish_date, channel)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, projectId, sectionId, parent ? parent.id : null, title, str(b.description, MAX_DESC), assignee, start, due, priority, status, rank,
-        rule ? JSON.stringify(rule) : null, rule ? id : null, done ? ts : null, done ? user.email : null, user.email, ts, ts, user.email),
+        rule ? JSON.stringify(rule) : null, rule ? id : null, done ? ts : null, done ? user.email : null, user.email, ts, ts, user.email, effort, publish, channel),
     ...tags.map((t) => env.DB.prepare('INSERT OR IGNORE INTO task_tags (task_id, tag) VALUES (?, ?)').bind(id, t)),
     env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(id, user.email, user.email, ts),
     ...(assignee ? [env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(id, assignee, user.email, ts)] : []),
     env.DB.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(ts, projectId),
   ]);
-  const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
-  await logActivity(env, user.email, row, 'created', parent ? { parent: parent.id } : {});
+  let row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
+  if (b.fields && typeof b.fields === 'object') {
+    const { stmts } = await fieldStatements(env, user, row, b.fields, ts);
+    if (stmts.length) await env.DB.batch(stmts);
+  }
+  await logActivity(env, user.email, row, 'created', { ...(parent ? { parent: parent.id } : {}), ...(via.length ? { rule: via[via.length - 1] } : {}) });
   if (assignee && assignee !== user.email) {
     await notifyTask(env, ctx, { task: row, kind: 'assigned', actor: user.email, recipients: [assignee], snippet: row.title });
   }
   if (b.assignee_name && assignee) await rememberPeople(env, [{ email: assignee, name: b.assignee_name }]);
+  // Automations (section → assignee, assign the creator). Never fails the change.
+  if (await quietly('automation', () => afterCreate(env, ctx, user, row, via), false)) row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
   return (await hydrate(env, [row]))[0];
 }
 
@@ -289,14 +328,15 @@ export async function addSection(env, projectId, name, afterRank) {
 
 // ---------------------------------------------------------------- change
 
-const FIELD_COLUMNS = { title: 'title', description: 'description', assignee: 'assignee_email', start_date: 'start_date', due_date: 'due_date', priority: 'priority', status: 'status' };
+const FIELD_COLUMNS = { title: 'title', description: 'description', assignee: 'assignee_email', start_date: 'start_date', due_date: 'due_date', priority: 'priority', status: 'status',
+  effort: 'effort', publish_date: 'publish_date', channel: 'channel' };
 
 /**
  * Change a task. Only the fields sent change (two people editing different fields never overwrite each other).
  * body = { title?, description?, assignee?, start_date?, due_date?, priority?, status?, tags?, recurrence?,
  *          section_id?, rank? }.
  */
-export async function updateTask(env, ctx, user, id, b) {
+export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   const { task, project } = await taskAccess(env, user, id, 'edit');
   if (task.trashed_at) throw bad('This task is in the trash. Restore it first.');
   const set = {};
@@ -318,6 +358,9 @@ export async function updateTask(env, ctx, user, id, b) {
   const due = 'due_date' in set ? set.due_date : task.due_date;
   if (start && due && start > due) throw bad('The start date must be on or before the due date.');
   if ('priority' in b) { if (!PRIORITIES.includes(b.priority)) throw bad('Pick a priority.'); set.priority = b.priority; }
+  if ('effort' in b) set.effort = effortOrThrow(b.effort);
+  if ('publish_date' in b) set.publish_date = dateOrNull(b.publish_date, 'Go-live date');
+  if ('channel' in b) set.channel = cleanChannel(b.channel);
   if ('status' in b) { if (!STATUSES.includes(b.status)) throw bad('Pick a status.'); set.status = b.status; }
   if ('recurrence' in b) {
     const rule = b.recurrence ? cleanRule(b.recurrence) : null;
@@ -372,22 +415,35 @@ export async function updateTask(env, ctx, user, id, b) {
     }
   }
   if (set.assignee_email) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(id, set.assignee_email, user.email, ts));
+  let fieldChanges = [];
+  if ('fields' in b) {
+    const f = await fieldStatements(env, user, task, b.fields, ts);
+    fieldChanges = f.changes;
+    stmts.push(...f.stmts);
+    if (f.stmts.length && !cols.length && !tagChange) stmts.push(env.DB.prepare('UPDATE tasks SET updated_at = ?, updated_by = ? WHERE id = ?').bind(ts, user.email, id));
+  }
   if (!stmts.length) return { task: (await hydrate(env, [task]))[0], changed: false };
   await env.DB.batch(stmts);
   const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
 
-  // History: one entry per meaningful change (moves within a column are not history).
-  for (const c of changes) {
+  // History: one entry per meaningful change (moves within a column are not history). A change made by a rule is
+  // recorded as "done automatically by rule X" (action auto, detail.rule).
+  const rule = via.length ? via[via.length - 1] : null;
+  const log = (action, detail = {}) => logActivity(env, user.email, row, rule ? 'auto' : action, rule ? { ...detail, rule, as: action } : detail);
+  for (const c of [...changes, ...fieldChanges]) {
     if (c.field === 'status' && (becameDone || reopened)) continue;
-    await logActivity(env, user.email, row, c.field === 'assignee' ? 'assigned' : c.field === 'section' ? 'moved' : 'changed', c);
+    await log(c.field === 'assignee' ? 'assigned' : c.field === 'section' ? 'moved' : 'changed', c);
   }
-  if (tagChange) await logActivity(env, user.email, row, 'changed', tagChange);
-  if (becameDone) await afterComplete(env, ctx, user, task, row);
-  if (reopened) await logActivity(env, user.email, row, 'reopened');
+  if (tagChange) await log('changed', tagChange);
+  if (becameDone) await afterComplete(env, ctx, user, task, row, via);
+  if (reopened) await log('reopened');
   if (set.assignee_email && set.assignee_email !== task.assignee_email && set.assignee_email !== user.email) {
     await notifyTask(env, ctx, { task: row, kind: 'assigned', actor: user.email, recipients: [set.assignee_email], snippet: row.title });
   }
-  return { task: (await hydrate(env, [row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null };
+  // Automations (moved to Review → approver; subtasks done → parent to Review). Never fails the change.
+  await quietly('automation', () => afterUpdate(env, ctx, user, task, row, via));
+  const fresh = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
+  return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null };
 }
 
 async function nextOf(env, row) {
@@ -403,11 +459,19 @@ export async function completeTask(env, ctx, user, id, done) {
 }
 
 /** After a task is done: history, the next one of a recurring series, and "you're unblocked". */
-async function afterComplete(env, ctx, user, before, row) {
-  await logActivity(env, user.email, row, 'completed');
-  // The person who asked for it (created it and gave it to someone else) hears it is done.
-  if (row.created_by && row.created_by !== user.email && row.assignee_email && row.assignee_email !== row.created_by) {
-    await notifyTask(env, ctx, { task: row, kind: 'completed', actor: user.email, recipients: [row.created_by], snippet: row.title });
+async function afterComplete(env, ctx, user, before, row, via = []) {
+  await logActivity(env, user.email, row, via.length ? 'auto' : 'completed', via.length ? { rule: via[via.length - 1], as: 'completed' } : {});
+  // Rule "done_notify" (on by default): the person who asked for it (created it and gave it to someone else) hears it
+  // is done; with its option, everyone following the task too.
+  const doneRule = await ruleOn(env, row.project_id, 'done_notify');
+  if (doneRule) {
+    const to = [];
+    if (row.created_by && row.created_by !== user.email && row.assignee_email && row.assignee_email !== row.created_by) to.push(row.created_by);
+    if (doneRule.config.followers) {
+      const { results: f } = await env.DB.prepare('SELECT email FROM task_followers WHERE task_id = ?').bind(row.id).all();
+      to.push(...f.map((x) => x.email).filter((e) => e !== row.assignee_email));
+    }
+    if (to.length) await notifyTask(env, ctx, { task: row, kind: 'completed', actor: user.email, recipients: to, snippet: row.title });
   }
   if (row.recurrence && !row.recur_next_id) await createNext(env, user, row);
   // Tasks that were waiting only for this one are unblocked: tell their assignees.
@@ -415,7 +479,7 @@ async function afterComplete(env, ctx, user, before, row) {
     WHERE d.blocked_by = ? AND t.completed_at IS NULL AND t.trashed_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM task_deps d2 JOIN tasks b ON b.id = d2.blocked_by WHERE d2.task_id = t.id AND b.completed_at IS NULL AND b.trashed_at IS NULL)`).bind(row.id).all();
   for (const t of results) {
-    if (t.assignee_email && t.assignee_email !== user.email) {
+    if (t.assignee_email && t.assignee_email !== user.email && (await ruleOn(env, t.project_id, 'unblocked_notify'))) {
       await notifyTask(env, ctx, { task: t, kind: 'unblocked', actor: user.email, recipients: [t.assignee_email], snippet: `“${row.title}” is done` });
     }
   }
@@ -563,6 +627,7 @@ export async function updateChecklistItem(env, user, itemId, b) {
       .bind(text, done, rank, done ? user.email : null, done ? ts : null, itemId).run();
   }
   await env.DB.prepare('UPDATE tasks SET updated_at = ?, updated_by = ? WHERE id = ?').bind(ts, user.email, task.id).run();
+  if (b.done) await quietly('automation', () => afterChecklist(env, null, user, task.id));
   return { ok: true };
 }
 
@@ -641,4 +706,40 @@ export async function search(env, user, text) {
     task_projects: taskProjects,
     projects: projects.filter((p) => !p.is_personal && p.name.toLowerCase().includes(lc)).slice(0, 20).map((p) => ({ id: p.id, name: p.name, color: p.color, archived: !!p.archived_at })),
   };
+}
+
+/**
+ * Move a task (with its subtasks) to another project: edit rights on both; the assignee must be able to see the new
+ * project. It goes to the end of `section_id` there (or its first section). Custom field values stay stored (fields
+ * belong to a project), so moving it back brings them back.
+ */
+export async function moveTaskToProject(env, ctx, user, id, projectId, { sectionId = null, rank = null } = {}) {
+  const { task, project: from } = await taskAccess(env, user, id, 'edit');
+  if (task.trashed_at) throw bad('This task is in the trash. Restore it first.');
+  if (task.parent_id) throw bad('Subtasks move with their parent task.');
+  const to = str(projectId, 40);
+  if (to === task.project_id) return { task: (await hydrate(env, [task]))[0], changed: false };
+  const { project } = await projectAccess(env, user, to, 'edit');
+  if (project.archived_at || project.trashed_at || project.is_template) throw bad('That project is archived. Restore it to add tasks.');
+  if (task.assignee_email && task.assignee_email !== user.email && !(await assigneeOk(env, project, task.assignee_email))) {
+    throw bad('The assignee can’t see that project. Add them to it first, or change the assignee.', { code: 'assignee_no_access' });
+  }
+  const { results: secs } = await env.DB.prepare('SELECT id, rank FROM sections WHERE project_id = ? AND archived_at IS NULL').bind(to).all();
+  secs.sort(byRank);
+  let section = sectionId && secs.some((s) => s.id === sectionId) ? sectionId : secs.length ? secs[0].id : await addSection(env, to, 'Tasks', null);
+  if (!section) section = secs[0].id;
+  let r = rank && isRank(rank) ? rank : null;
+  if (!r) {
+    const last = await env.DB.prepare('SELECT MAX(rank) AS r FROM tasks WHERE project_id = ? AND section_id = ? AND parent_id IS NULL AND trashed_at IS NULL').bind(to, section).first();
+    r = rankAfter(last && last.r ? last.r : null);
+  }
+  const ts = nowIso();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE tasks SET project_id = ?, section_id = ?, rank = ?, updated_at = ?, updated_by = ? WHERE id = ?').bind(to, section, r, ts, user.email, id),
+    env.DB.prepare('UPDATE tasks SET project_id = ?, section_id = ?, updated_at = ?, updated_by = ? WHERE parent_id = ?').bind(to, section, ts, user.email, id),
+    env.DB.prepare('UPDATE projects SET updated_at = ? WHERE id IN (?, ?)').bind(ts, to, task.project_id),
+  ]);
+  const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
+  await logActivity(env, user.email, row, 'moved_project', { from: task.project_id, from_name: from.name, to, to_name: project.name });
+  return { task: (await hydrate(env, [row]))[0], changed: true };
 }

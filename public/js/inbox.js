@@ -5,10 +5,11 @@ import { dueLabel } from './dates.js';
 import { projectDot } from './taskui.js';
 
 
-const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', unblocked: 'You can start: what it waited for is done' };
+const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', changes_requested: 'Library review asked for changes', unblocked: 'You can start: what it waited for is done' };
 
 /** One short line: the newest event first ("Mo mentioned you"), then how many updates, then due dates. */
 export function describe(item, today = null) {
+  if (item.kinds.includes('status_due')) return 'Time for this week’s status update';
   const parts = [];
   const k = item.last_kind;
   if (k && k in SOCIAL) {
@@ -43,12 +44,12 @@ export async function renderInbox(main, { openTask }) {
   </div>
   ${data.items.length ? html`<ul class="inbox-list">${data.items.map((it) => html`<li class="ib-item${it.read ? '' : ' unread'}${it.action_needed && !it.read ? ' action' : ''}" data-item="${it.id}">
       <span class="ib-who">${it.last_actor ? avatar(it.last_actor.email) : it.actors.length ? avatar(it.actors[it.actors.length - 1].email) : html`<span class="avatar md sys" aria-hidden="true">${icon(it.kinds.includes('overdue') ? 'alert' : 'calendar', 16)}</span>`}</span>
-      <button type="button" class="ib-main" data-open="${it.task_id}" data-id="${it.id}">
+      ${it.task_id ? html`<button type="button" class="ib-main" data-open="${it.task_id}" data-id="${it.id}">` : html`<a class="ib-main" href="/p/${it.project_id}/updates" data-link data-proj-item="${it.id}">`}
         <span class="ib-line">${it.read ? '' : html`<span class="dot" aria-hidden="true"></span><span class="sr">Unread: </span>`}<b>${describe(it, today())}</b>${it.events > 1 ? html` <span class="count-pill">${it.events} updates</span>` : ''}</span>
-        <span class="ib-task${it.task_done ? ' done' : ''}">${it.task_title}</span>
+        <span class="ib-task${it.task_done ? ' done' : ''}">${it.task_title || it.project_name || 'A project'}</span>
         ${it.snippet && it.snippet !== it.task_title && !systemOnly(it) ? html`<span class="ib-snippet">${it.snippet}</span>` : ''}
         <span class="ib-foot">${it.project_name ? html`${projectDot(it.project_color)}<span>${it.project_name}</span> · ` : ''}<time datetime="${it.updated_at}">${fmtAgo(it.updated_at)}</time></span>
-      </button>
+      ${it.task_id ? raw('</button>') : raw('</a>')}
       <span class="ib-actions">
         ${it.read ? html`<button type="button" class="icon-btn sm" data-unread="${it.id}" aria-label="Mark unread" title="Mark unread">${icon('dot', 16)}</button>` : html`<button type="button" class="icon-btn sm" data-read="${it.id}" aria-label="Mark read" title="Mark read">${icon('check', 16)}</button>`}
         <button type="button" class="icon-btn sm" data-archive="${it.id}" aria-label="Done: take it out of the Inbox" title="Done">${icon('archive', 16)}</button>
@@ -79,6 +80,8 @@ export async function renderInbox(main, { openTask }) {
         if (next) (next.querySelector('.ib-main') || next).focus(); else reload();
         return;
       }
+      const pi = b('[data-proj-item]');
+      if (pi) { api('inbox/read', { method: 'POST', body: { ids: [pi.dataset.projItem] } }).then((r) => { state.unread = r.unread; changed('unread'); }).catch(() => {}); return; }
       const o = b('[data-open]');
       if (o) {
         const li = o.closest('[data-item]');

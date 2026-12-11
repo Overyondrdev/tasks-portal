@@ -1,6 +1,9 @@
 // Timeline: a simple Gantt chart. Each task is a bar from its start date to its due date (one day when it only has a
 // due date). Drag a bar to move it; drag its ends to change the start or due date. Keyboard: focus a bar, then the
 // arrow keys move it a day; Shift + arrows change the due date. Six weeks at a time.
+// Dependencies ("waits for") are drawn as arrows from the end of the task it waits for to the start of the waiting
+// task; an arrow turns red and dashed when the waiting task starts before the other is due (a clash). The same facts
+// are in each bar's label for screen readers.
 import { $, announce, html, icon, render, today } from './core.js';
 import { addDays, daysBetween, fromIso, startOfWeek } from './dates.js';
 import { byRank } from './rank.js';
@@ -52,9 +55,10 @@ export function renderTimeline(el, f, { openTask }) {
       const c1 = Math.min(days.length, col(due));
       if (c1 >= 1 && c0 <= days.length && c1 >= c0) {
         const len = daysBetween(s, due) + 1;
+        const waits = (P.data.deps || []).filter((x) => x.task_id === t.id).map((x) => (P.task(x.blocked_by) || {}).title).filter(Boolean);
         inner = html`<div class="tl-bar pc-${P.data.project.color}${t.completed_at ? ' done' : ''}${t.blocked ? ' blocked' : ''}${c1 - c0 < 3 ? ' short' : ''}" data-bar="${t.id}" data-col="${c0} / ${c1 + 1}"
           tabindex="0" role="button" aria-describedby="tl-help"
-          aria-label="${t.title}: ${fmt(s, { month: 'short', day: 'numeric' })} to ${fmt(due, { month: 'short', day: 'numeric' })}, ${len} ${len === 1 ? 'day' : 'days'}${t.completed_at ? ', done' : ''}">
+          aria-label="${t.title}: ${fmt(s, { month: 'short', day: 'numeric' })} to ${fmt(due, { month: 'short', day: 'numeric' })}, ${len} ${len === 1 ? 'day' : 'days'}${t.completed_at ? ', done' : ''}${waits.length ? `, waits for ${waits.join(', ')}` : ''}">
           ${editable ? html`<span class="tl-h start" data-edge="start" aria-hidden="true"></span>` : ''}<span class="tl-label">${t.title}</span>${editable ? html`<span class="tl-h end" data-edge="end" aria-hidden="true"></span>` : ''}</div>`;
       } else inner = html`<span class="tl-none">${due < start ? `Ends ${fmt(due, { month: 'short', day: 'numeric' })} (earlier)` : `Starts ${fmt(s, { month: 'short', day: 'numeric' })} (later)`}</span>`;
     }
@@ -64,6 +68,10 @@ export function renderTimeline(el, f, { openTask }) {
 
   const tl = $('[data-tl]', el);
   tl.style.setProperty('--days', days.length);
+  requestAnimationFrame(() => drawArrows(tl));
+  window.removeEventListener('resize', onResize);
+  onResize = () => drawArrows(tl);
+  window.addEventListener('resize', onResize);
   if (days.includes(td)) tl.style.setProperty('--today', col(td) - 1);
   const dayW = () => { const d = tl.querySelector('.tl-d'); return d ? d.getBoundingClientRect().width : 32; };
   // Pointer: move or resize.
@@ -129,6 +137,7 @@ export function renderTimeline(el, f, { openTask }) {
     const s = t.start_date || t.due_date;
     b.style.gridColumn = `${Math.max(1, col(s))} / ${Math.min(days.length, col(t.due_date)) + 1}`;
     announce(`${fmt(s, { month: 'short', day: 'numeric' })} to ${fmt(t.due_date, { month: 'short', day: 'numeric' })}`);
+    drawArrows(tl);
     clearTimeout(pending);
     const patch = { due_date: t.due_date, ...(t.start_date ? { start_date: t.start_date } : {}) };
     pending = setTimeout(() => patchTask(t.id, patch, { quiet: true }), 700);
@@ -144,4 +153,45 @@ export function renderTimeline(el, f, { openTask }) {
   }
   const count = $('[data-count]');
   if (count) count.textContent = `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`;
+}
+
+let onResize = () => {};
+const SVG = 'http://www.w3.org/2000/svg';
+const svgEl = (name, attrs) => { const e = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+
+/** Arrows for the project's dependencies, between bars that are both on screen. */
+export function drawArrows(tl) {
+  if (!tl || !tl.isConnected) return;
+  const old = tl.querySelector('.tl-arrows');
+  if (old) old.remove();
+  const deps = (P.data && P.data.deps) || [];
+  const bars = new Map([...tl.querySelectorAll('[data-bar]')].map((b) => [b.dataset.bar, b]));
+  const pairs = deps.filter((d) => bars.has(d.task_id) && bars.has(d.blocked_by));
+  if (!pairs.length) return;
+  const box = tl.getBoundingClientRect();
+  const svg = svgEl('svg', { class: 'tl-arrows', width: tl.scrollWidth, height: tl.scrollHeight, 'aria-hidden': 'true', focusable: 'false' });
+  const defs = svgEl('defs', {});
+  for (const [id, cls] of [['tl-ah', 'ah'], ['tl-ah-late', 'ah late']]) {
+    const m = svgEl('marker', { id, viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' });
+    m.append(svgEl('path', { d: 'M0 0 L8 4 L0 8 z', class: cls }));
+    defs.append(m);
+  }
+  svg.append(defs);
+  for (const d of pairs) {
+    const a = bars.get(d.blocked_by).getBoundingClientRect();
+    const b = bars.get(d.task_id).getBoundingClientRect();
+    const blocker = P.task(d.blocked_by);
+    const waiting = P.task(d.task_id);
+    const late = blocker && waiting && !blocker.completed_at && (waiting.start_date || waiting.due_date) && blocker.due_date && (waiting.start_date || waiting.due_date) <= blocker.due_date;
+    const x1 = a.right - box.left;
+    const y1 = a.top + a.height / 2 - box.top;
+    const x2 = b.left - box.left - 3;
+    const y2 = b.top + b.height / 2 - box.top;
+    const mid = y1 + (y2 > y1 ? 1 : -1) * (Math.abs(y2 - y1) / 2);
+    const path = x2 - x1 >= 16
+      ? `M${x1} ${y1} H${x1 + 8} V${y2} H${x2}`
+      : `M${x1} ${y1} H${x1 + 8} V${mid} H${x2 - 10} V${y2} H${x2}`;
+    svg.append(svgEl('path', { d: path, class: `tl-arrow${late ? ' late' : ''}`, 'marker-end': `url(#${late ? 'tl-ah-late' : 'tl-ah'})` }));
+  }
+  tl.append(svg);
 }
