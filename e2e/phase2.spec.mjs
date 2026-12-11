@@ -256,6 +256,8 @@ for (const width of [375, 768, 1280]) {
     // The bulk bar and the automations dialog at this width.
     await page.goto(`/p/${spring.id}/list`);
     await settle(page);
+    // Narrow screens show the tick boxes only after Select (fewer controls at once).
+    if (width <= 1100) { await expect(page.locator('.sel-box').first()).toBeHidden(); await page.getByRole('button', { name: 'Select' }).click(); }
     await page.locator('.sel-box').first().check();
     await expect(page.locator('.bulk-bar')).toBeVisible();
     for (const p of await layoutProblems(page, { cards: CARDS })) found.push(`bulk: ${p}`);

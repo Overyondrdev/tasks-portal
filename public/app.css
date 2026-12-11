@@ -697,7 +697,11 @@ dialog.dlg::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3p
   .lrow > span:nth-child(2), .lcell.pick { grid-area: sel; align-self: start; }
   .lcell.cf { grid-column: 2 / -1; font-size: 14px; }
   .lcell.cf::before { content: attr(data-label); color: var(--moss); font-size: 12px; font-weight: 600; min-width: 84px; }
+  /* Narrow screens: the tick boxes for bulk edit appear only after Select (fewer controls at once). */
+  .list:not(.selecting) .lcell.pick { visibility: hidden; }
+  .lcell.pri .cell-sel.pri-none { color: var(--moss); }
 }
+@media (min-width: 1101px) { .chip.narrow-only { display: none; } }
 
 /* ---------- Board: selection ---------- */
 .ct-top .sel-box { margin: 3px 0 0 auto; opacity: 0; transition: opacity .15s var(--ease); }

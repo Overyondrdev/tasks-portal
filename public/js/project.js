@@ -262,7 +262,7 @@ export function renderHeader(main, view, f, go) {
           <label class="check"><input type="checkbox" name="done" value="all" ${f.done === 'all' ? raw('checked') : ''} /> Show completed</label>
         </div>
       </details>
-      ${view === 'board' && P.canEdit && !p.archived_at ? html`<button type="button" class="chip" data-select-mode aria-pressed="${P.selecting ? 'true' : 'false'}">${icon('check-square', 14)}<span>Select</span></button>` : ''}
+      ${(view === 'board' || view === 'list') && P.canEdit && !p.archived_at ? html`<button type="button" class="chip${view === 'list' ? ' narrow-only' : ''}" data-select-mode aria-pressed="${P.selecting ? 'true' : 'false'}">${icon('check-square', 14)}<span>Select</span></button>` : ''}
       <span class="spacer"></span>
       ${filtersActive(f) ? html`<a class="linkish" href="/p/${p.id}/${view}" data-link>Clear</a>${Object.keys(f.cf).length ? '' : html`<button type="button" class="linkish" data-save-filter>Save filter</button>`}` : ''}
       <span class="result-count" aria-live="polite" data-count></span>
