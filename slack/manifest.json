@@ -1,0 +1,40 @@
+{
+  "_metadata": { "major_version": 2, "minor_version": 1 },
+  "display_information": {
+    "name": "Yondr Tasks",
+    "description": "Add tasks from Slack and get “needs you” alerts from Yondr Tasks.",
+    "background_color": "#1c300b",
+    "long_description": "Yondr Tasks is the marketing team's task manager at tasks.overyondrdev.com. With this app, /task adds a task to your own list (\"/task Send the deck fri #sales\"), \"Create task from message\" turns any message into a task with a link back, and people who choose it get their \"needs you\" alerts as a direct message instead of an email."
+  },
+  "features": {
+    "bot_user": { "display_name": "Yondr Tasks", "always_online": false },
+    "slash_commands": [
+      {
+        "command": "/task",
+        "url": "https://tasks.overyondrdev.com/slack/commands",
+        "description": "Add a task to your Yondr Tasks list",
+        "usage_hint": "Send the deck fri #sales !high",
+        "should_escape": false
+      }
+    ],
+    "shortcuts": [
+      {
+        "name": "Create task from message",
+        "type": "message",
+        "callback_id": "create_task",
+        "description": "Add this message to your Yondr Tasks list"
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": ["commands", "chat:write", "im:write", "users:read", "users:read.email"]
+    }
+  },
+  "settings": {
+    "interactivity": { "is_enabled": true, "request_url": "https://tasks.overyondrdev.com/slack/interactivity" },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}
