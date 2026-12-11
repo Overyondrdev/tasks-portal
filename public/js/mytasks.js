@@ -133,8 +133,7 @@ function row(t, p, td) {
 
 function wire(main, openTask) {
   const form = $('[data-qa]', main);
-  const ws = $('[data-new-ws]', main);
-  if (ws) ws.addEventListener('click', () => changed('new-workspace'));
+  // [data-new-ws] is handled once for the whole app (app.js); a second listener here opened two dialogs.
   const sp = $('[data-start-project]', main);
   if (sp) sp.addEventListener('click', () => changed('new-project'));
   const sh = $('[data-start-hide]', main);
