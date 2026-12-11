@@ -93,7 +93,11 @@ for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js')
 const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'someone@overyondr.com',
   // staging and test people (src/test-people.js, test/helpers.js)
   'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mo.member@overyondr.com', 'mae.maker@overyondr.com', 'gil.guest@overyondr.com',
-  'ada.owner@overyondr.com', 'ben.admin@overyondr.com', 'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'gus.guest@overyondr.com', 'out.sider@overyondr.com']);
+  'ada.owner@overyondr.com', 'ben.admin@overyondr.com', 'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'gus.guest@overyondr.com', 'out.sider@overyondr.com',
+  // the other staging twins' fictional people (src/integrations/staging-peers.js)
+  'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com', 'morgan.manager@overyondr.com',
+  'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com', 'kai.partnerships@overyondr.com',
+  'val.viewer@overyondr.com', 'colin.contrib@overyondr.com', 'bea.brand@overyondr.com', 'oscar.owner@overyondr.com', 'lee.libowner@overyondr.com']);
 const SQUARESPACE = /(squarespace-cdn\.com|static1\.squarespace\.com|assets\.squarespace\.com|sqspcdn\.com)/;
 for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml|txt|toml|webmanifest)$|^CODEOWNERS$|\/CODEOWNERS$/.test(f))) {
   const text = readFileSync(join(ROOT, f), 'utf8');
@@ -102,6 +106,14 @@ for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml
     if (e.endsWith('@overyondr.com') && !FICTIONAL.has(e)) problems.push(`${f}: personal email address? ${e} (use a fictional one from scripts/check.mjs)`);
   }
   if (SQUARESPACE.test(text) && f !== 'scripts/check.mjs') problems.push(`${f}: references a Squarespace host`);
+}
+
+// 8. The licensed brand fonts (Exposure, Milling; 205TF) are served from R2 by src/yondr-fonts.js, never kept here:
+// no 205TF font file anywhere in the repository or public/ (the repository may be public). Both shared copies must be
+// unchanged copies of overyondr-website-v1 scripts/shared (CI also compares them byte for byte).
+for (const f of files) if (/(milling|205tf|exposure)[^/]*\.(otf|ttf|woff2?|eot)$/i.test(f)) problems.push(`${f}: licensed 205TF font files must never be in the repository (they are served from R2)`);
+for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css']]) {
+  if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 
 // 7. Secrets in tracked files (API keys, tokens, webhook URLs, private keys): scripts/secret-scan.mjs, also run alone.

@@ -1,5 +1,7 @@
 # Connecting Slack and Google Calendar to Yondr Tasks
 
+Marketing Requests and the Asset Library (Yondr's own tools, no setup for IT) are in [LINKED-TOOLS.md](LINKED-TOOLS.md).
+
 For the IT admin. Both are already built into Yondr Tasks and **switched off**. This page says exactly what to set up,
 where to paste each value, and how to check it works. Allow about 20 minutes for Slack and 5 for calendars.
 

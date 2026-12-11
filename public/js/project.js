@@ -2,6 +2,7 @@
 // Changes are optimistic (shown at once, rolled back with a message if the server refuses). Every 15 seconds while
 // the page is visible, it asks for tasks changed since the last look, so other people's changes appear with
 // "Updated by Mae just now" (presence-lite; no WebSockets).
+import { mountRequestBrief } from './integrations.js';
 import { $, $$, api, avatar, changed, confirmDialog, dialog, html, icon, local, nameOf, optimistic, raw, render, state, toast, today, learnNames, PRIORITY_LABEL, STATUS_LABEL, PRIORITIES, STATUSES } from './core.js';
 import { byRank, rankAt } from './rank.js';
 import { addDays, startOfWeek } from './dates.js';
@@ -264,6 +265,7 @@ export function renderHeader(main, view, f, go) {
     </form>`}
   </header>
   <div class="view-body" data-view></div>`);
+  mountRequestBrief($('.proj-head', main), p); // a project from Marketing Requests: its brief (js/integrations.js)
 
   const form = $('[data-filters]', main);
   let timer;

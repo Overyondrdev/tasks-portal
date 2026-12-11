@@ -9,9 +9,9 @@
 //     line and a link inside this app); a click opens that task or the Inbox in an open Tasks window, or a new one.
 const CACHE = 'yondr-tasks-__BUILD__';
 const MODULES = '__MODULES__';
-const SHELL = ['/index.html', '/app.css?v=__HASH__', '/app.js?v=__HASH__', '/manifest.webmanifest',
-  '/brand/fonts/fraunces-latin-500-normal.woff2', '/brand/fonts/inter-tight-latin-400-normal.woff2', '/brand/fonts/inter-tight-latin-600-normal.woff2',
-  '/brand/fonts/inter-tight-latin-700-normal.woff2', '/brand/yondr-lichen.svg', '/icons/icon-192.png'];
+// The licensed brand fonts (/fonts/*) are not kept here: the browser's own private HTTP cache holds them.
+const SHELL = ['/index.html', '/yondr-type.css?v=__HASH__', '/app.css?v=__HASH__', '/app.js?v=__HASH__', '/manifest.webmanifest',
+  '/brand/yondr-lichen.svg', '/icons/icon-192.png'];
 const NETWORK_ONLY = ['/api/', '/files/', '/__staging'];
 
 self.addEventListener('install', (event) => {
@@ -60,7 +60,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // App code, styles, fonts and icons: from this build's cache, else the network (and kept for next time).
-  if (/^\/(app\.(js|css)|js\/|brand\/|icons\/|manifest\.webmanifest)/.test(url.pathname)) {
+  if (/^\/(app\.(js|css)|yondr-type\.css|js\/|brand\/|icons\/|manifest\.webmanifest)/.test(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       const hit = await cache.match(req, { ignoreSearch: /^\/js\//.test(url.pathname) });

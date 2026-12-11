@@ -22,8 +22,11 @@ import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { retry } from './util.js';
 import { loginUrl } from './yondr-session.js';
+import { serveFont } from './yondr-fonts.js';
 import { slackCommand, slackInteractivity, slackOn } from './slack.js';
 import { serveFeed } from './ical.js';
+// Marketing Requests' binding-only entrypoint (src/integrations/entrypoint.js): not reachable from the internet.
+export { RequestsLink } from './integrations/entrypoint.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+|icons\/[\w.-]+|manifest\.webmanifest|sw\.js)$/;
 // auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).
@@ -39,7 +42,7 @@ export function csp(staging = false) {
     `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; ` +
     `base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
-const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js)$/;
+const APP_FILE = /^\/(app\.(js|css)|yondr-type\.css|js\/[a-z-]+\.js)$/;
 
 function cacheControl(path, versioned) {
   if (path.startsWith('/brand/') || path.startsWith('/icons/')) return 'public, max-age=2592000';
@@ -124,6 +127,8 @@ export default {
           throw e;
         }
       }
+      // The brand fonts: only here, after the sign-in; never public, never a download (handbook 13 "Brand type").
+      if (path.startsWith('/fonts/')) return (await serveFont(request, env, { signedIn: !!user })) || notFound();
       if (APP_FILE.test(path)) return serveStatic(request, path, env);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
         const page = serveStatic(request, '/index.html', env);

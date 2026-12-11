@@ -27,7 +27,8 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 | `src/comments.js` | Comments, @mentions, reactions, attachments (private R2) |
 | `src/inbox.js`, `src/prefs.js` | The Inbox (bundled, no duplicates), per-person alert settings and quiet hours |
 | `src/jobs.js`, `src/notify.js` | Background jobs (due alerts, delayed emails, digests) and the one `notify()` (Resend) |
-| `src/ops.js`, `src/integrations.js` | Ops health check and roles; Marketing Requests → project (designed, not wired) |
+| `src/ops.js`, `src/integrations.js` | Ops health check and roles; the phase 1 person-path seam `POST /api/integrations/requests` |
+| `src/integrations/`, `public/js/integrations.js` | Marketing Requests → projects (binding-only entrypoint `RequestsLink`), Asset Library reviews on tasks, Settings → Integrations (docs/LINKED-TOOLS.md) |
 | `src/links.js` | Linked items from other Yondr tools on a task (docs/SPEC.md "Linked items": the integrations' contract) |
 | `src/fields.js`, `src/bulk.js` | Custom fields per project; bulk edit and its Undo; (moving tasks between projects is in `src/tasks.js`) |
 | `src/automations.js` | The ten automation presets: event rules, alert switches, scheduled rules; the no-loop chain guard |
@@ -64,6 +65,32 @@ there until the owner says "ship it"; the `tasks.` custom domain attaches on tha
 - **People fields** use the shared directory picker (`data-people`, overyondr-website-v1 docs/PLATFORM.md §8).
   @mentions suggest only the project's people.
 - **Feedback widget** on every page (`data-project="tasks"`; the staging twin loads the feedback tool's twin).
+- **Brand type** (owner, 11 Dec 2026; overyondr-website-v1 handbook 13 "Brand type"): Exposure and Milling from 205TF.
+  Page titles Exposure [-20], section, card and panel titles Milling Triplex 1.5mm, eyebrows and the sidebar tool label
+  Exposure [-50] uppercase, buttons Exposure [-50], text Milling Triplex 1mm. `public/yondr-type.css` and
+  `src/yondr-fonts.js` are unchanged copies of overyondr-website-v1 `scripts/shared/` (CI compares them). The font files
+  are never in this repository (`npm run check` fails on any 205TF file): the Worker serves `/fonts/*` from the private
+  R2 bucket `yondr-v1-licensed-fonts` (binding `YONDR_FONTS`, read only, production and staging), same-origin, only
+  after the sign-in. The service worker keeps `yondr-type.css` in the shell but leaves the fonts to the browser's private
+  HTTP cache. Emails keep their system fonts. Locally, put the woff2 files into the local bucket (`npx wrangler r2 object
+  put yondr-v1-licensed-fonts/fonts/<name> --local --env staging --file …`), or you see the metric-matched fallbacks.
+
+## Integrations
+
+docs/LINKED-TOOLS.md has the details (docs/INTEGRATIONS.md is the IT admin guide for Slack and Google Calendar). In short:
+- **Marketing Requests → Tasks**: an approved request becomes a project in the workspace and template chosen in
+  Settings → Integrations (app owners and admins), with its brief (read only, top of the project), file links, due
+  date and people. Requests calls the named entrypoint `RequestsLink` over its `TASKS` binding (reachable only through
+  a service binding; no token), idempotent per request (`link_id`). The request page shows the project's progress, read
+  here as the viewer; a complete project marks the request "ready to deliver" for its assignee to confirm.
+- **Asset Library reviews on tasks**: link an asset (paste or pick); the task shows its thumbnail, version, review state
+  and comment count (read as the person over the `ASSETS` binding). Approved (current version) → Done; Changes
+  requested → Doing and the assignee is told. Once per result, never over a person's own move, never in a loop.
+- Bindings: `ASSETS` (`yondr-asset-library`), `REQUESTS` (`yondr-marketing-requests`, for its request types);
+  staging binds their twins and accepts their fictional people's test sessions (staging only).
+- API: `GET|PUT integrations/settings` · `GET integrations/requests/:link_id/progress` ·
+  `GET integrations/projects/:id/request` · `GET integrations/assets?q=` · `GET integrations/assets/:id/thumb` ·
+  `GET|POST tasks/:id/assets`. Entry point (binding only): `POST /link/requests`, `GET /link/requests/:link_id/status`.
 
 ## Develop and test
 

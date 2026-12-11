@@ -4,6 +4,7 @@ import { addComment, editComment, react, trashAttachment, uploadAttachment, REAC
 import { HttpError, json, notFound, readJson, bad } from './http.js';
 import { archive, inboxList, markRead, markUnread, unreadCount } from './inbox.js';
 import { fromRequest } from './integrations.js';
+import { registerIntegrationRoutes } from './integrations/routes.js';
 import { opsRoles } from './ops.js';
 import { getPrefs, savePrefs } from './prefs.js';
 import {
@@ -171,6 +172,7 @@ route('GET', 'people/names', async ({ env, url }) => ({ names: Object.fromEntrie
 
 // ---- integrations and Ops
 route('POST', 'integrations/requests', async ({ env, ctx, user, request }) => [await fromRequest(env, ctx, user, await readJson(request)), 201]);
+registerIntegrationRoutes(route); // src/integrations/: Marketing Requests and Asset Library
 route('GET', 'ops/roles', ({ env, user, request }) => opsRoles(request, env, user));
 route('PUT', 'ops/roles', ({ env, user, request }) => opsRoles(request, env, user));
 
@@ -183,6 +185,7 @@ export async function handleApi(request, env, ctx, path, user) {
     if (!m) continue;
     try {
       const out = await r.fn({ request, env, ctx, user, url, p: m.groups || {} });
+      if (out instanceof Response) return out; // e.g. a proxied image (src/integrations/assets.js)
       const [data, status] = Array.isArray(out) ? out : [out, 200];
       return json(data, status);
     } catch (e) {

@@ -123,7 +123,8 @@ only for live cursors or sub-second co-editing, which the brief doesn't ask for.
 ## Installable app (PWA)
 
 Manifest (Yondr icon, maskable, shortcuts), a service worker that caches **only the app shell** of each build
-(network-only for `/api/`, `/files/`, `/__staging`; never stores a redirect or a non-200), so warm loads paint at once
+(network-only for `/api/`, `/files/`, `/__staging`; never stores a redirect or a non-200; the licensed brand fonts
+under `/fonts/` stay in the browser's private HTTP cache, not the shell), so warm loads paint at once
 and no one ever sees another person's data from a cache. Install offered once: a sidebar tip (dismissable), plus a card
 in Help and Settings. App badging for unread Inbox items.
 
@@ -178,6 +179,15 @@ feedback item. Yondr Tasks only **shows** them and links out; the other tool sta
 
 Storage: table `task_links` (additive), unique index on (`task_id`, `type`, `ref_id`). The task panel's generic
 "Linked" list leaves out `asset` links (the Asset Library integration shows them in its own section).
+
+## Integrations (Marketing Requests, Asset Library reviews)
+
+Wired: docs/LINKED-TOOLS.md. An approved request becomes a project (workspace and template per request type in
+Settings → Integrations; brief read only; file links; people) through the binding-only entrypoint `RequestsLink`,
+idempotent per request; Requests shows progress as the viewer and marks the request "ready to deliver" when the
+project is complete. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
+current version moves the task to Done, Changes requested back to Doing (once per result, never over a person's move).
+Alert kind `changes_requested` (the assignee; Inbox only, no email).
 
 ## Phase 2
 

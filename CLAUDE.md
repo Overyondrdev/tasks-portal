@@ -34,7 +34,8 @@ secrets and first deploy.
   silent edit, never more input than the person can see.
 - **Front end**: plain ES modules, no framework or build step; render with the escaping `html` template and
   `render()` from `public/js/core.js` (no `innerHTML` elsewhere, no inline scripts or `style=`). Yondr UI tokens
-  (handbook 13). Every drag has a keyboard alternative. Accessible, works at 375 px, `prefers-reduced-motion`.
+  (handbook 13) and the brand type (Exposure + Milling) from the shared `public/yondr-type.css`; `src/yondr-fonts.js`
+  serves `/fonts/*` from R2 after the sign-in; both are unchanged copies (CI compares); font files never in the repo. Every drag has a keyboard alternative. Accessible, works at 375 px, `prefers-reduced-motion`.
 - **Person fields use the shared directory picker** (`data-people`); no `<datalist>`s or staff dropdowns.
 - **Never commit secrets, personal email addresses or client data** (the repository may be public). Tests use the
   fictional people in `scripts/check.mjs`. `DEV_EMAIL` only in `.dev.vars`.

@@ -22,6 +22,7 @@ import { json } from './http.js';
 import { loadSample } from './sample.js';
 import { TEST_EMAILS, TEST_PEOPLE, testPerson } from './test-people.js';
 import { sha256Hex, trimSlashes } from './util.js';
+import { peerTestUser } from './integrations/staging-peers.js';
 import { loginUrl, readCookie, SESSION_AUDIENCE, SESSION_ISSUER, verifySession, yondrUser } from './yondr-session.js';
 
 export const TEST_COOKIE = 'yondr_test_session';
@@ -40,7 +41,8 @@ export async function stagingTestUser(request, env) {
   const token = readCookie(request, TEST_COOKIE);
   if (!token) return null;
   const user = await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS });
-  if (!user || !TEST_EMAILS.includes(user.email)) return null;
+  if (!user) return peerTestUser(token, env); // the other twins' fictional people (src/integrations/staging-peers.js)
+  if (!TEST_EMAILS.includes(user.email)) return null;
   const person = testPerson(user.email);
   return { email: user.email, name: person ? person.name : null, test: true };
 }

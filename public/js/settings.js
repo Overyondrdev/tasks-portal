@@ -2,6 +2,7 @@
 // tour) and the cross-project task lists (saved filters, "due this week", search results).
 import { $, api, changed, html, modKey, raw, render, state, toast, today } from './core.js';
 import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
+import { integrationsCard } from './integrations.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
 
 const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates' };
@@ -44,11 +45,13 @@ export function renderSettings(main) {
       <label class="check"><input type="checkbox" name="slack_dm" ${p.slack_dm ? raw('checked') : ''} /> <span><b>Send “needs you” alerts to me in Slack instead of email</b><small>The same alerts, at the same times, as a direct message from Yondr Tasks.</small></span></label>
       <p class="hint">In Slack: <code>/task Send the deck fri</code> adds a task for you, and “Create task from message” is in every message’s ⋯ menu.</p></section>` : ''}
   </form>
+  <div data-integrations></div>
   ${feats.ical ? html`<section class="card-sec" aria-labelledby="s-cal"><h2 id="s-cal">Your calendar</h2><div data-feed></div></section>` : ''}
   ${state.me.app_role === 'owner' ? html`<section class="card-sec" aria-labelledby="s-owner"><h2 id="s-owner">For app owners</h2><div data-owner></div></section>` : ''}
   <section class="card-sec" aria-labelledby="s-app"><h2 id="s-app">Desktop app</h2><div data-install></div></section>
   <section class="card-sec" aria-labelledby="s-tour"><h2 id="s-tour">Getting started</h2><p>See the short tour again.</p><button type="button" class="btn" data-tour>Take the tour</button></section>`);
   installCard($('[data-install]', main));
+  integrationsCard($('[data-integrations]', main)); // owners and admins (js/integrations.js)
   $('[data-tour]', main).addEventListener('click', () => changed('tour'));
   const feed = $('[data-feed]', main);
   if (feed) feedCard(feed);
@@ -153,6 +156,8 @@ export function renderHelp(main) {
       <li><code>Approve banner tomorrow !high</code> → tomorrow, high priority</li><li><code>Report in 3 days</code>, <code>Dec 12</code>, <code>12/31</code>, <code>eom</code></li></ul></section>
     <section class="card-sec"><h2>Keyboard shortcuts</h2><table class="keys"><caption class="sr">Keyboard shortcuts</caption><tbody>${keys.map(([k, d]) => html`<tr><th scope="row"><kbd>${k}</kbd></th><td>${d}</td></tr>`)}</tbody></table></section>
     <section class="card-sec"><h2>Who sees what</h2><p>Workspace <b>members</b> see every project except private ones; <b>guests</b> see only the projects they’re added to. In a project, <b>viewers</b> can read and comment, <b>members</b> can change tasks, <b>admins</b> manage the project. Nothing is ever deleted for good: the trash keeps it, and you can restore it.</p></section>
+    <section class="card-sec"><h2>Marketing Requests and the Asset Library</h2><p>An <b>approved marketing request</b> becomes a project here, with the brief (folded at the top of the project, read only), its files, the due date and the people. The requester sees its progress on their request. When every task is done, the person on it is reminded to deliver the work in Marketing Requests.</p>
+      <p>On a task, <b>Link an asset</b> from the Asset Library (paste its link or pick one you can see). The task shows its version, review state and comments; <b>Review in Asset Library</b> opens the review. When the asset is approved there, the task moves to Done; if changes are requested, it moves back to Doing and the assignee hears about it. If you move the task yourself afterwards, it stays where you put it.</p></section>
     <section class="card-sec"><h2>Desktop app</h2><div data-install></div></section>
     <section class="card-sec"><h2>Still stuck?</h2><p>Use the <b>Feedback</b> tab on the right edge of the page: tell us what you expected, and we’ll fix it.</p>
       <button type="button" class="btn" data-tour>Take the tour</button></section>
