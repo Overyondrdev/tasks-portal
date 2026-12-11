@@ -142,7 +142,7 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .avatar.md { width: 32px; height: 32px; font-size: 12px; }
 .avatar.sm { width: 24px; height: 24px; font-size: 10px; }
 .avatar.xs { width: 20px; height: 20px; font-size: 9px; }
-.avatar.empty { background: transparent; border: 1.5px dashed var(--stone); color: var(--moss); }
+.avatar.empty { background: transparent; border: 1.5px dashed var(--stone); color: var(--moss); padding: 0; margin: 0; max-width: none; } /* not the page-level .empty state */
 .avatar.more { background: var(--mist); color: var(--moss); }
 .avatar.sys { background: var(--offwhite); color: var(--forest); }
 .avatar.t1 { background: #1C300B; } .avatar.t2 { background: #4F6B35; } .avatar.t3 { background: #2F5E7A; } .avatar.t4 { background: #6E3B63; } .avatar.t5 { background: #8A4A23; } .avatar.t6 { background: #5C5F2E; }

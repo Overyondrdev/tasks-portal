@@ -33,9 +33,20 @@ async function clean(page, name) {
   expect(problems, `${name}: ${problems.join('; ')}`).toEqual([]);
 }
 const bar = (page) => page.locator('.stg-rolebar');
+const phone = (page) => page.viewportSize().width <= 640;
+/** Switch role: the buttons on a desktop, the compact "View as" menu on a phone. */
 async function switchTo(page, label) {
-  await Promise.all([page.waitForNavigation(), bar(page).getByRole('button', { name: label, exact: true }).click()]);
+  if (phone(page)) {
+    const sel = bar(page).getByRole('combobox', { name: 'View as' });
+    const value = label === 'Back to me' ? 'me' : Object.entries(ROLES).find(([, l]) => l === label)[0];
+    await Promise.all([page.waitForNavigation(), sel.selectOption(value)]);
+  } else await Promise.all([page.waitForNavigation(), bar(page).getByRole('button', { name: label, exact: true }).click()]);
   await settle(page);
+}
+/** Who the bar says you are viewing as (the sentence on a desktop, the menu's choice on a phone). */
+async function expectViewing(page, text) {
+  if (phone(page)) await expect(bar(page).getByRole('combobox', { name: 'View as' }).locator('option:checked')).toContainText(text);
+  else await expect(bar(page).locator('.rb-now')).toContainText(text);
 }
 
 for (const width of [1280, 375]) {
@@ -45,16 +56,20 @@ for (const width of [1280, 375]) {
     await page.goto('/my');
     await settle(page);
     await expect(bar(page)).toBeVisible();
-    await expect(bar(page).locator('.rb-now')).toContainText('yourself');
-    for (const label of Object.values(ROLES)) await expect(bar(page).getByRole('button', { name: label, exact: true })).toBeVisible();
+    await expectViewing(page, 'yourself');
+    if (phone(page)) for (const label of Object.values(ROLES)) await expect(bar(page).getByRole('combobox', { name: 'View as' }).locator('option', { hasText: label })).toHaveCount(1);
+    else for (const label of Object.values(ROLES)) await expect(bar(page).getByRole('button', { name: label, exact: true })).toBeVisible();
     await expect(bar(page).getByRole('button', { name: 'Back to me' })).toHaveCount(0);
     await shot(page, `rolebar-owner-${width}`);
     await clean(page, `owner at ${width}`);
 
     // Designer: Dana's My Tasks, then her design task with the library draft.
     await switchTo(page, 'Designer');
-    await expect(bar(page).locator('.rb-now')).toContainText(TEST_PEOPLE.designer.name);
-    await expect(bar(page).getByRole('button', { name: 'Designer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    if (phone(page)) await expectViewing(page, 'Designer');
+    else {
+      await expectViewing(page, TEST_PEOPLE.designer.name);
+      await expect(bar(page).getByRole('button', { name: 'Designer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    }
     const me = await (await page.request.get('/api/me')).json();
     expect(me.email).toBe(P.designer);
     await shot(page, `designer-my-tasks-${width}`);
@@ -87,7 +102,7 @@ for (const width of [1280, 375]) {
 
     // Back to me.
     await switchTo(page, 'Back to me');
-    await expect(bar(page).locator('.rb-now')).toContainText('yourself');
+    await expectViewing(page, 'yourself');
     expect((await (await page.request.get('/api/me')).json()).email).toBe(P.owner);
     await page.context().close();
   });
@@ -107,7 +122,7 @@ for (const width of [1280, 375]) {
     await Promise.all([page.waitForNavigation(), page.locator('#flow-lead').locator('..').locator('button.step').nth(1).click()]);
     await settle(page);
     await expect(page).toHaveURL(/\/p\/[\w-]+\/board/);
-    await expect(bar(page).locator('.rb-now')).toContainText(TEST_PEOPLE.lead.name);
+    await expectViewing(page, phone(page) ? 'Marketing lead' : TEST_PEOPLE.lead.name);
     await shot(page, `lead-board-${width}`);
     await clean(page, `lead board at ${width}`);
 
@@ -116,7 +131,7 @@ for (const width of [1280, 375]) {
     await Promise.all([page.waitForNavigation(), page.locator('#flow-copywriter').locator('..').locator('button.step').nth(1).click()]);
     await settle(page);
     await expect(page.locator('#d-title')).toBeVisible();
-    await expect(bar(page).locator('.rb-now')).toContainText(TEST_PEOPLE.copywriter.name);
+    await expectViewing(page, phone(page) ? 'Copywriter' : TEST_PEOPLE.copywriter.name);
     await shot(page, `copywriter-task-${width}`);
 
     if (width === 1280) {

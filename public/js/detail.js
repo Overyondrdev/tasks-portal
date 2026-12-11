@@ -319,6 +319,7 @@ async function act(fn, ok) {
 
 function onKey(e) {
   if (e.key === 'Escape') {
+    if (e.defaultPrevented) return; // a menu or the mention list inside the panel handled it
     if (e.target.closest('.mention-wrap') && !$('#mention-list', pane).hidden) return;
     if (e.target.id === 'd-desc') { delete pane.dataset.editingDesc; draw(); return; }
     e.preventDefault();

@@ -117,7 +117,7 @@ export const ROLEBAR_CSS = `.stg-rolebar{position:relative;z-index:30;display:fl
 .stg-rolebar .rb-pick{display:none}.stg-rolebar .rb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .stg-rolebar select{font:700 14px/1 'Inter Tight',Arial,sans-serif;height:34px;border-radius:999px;border:1.5px solid #1C300B;background:#fff;color:#1C300B;padding:0 10px;max-width:100%}
 .stg-rolebar select:focus-visible{outline:3px solid #1C300B;outline-offset:2px}
-@media (max-width:640px){.stg-rolebar{padding:6px 12px;gap:6px;flex-wrap:nowrap;font-size:13px}.stg-rolebar .rb-now{display:none}.stg-rolebar .rb-btns{display:none}.stg-rolebar .rb-pick{display:block;flex:1;min-width:0}.stg-rolebar select{width:100%}.stg-rolebar button,.stg-rolebar a.rb-link{height:34px;padding:0 11px;font-size:13px}.stg-rolebar .rb-tag{display:none}}
+@media (max-width:640px){.stg-rolebar{padding:6px 56px 6px 12px;gap:6px;flex-wrap:nowrap;font-size:13px}.stg-rolebar .rb-now{display:none}.stg-rolebar .rb-btns{display:none}.stg-rolebar .rb-pick{display:block;flex:1;min-width:0}.stg-rolebar select{width:100%}.stg-rolebar button,.stg-rolebar a.rb-link{height:34px;padding:0 11px;font-size:13px}.stg-rolebar .rb-tag{display:none}}
 .stg-flows .card h2,.stg-cross h2{margin-top:0}
 .stg-flows{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .stg-flows ol,.stg-cross ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
