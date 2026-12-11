@@ -130,102 +130,128 @@ const canEdit = () => d && ['edit', 'manage'].includes(d.project.level) && !d.ta
 
 // ---------------------------------------------------------------- drawing
 
+// Optional properties: shown when they have a value, or once someone picks them from "+ Add field".
+const OPTIONAL = [
+  { key: 'start', label: 'Start date', has: (t) => !!t.start_date, focus: '#d-start' },
+  { key: 'tags', label: 'Tags', has: (t) => t.tags.length > 0, focus: '#d-tag' },
+  { key: 'effort', label: 'Effort', has: (t) => t.effort != null, focus: '#d-effort' },
+  { key: 'live', label: 'Go-live', has: (t) => !!t.publish_date, focus: '#d-live' },
+  { key: 'channel', label: 'Channel', has: (t) => !!t.channel, focus: '#d-channel' },
+  { key: 'repeat', label: 'Repeats', has: (t) => !!t.recurrence, focus: '#d-repeat' },
+  { key: 'deps', label: 'Waits for', has: () => d.blocked_by.length > 0 || d.blocking.length > 0, focus: '#d-dep' },
+  { key: 'follow', label: 'Collaborators', has: () => d.followers.length > 0, focus: '#d-follow' },
+];
+let shown = new Set();    // optional properties revealed for the open task
+let shownFor = null;
+let feedMode = 'comments';
+
 function draw({ focusTitle = false, keep = true } = {}) {
   if (!pane || !d) return;
   const t = d.task;
+  if (shownFor !== t.id) { shown = new Set(); shownFor = t.id; }
   const edit = canEdit();
   const active = keep && document.activeElement && pane.contains(document.activeElement) ? document.activeElement.id : null;
   const scroll = pane.querySelector('.pane-body') ? pane.querySelector('.pane-body').scrollTop : 0;
   const td = today();
   const openBlockers = d.blocked_by.filter((b) => !b.done);
   const projTasks = ctxProject.tasks;
+  const show = (key, has) => has || shown.has(key);
+  const opt = Object.fromEntries(OPTIONAL.map((o) => [o.key, show(o.key, o.has(t))]));
+  const cfs = (d.fields || []).map((f) => ({ f, on: show(`cf:${f.id}`, (t.fields || {})[f.id] != null && (t.fields || {})[f.id] !== '' && !(Array.isArray((t.fields || {})[f.id]) && !(t.fields || {})[f.id].length)) }));
+  const hidden = edit ? [...OPTIONAL.filter((o) => !opt[o.key]).map((o) => ({ key: o.key, label: o.label })), ...cfs.filter((c) => !c.on).map((c) => ({ key: `cf:${c.f.id}`, label: c.f.name }))] : [];
+  const comments = d.comments.length;
   render(pane, html`
   <header class="pane-head">
-    ${edit || t.completed_at ? html`<button type="button" class="btn sm done-toggle${t.completed_at ? ' is-done' : ''}" data-toggle-done ${!edit ? raw('disabled') : ''}>${icon('check', 16)}<span>${t.completed_at ? 'Done' : 'Mark done'}</span></button>` : html`<span></span>`}
+    <button type="button" class="pane-back" data-close aria-label="Back">${icon('chevron-left', 20)}<span>Back</span></button>
+    ${edit || t.completed_at ? html`<button type="button" class="btn sm done-toggle${t.completed_at ? ' is-done' : ''}" data-toggle-done ${!edit ? raw('disabled') : ''} aria-pressed="${t.completed_at ? 'true' : 'false'}">${icon('check', 16)}<span>${t.completed_at ? 'Done' : 'Mark done'}</span></button>` : html`<span></span>`}
     <span class="pane-tools">
-      <button type="button" class="icon-btn" data-follow aria-pressed="${d.following ? 'true' : 'false'}" aria-label="${d.following ? 'Following: you get replies. Stop following' : 'Follow: get replies and changes'}" title="${d.following ? 'Following' : 'Follow'}">${icon(d.following ? 'bell-on' : 'bell')}</button>
-      <button type="button" class="icon-btn" data-copy aria-label="Copy link to this task" title="Copy link">${icon('link')}</button>
-      <span class="menu"><button type="button" class="icon-btn" data-more aria-label="More task actions" aria-haspopup="true" aria-expanded="false">${icon('more')}</button></span>
-      <button type="button" class="icon-btn" data-close aria-label="Close task">${icon('x')}</button>
+      ${edit ? html`<label class="icon-btn ghost" for="d-file" title="Attach a file">${icon('paperclip', 18)}<span class="sr">Attach a file</span></label><input id="d-file" class="sr" type="file" multiple data-file />` : ''}
+      <button type="button" class="icon-btn ghost" data-follow aria-pressed="${d.following ? 'true' : 'false'}" aria-label="${d.following ? 'Following: you get replies. Stop following' : 'Follow: get replies and changes'}" title="${d.following ? 'Following' : 'Follow'}">${icon(d.following ? 'bell-on' : 'bell', 18)}</button>
+      <button type="button" class="icon-btn ghost" data-copy aria-label="Copy link to this task" title="Copy link">${icon('link', 18)}</button>
+      <span class="menu"><button type="button" class="icon-btn ghost" data-more aria-label="More task actions" aria-haspopup="true" aria-expanded="false">${icon('more', 18)}</button></span>
+      <button type="button" class="icon-btn ghost pane-x" data-close aria-label="Close task" title="Close (Esc)">${icon('x', 18)}</button>
     </span>
   </header>
   <div class="pane-body">
-    <p class="crumbs"><a href="/p/${d.project.id}" data-link>${d.project.is_personal ? 'My own tasks' : d.project.name}</a>${d.parent ? html` › <button type="button" class="linkish" data-open-task="${d.parent.id}">${d.parent.title}</button>` : ''}</p>
+    <p class="crumbs"><a href="/p/${d.project.id}" data-link>${d.project.is_personal ? 'My own tasks' : d.project.name}</a>${d.parent ? html`<span aria-hidden="true"> › </span><button type="button" class="linkish" data-open-task="${d.parent.id}">${d.parent.title}</button>` : ''}</p>
     ${t.trashed_at ? html`<p class="banner warn">This task is in the trash. ${['edit', 'manage'].includes(d.project.level) ? html`<button type="button" class="linkish" data-restore>Restore it</button>` : ''}</p>` : ''}
-    ${t.completed_at ? html`<p class="banner ok">${icon('check', 14)} Done by ${nameOf(t.completed_by)} ${fmtAgo(t.completed_at)}.</p>` : ''}
     ${openBlockers.length && !t.completed_at ? html`<p class="banner warn">${icon('block', 14)} Waiting for ${openBlockers.length === 1 ? `“${openBlockers[0].title}”` : `${openBlockers.length} tasks`}.</p>` : ''}
     <p class="pane-flash" role="status" data-flash></p>
     <h2 class="sr" id="pane-title">${t.title}</h2>
-    ${edit ? html`<label class="sr" for="d-title">Task name</label><textarea id="d-title" class="pane-title" rows="1" maxlength="300" data-field="title">${t.title}</textarea>`
-      : html`<p class="pane-title ro">${t.title}</p>`}
-    <div class="fields">
-      ${field('Assignee', 'd-assignee', edit ? html`<div class="assignee">${avatar(t.assignee, { size: 'sm' })}
-        <input id="d-assignee" class="input bare" type="email" data-people data-pick="assignee" placeholder="${t.assignee ? nameOf(t.assignee) : 'Assign to someone'}" value="" autocomplete="off" aria-describedby="d-assignee-now" />
+    ${edit ? html`<label class="sr" for="d-title">Task name</label><textarea id="d-title" class="pane-title${t.completed_at ? ' is-done' : ''}" rows="1" maxlength="300" data-field="title">${t.title}</textarea>`
+      : html`<p class="pane-title ro${t.completed_at ? ' is-done' : ''}">${t.title}</p>`}
+    ${t.completed_at ? html`<p class="done-note">${icon('check', 14)} Done by ${nameOf(t.completed_by)} ${fmtAgo(t.completed_at)}</p>` : ''}
+
+    <div class="props" role="group" aria-label="Task details">
+      ${prop('Status', 'd-status', edit ? html`<span class="st-dot st-${t.status}" aria-hidden="true"></span><select id="d-status" class="input sel bare" data-field="status">${STATUSES.map((s) => html`<option value="${s}" ${t.status === s ? raw('selected') : ''}>${STATUS_LABEL[s]}</option>`)}</select>` : html`<span class="st-dot st-${t.status}" aria-hidden="true"></span>${STATUS_LABEL[t.status]}`)}
+      ${prop('Assignee', 'd-assignee', edit ? html`<div class="assignee">${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}
+        <input id="d-assignee" class="input bare" type="email" data-people data-pick="assignee" placeholder="${t.assignee ? nameOf(t.assignee) : 'No one'}" value="" autocomplete="off" aria-describedby="d-assignee-now" />
         <span id="d-assignee-now" class="sr">${t.assignee ? `Assigned to ${nameOf(t.assignee)}` : 'No one'}</span>
-        ${t.assignee !== state.me.email ? html`<button type="button" class="linkish" data-assign-me>Me</button>` : ''}${t.assignee ? html`<button type="button" class="icon-btn sm" data-unassign aria-label="Remove the assignee">${icon('x', 14)}</button>` : ''}</div>` : html`${avatar(t.assignee, { size: 'sm' })} ${t.assignee ? nameOf(t.assignee) : 'No one'}`)}
-      ${field('Due date', 'd-due', edit ? html`<input id="d-due" class="input date${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}" type="date" data-field="due_date" value="${t.due_date || ''}" />
-        <span class="quick-dates">${t.due_date ? '' : html`<button type="button" class="linkish" data-due="0">Today</button><button type="button" class="linkish" data-due="1">Tomorrow</button>`}</span>` : dueChip(t, { empty: true }))}
-      ${field('Start date', 'd-start', edit ? html`<input id="d-start" class="input date" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—')}
-      ${field('Status', 'd-status', edit ? html`<select id="d-status" class="input sel st-${t.status}" data-field="status">${STATUSES.map((s) => html`<option value="${s}" ${t.status === s ? raw('selected') : ''}>${STATUS_LABEL[s]}</option>`)}</select>` : STATUS_LABEL[t.status])}
-      ${field('Priority', 'd-priority', edit ? html`<select id="d-priority" class="input sel" data-field="priority">${PRIORITIES.map((p) => html`<option value="${p}" ${t.priority === p ? raw('selected') : ''}>${PRIORITY_LABEL[p]}</option>`)}</select>` : PRIORITY_LABEL[t.priority])}
-      ${!t.parent_id && ctxProject.sections.length > 1 ? field('Section', 'd-section', edit ? html`<select id="d-section" class="input sel" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : '') : ''}
-      ${field('Tags', 'd-tag', html`<div class="tags-edit">${t.tags.map((g) => html`<span class="tag">#${g}${edit ? html`<button type="button" class="tag-x" data-untag="${g}" aria-label="Remove tag ${g}">${icon('x', 12)}</button>` : ''}</span>`)}
-        ${edit ? html`<form data-form="tag" class="inline-form"><label class="sr" for="d-tag">Add a tag</label><input id="d-tag" class="input bare" placeholder="Add tag" maxlength="40" autocomplete="off" /></form>` : t.tags.length ? '' : '—'}</div>`)}
-      ${field('Effort', 'd-effort', edit ? html`<select id="d-effort" class="input sel" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized'))}
-      ${field('Go-live', 'd-live', edit ? html`<input id="d-live" class="input date" type="date" data-field="publish_date" value="${t.publish_date || ''}" />` : t.publish_date || '—')}
-      ${field('Channel', 'd-channel', edit ? html`<select id="d-channel" class="input sel" data-field="channel"><option value="">None</option>${CHANNELS.map((c) => html`<option value="${c}" ${t.channel === c ? raw('selected') : ''}>${CHANNEL_LABEL[c]}</option>`)}</select>` : (t.channel ? CHANNEL_LABEL[t.channel] : '—'))}
-      ${(d.fields || []).map((f) => field(f.name, `d-cf-${f.id}`, customEditor(f, (t.fields || {})[f.id], edit)))}
-      ${field('Repeats', 'd-repeat', edit ? html`<select id="d-repeat" class="input sel" data-repeat>${['', ...FREQS].map((f) => html`<option value="${f}" ${(t.recurrence ? t.recurrence.freq : '') === f ? raw('selected') : ''}>${f ? describeRule({ freq: f, interval: 1 }) : 'Doesn’t repeat'}</option>`)}</select>` : (t.recurrence ? describeRule(t.recurrence) : 'Doesn’t repeat'))}
-      ${field('Waits for', 'd-dep', html`<ul class="deps">${d.blocked_by.map((b) => html`<li class="${b.done ? 'done' : ''}">${icon(b.done ? 'check' : 'block', 14)}${b.id ? html`<button type="button" class="linkish" data-open-task="${b.id}">${b.title}</button>` : html`<span>${b.title}</span>`}${edit && b.id ? html`<button type="button" class="icon-btn sm" data-undep="${b.id}" aria-label="Stop waiting for ${b.title}">${icon('x', 14)}</button>` : ''}</li>`)}</ul>
-        ${edit ? html`<label class="sr" for="d-dep">Add a task this one waits for</label><select id="d-dep" class="input sel sm" data-dep><option value="">${d.blocked_by.length ? 'Add another…' : 'Add a task it waits for…'}</option>
+        ${t.assignee !== state.me.email ? html`<button type="button" class="chip-btn" data-assign-me>Me</button>` : ''}${t.assignee ? html`<button type="button" class="icon-btn xs" data-unassign aria-label="Remove the assignee">${icon('x', 14)}</button>` : ''}</div>` : html`${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}<span>${t.assignee ? nameOf(t.assignee) : 'No one'}</span>`)}
+      ${prop('Due date', 'd-due', edit ? html`<input id="d-due" class="input date bare${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}${t.due_date ? '' : ' no-date'}" type="date" data-field="due_date" value="${t.due_date || ''}" />
+        ${t.due_date ? '' : html`<button type="button" class="chip-btn" data-due="0">Today</button><button type="button" class="chip-btn" data-due="1">Tomorrow</button>`}` : dueChip(t, { empty: true }))}
+      ${prop('Priority', 'd-priority', edit ? html`<select id="d-priority" class="input sel bare pr-${t.priority}" data-field="priority">${PRIORITIES.map((p) => html`<option value="${p}" ${t.priority === p ? raw('selected') : ''}>${PRIORITY_LABEL[p]}</option>`)}</select>` : PRIORITY_LABEL[t.priority])}
+      ${!t.parent_id && ctxProject.sections.length > 1 ? prop('Section', 'd-section', edit ? html`<select id="d-section" class="input sel bare" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : (ctxProject.sections.find((s) => s.id === t.section_id) || {}).name || '—') : ''}
+      ${opt.start ? prop('Start date', 'd-start', edit ? html`<input id="d-start" class="input date bare" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—') : ''}
+      ${opt.effort ? prop('Effort', 'd-effort', edit ? html`<select id="d-effort" class="input sel bare" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized')) : ''}
+      ${opt.live ? prop('Go-live', 'd-live', edit ? html`<input id="d-live" class="input date bare" type="date" data-field="publish_date" value="${t.publish_date || ''}" />` : t.publish_date || '—') : ''}
+      ${opt.channel ? prop('Channel', 'd-channel', edit ? html`<select id="d-channel" class="input sel bare" data-field="channel"><option value="">None</option>${CHANNELS.map((c) => html`<option value="${c}" ${t.channel === c ? raw('selected') : ''}>${CHANNEL_LABEL[c]}</option>`)}</select>` : (t.channel ? CHANNEL_LABEL[t.channel] : '—')) : ''}
+      ${opt.repeat ? prop('Repeats', 'd-repeat', edit ? html`<select id="d-repeat" class="input sel bare" data-repeat>${['', ...FREQS].map((f) => html`<option value="${f}" ${(t.recurrence ? t.recurrence.freq : '') === f ? raw('selected') : ''}>${f ? describeRule({ freq: f, interval: 1 }) : 'Doesn’t repeat'}</option>`)}</select>` : (t.recurrence ? describeRule(t.recurrence) : 'Doesn’t repeat')) : ''}
+      ${cfs.filter((c) => c.on).map(({ f }) => prop(f.name, `d-cf-${f.id}`, customEditor(f, (t.fields || {})[f.id], edit), { wide: f.type === 'multi' }))}
+      ${opt.tags ? prop('Tags', 'd-tag', html`<div class="tags-edit">${t.tags.map((g) => html`<span class="tag">#${g}${edit ? html`<button type="button" class="tag-x" data-untag="${g}" aria-label="Remove tag ${g}">${icon('x', 12)}</button>` : ''}</span>`)}
+        ${edit ? html`<form data-form="tag" class="inline-form"><label class="sr" for="d-tag">Add a tag</label><input id="d-tag" class="input bare" placeholder="Add tag" maxlength="40" autocomplete="off" /></form>` : t.tags.length ? '' : '—'}</div>`, { wide: true }) : ''}
+      ${opt.deps ? prop('Waits for', 'd-dep', html`${d.blocked_by.length ? html`<ul class="deps">${d.blocked_by.map((b) => html`<li class="${b.done ? 'done' : ''}">${icon(b.done ? 'check' : 'block', 14)}${b.id ? html`<button type="button" class="linkish" data-open-task="${b.id}">${b.title}</button>` : html`<span>${b.title}</span>`}${edit && b.id ? html`<button type="button" class="icon-btn xs" data-undep="${b.id}" aria-label="Stop waiting for ${b.title}">${icon('x', 12)}</button>` : ''}</li>`)}</ul>` : ''}
+        ${edit ? html`<label class="sr" for="d-dep">Add a task this one waits for</label><select id="d-dep" class="input sel bare sm" data-dep><option value="">${d.blocked_by.length ? 'Add another…' : 'Pick a task…'}</option>
           ${projTasks.filter((x) => x.id !== t.id && !x.completed_at && !d.blocked_by.some((b) => b.id === x.id)).slice(0, 200).map((x) => html`<option value="${x.id}">${x.title}</option>`)}</select>` : d.blocked_by.length ? '' : '—'}
-        ${d.blocking.length ? html`<p class="hint">Holding up: ${d.blocking.map((b, i) => html`${i ? ', ' : ''}${b.id ? html`<button type="button" class="linkish" data-open-task="${b.id}">${b.title}</button>` : b.title}`)}</p>` : ''}`)}
-      ${field('Collaborators', 'd-follow', html`<div class="followers">${d.followers.map((f) => html`<span class="follower">${avatar(f.email, { size: 'sm' })}<span>${nameOf(f.email).split(' ')[0]}</span>${edit && f.email !== state.me.email ? html`<button type="button" class="icon-btn xs" data-unfollow="${f.email}" aria-label="Remove ${nameOf(f.email)}">${icon('x', 12)}</button>` : ''}</span>`)}
-        ${edit ? html`<label class="sr" for="d-follow">Add a collaborator</label><input id="d-follow" class="input bare" type="email" data-people data-pick="follower" placeholder="Add someone" autocomplete="off" />` : ''}</div>
-        <p class="hint">Collaborators get replies and changes in their Inbox.</p>`)}
+        ${d.blocking.length ? html`<p class="hint">Holding up: ${d.blocking.map((b, i) => html`${i ? ', ' : ''}${b.id ? html`<button type="button" class="linkish" data-open-task="${b.id}">${b.title}</button>` : b.title}`)}</p>` : ''}`, { wide: true }) : ''}
+      ${opt.follow ? prop('Collaborators', 'd-follow', html`<div class="followers">${d.followers.map((f) => html`<span class="follower">${avatar(f.email, { size: 'sm' })}<span>${nameOf(f.email).split(' ')[0]}</span>${edit && f.email !== state.me.email ? html`<button type="button" class="icon-btn xs" data-unfollow="${f.email}" aria-label="Remove ${nameOf(f.email)}">${icon('x', 12)}</button>` : ''}</span>`)}
+        ${edit ? html`<label class="sr" for="d-follow">Add a collaborator</label><input id="d-follow" class="input bare" type="email" data-people data-pick="follower" placeholder="Add someone" autocomplete="off" title="Collaborators get replies and changes in their Inbox" />` : ''}</div>`, { wide: true }) : ''}
+      ${hidden.length ? html`<div class="prop wide add-prop-row"><span class="menu"><button type="button" class="chip-btn add-prop" data-add-prop aria-haspopup="true" aria-expanded="false">${icon('plus', 14)}<span>Add field</span></button></span></div>` : ''}
     </div>
 
     ${genericLinks().length ? html`<section class="pane-sec" aria-labelledby="h-links"><div class="sec-head"><h3 id="h-links">Linked</h3><span class="count-pill">${genericLinks().length}</span></div>
       <ul class="links">${genericLinks().map((l) => html`<li><span class="lk-type">${LINK_LABEL[l.type] || l.type}</span><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title}<span class="sr"> (opens in a new tab)</span>${icon('external', 13)}</a>
         ${l.status ? html`<span class="lk-status">${l.status}</span>` : ''}${edit ? html`<button type="button" class="icon-btn xs" data-unlink="${l.id}" aria-label="Remove the link to ${l.title}">${icon('x', 12)}</button>` : ''}</li>`)}</ul></section>` : ''}
 
-    <section class="pane-sec" aria-labelledby="h-desc"><div class="sec-head"><h3 id="h-desc">Description</h3>${edit && !pane.dataset.editingDesc ? html`<button type="button" class="linkish" data-edit-desc>${t.description ? 'Edit' : 'Add'}</button>` : ''}</div>
+    <section class="pane-sec desc" aria-labelledby="h-desc"><div class="sec-head"><h3 id="h-desc">Description</h3>${edit && !pane.dataset.editingDesc && t.description ? html`<button type="button" class="linkish small" data-edit-desc>Edit</button>` : ''}</div>
       ${pane.dataset.editingDesc ? html`<form data-form="desc"><div class="rt-bar" role="toolbar" aria-label="Formatting">
-          <button type="button" class="icon-btn sm" data-fmt="bold" aria-label="Bold">${icon('bold', 14)}</button>
-          <button type="button" class="icon-btn sm" data-fmt="list" aria-label="Bulleted list">${icon('list', 14)}</button>
-          <button type="button" class="icon-btn sm" data-fmt="num" aria-label="Numbered list">${icon('numbered', 14)}</button>
-          <button type="button" class="icon-btn sm" data-fmt="link" aria-label="Link">${icon('link', 14)}</button></div>
+          <button type="button" class="icon-btn xs" data-fmt="bold" aria-label="Bold">${icon('bold', 14)}</button>
+          <button type="button" class="icon-btn xs" data-fmt="list" aria-label="Bulleted list">${icon('list', 14)}</button>
+          <button type="button" class="icon-btn xs" data-fmt="num" aria-label="Numbered list">${icon('numbered', 14)}</button>
+          <button type="button" class="icon-btn xs" data-fmt="link" aria-label="Link">${icon('link', 14)}</button></div>
         <label class="sr" for="d-desc">Description</label><textarea id="d-desc" class="input" rows="6" maxlength="20000">${t.description}</textarea>
         <p class="hint">**bold**, *italic*, “- ” for a list, and links.</p>
         <div class="row-end"><button type="button" class="btn sm" data-cancel-desc>Cancel</button><button class="btn sm primary">Save</button></div></form>`
-      : t.description ? html`<div class="rich">${raw(renderRich(t.description, nameOf))}</div>` : html`<p class="muted small">${edit ? 'Add the details people need: the goal, links, who to ask.' : 'No description.'}</p>`}
+      : t.description ? html`<div class="rich">${raw(renderRich(t.description, nameOf))}</div>` : edit ? html`<button type="button" class="desc-empty" data-edit-desc>Add the details people need: the goal, links, who to ask…</button>` : html`<p class="muted small">No description.</p>`}
     </section>
 
     ${t.parent_id ? '' : html`<section class="pane-sec" aria-labelledby="h-sub"><div class="sec-head"><h3 id="h-sub">Subtasks</h3>${d.subtasks.length ? html`<span class="count-pill">${d.subtasks.filter((s) => s.completed_at).length}/${d.subtasks.length}</span>` : ''}</div>
-      <ul class="subs">${d.subtasks.map((s) => html`<li class="${s.completed_at ? 'done' : ''}">${completeBtn(s, { disabled: !edit })}<button type="button" class="linkish sub-title" data-open-task="${s.id}">${s.title}</button>${dueChip(s)}${s.assignee ? avatar(s.assignee, { size: 'sm' }) : ''}</li>`)}</ul>
-      ${edit ? html`<form data-form="sub" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-sub">Add a subtask</label><input id="d-sub" class="input bare" placeholder="Add subtask" maxlength="300" autocomplete="off" /></form>` : ''}
+      ${d.subtasks.length ? html`<ul class="subs">${d.subtasks.map((s) => html`<li class="${s.completed_at ? 'done' : ''}">${completeBtn(s, { disabled: !edit })}<button type="button" class="linkish sub-title" data-open-task="${s.id}">${s.title}</button>${dueChip(s)}${s.assignee ? avatar(s.assignee, { size: 'sm' }) : ''}</li>`)}</ul>` : ''}
+      ${edit ? html`<form data-form="sub" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-sub">Add a subtask</label><input id="d-sub" class="input bare" placeholder="Add subtask" maxlength="300" autocomplete="off" /></form>` : d.subtasks.length ? '' : html`<p class="muted small">None.</p>`}
     </section>`}
 
     <section class="pane-sec" aria-labelledby="h-check"><div class="sec-head"><h3 id="h-check">Checklist</h3>${d.checklist.length ? html`<span class="count-pill">${d.checklist.filter((c) => c.done).length}/${d.checklist.length}</span>` : ''}
-      ${edit && state.me.features && state.me.features.ai && (t.description || '').trim().length >= 20 ? html`<button type="button" class="linkish small ai-btn" data-ai-checklist>${icon('sparkle', 14)}<span>Suggest steps from the brief</span></button>` : ''}</div>
-      <ul class="checks">${d.checklist.map((c) => html`<li class="${c.done ? 'done' : ''}"><input type="checkbox" id="ck-${c.id}" data-check="${c.id}" ${c.done ? raw('checked') : ''} ${!edit ? raw('disabled') : ''} />
-        <label for="ck-${c.id}">${c.text}</label>${edit ? html`<button type="button" class="icon-btn xs" data-uncheck-item="${c.id}" aria-label="Remove “${c.text}”">${icon('x', 12)}</button>` : ''}</li>`)}</ul>
-      ${edit ? html`<form data-form="check" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-check">Add a checklist item</label><input id="d-check" class="input bare" placeholder="Add item" maxlength="300" autocomplete="off" /></form>` : ''}
+      ${edit && state.me.features && state.me.features.ai && (t.description || '').trim().length >= 20 ? html`<button type="button" class="linkish small ai-btn" data-ai-checklist>${icon('sparkle', 14)}<span>Suggest steps</span></button>` : ''}</div>
+      ${d.checklist.length ? html`<ul class="checks">${d.checklist.map((c) => html`<li class="${c.done ? 'done' : ''}"><input type="checkbox" id="ck-${c.id}" data-check="${c.id}" ${c.done ? raw('checked') : ''} ${!edit ? raw('disabled') : ''} />
+        <label for="ck-${c.id}">${c.text}</label>${edit ? html`<button type="button" class="icon-btn xs" data-uncheck-item="${c.id}" aria-label="Remove “${c.text}”">${icon('x', 12)}</button>` : ''}</li>`)}</ul>` : ''}
+      ${edit ? html`<form data-form="check" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-check">Add a checklist item</label><input id="d-check" class="input bare" placeholder="Add item" maxlength="300" autocomplete="off" /></form>` : d.checklist.length ? '' : html`<p class="muted small">None.</p>`}
     </section>
 
-    <section class="pane-sec" aria-labelledby="h-files"><div class="sec-head"><h3 id="h-files">Files</h3>
-      ${edit ? html`<label class="btn sm" for="d-file">${icon('paperclip', 14)}<span>Attach</span></label><input id="d-file" class="sr" type="file" multiple data-file />` : ''}</div>
-      ${d.attachments.length ? html`<ul class="files">${d.attachments.map((a) => html`<li>${/^image\//.test(a.content_type) ? html`<a href="/files/${a.id}" target="_blank" rel="noopener" class="thumb" data-preview><img src="/files/${a.id}" alt="" loading="lazy" /></a>` : html`<span class="thumb file" data-preview>${icon('file', 20)}</span>`}
+    ${d.attachments.length ? html`<section class="pane-sec" aria-labelledby="h-files"><div class="sec-head"><h3 id="h-files">Files</h3><span class="count-pill">${d.attachments.length}</span></div>
+      <ul class="files">${d.attachments.map((a) => html`<li>${/^image\//.test(a.content_type) ? html`<a href="/files/${a.id}" target="_blank" rel="noopener" class="thumb" data-preview><img src="/files/${a.id}" alt="" loading="lazy" /></a>` : html`<span class="thumb file" data-preview>${icon('file', 20)}</span>`}
         <span class="file-meta"><a href="/files/${a.id}${/^image\/|pdf/.test(a.content_type) ? '' : '?download'}" target="_blank" rel="noopener">${a.name}</a><small>${fmtSize(a.size)} · ${nameOf(a.uploaded_by).split(' ')[0]} · ${fmtAgo(a.created_at)}</small></span>
-        ${edit ? html`<button type="button" class="icon-btn xs" data-unfile="${a.id}" aria-label="Remove ${a.name}">${icon('x', 12)}</button>` : ''}</li>`)}</ul>` : html`<p class="muted small">${edit ? 'Drop files here, or Attach. Up to 25 MB each.' : 'No files.'}</p>`}
-    </section>
+        ${edit ? html`<button type="button" class="icon-btn xs" data-unfile="${a.id}" aria-label="Remove ${a.name}">${icon('x', 12)}</button>` : ''}</li>`)}</ul></section>` : ''}
 
     ${assetsSlot()}
 
-    <section class="pane-sec feed" aria-labelledby="h-feed"><div class="sec-head"><h3 id="h-feed">Comments</h3>
-      ${state.me.features && state.me.features.ai && d.comments.length >= 4 ? html`<button type="button" class="linkish small ai-btn" data-ai-thread>${icon('sparkle', 14)}<span>Summarise</span></button>` : ''}
-      <label class="check small"><input type="checkbox" data-show-activity ${pane.dataset.activity ? raw('checked') : ''} /> Show history</label></div>
-      <ol class="feed-list">${feedItems().map((it) => it.c ? commentItem(it.c) : html`<li class="act">${avatar(it.a.actor, { size: 'xs' })}<span><b>${nameOf(it.a.actor).split(' ')[0]}</b> ${ACTIVITY[it.a.action] ? ACTIVITY[it.a.action](it.a) : it.a.action} · <time datetime="${it.a.created_at}">${fmtAgo(it.a.created_at)}</time></span></li>`)}</ol>
+    <section class="pane-sec feed" aria-labelledby="h-feed"><div class="sec-head"><h3 id="h-feed" class="sr">Comments and activity</h3>
+      <span class="seg sm" role="group" aria-label="Show">
+        <button type="button" class="seg-btn" data-feed="comments" aria-pressed="${feedMode === 'comments' ? 'true' : 'false'}">Comments${comments ? ` ${comments}` : ''}</button>
+        <button type="button" class="seg-btn" data-feed="all" aria-pressed="${feedMode === 'all' ? 'true' : 'false'}">All activity</button></span>
+      <span class="spacer"></span>
+      ${state.me.features && state.me.features.ai && comments >= 4 ? html`<button type="button" class="linkish small ai-btn" data-ai-thread>${icon('sparkle', 14)}<span>Summarise</span></button>` : ''}</div>
+      ${feedItems().length ? html`<ol class="feed-list">${feedItems().map((it) => it.c ? commentItem(it.c) : html`<li class="act">${avatar(it.a.actor, { size: 'xs' })}<span><b>${nameOf(it.a.actor).split(' ')[0]}</b> ${ACTIVITY[it.a.action] ? ACTIVITY[it.a.action](it.a) : it.a.action} · <time datetime="${it.a.created_at}">${fmtAgo(it.a.created_at)}</time></span></li>`)}</ol>`
+        : html`<p class="muted small feed-empty">${feedMode === 'comments' ? 'No comments yet. Ask a question, or @mention someone to bring them in.' : 'Nothing yet.'}</p>`}
       ${t.trashed_at ? '' : html`<form data-form="comment" class="composer"><label for="d-comment" class="sr">Write a comment</label>
         <div class="mention-wrap"><textarea id="d-comment" class="input" rows="2" maxlength="10000" placeholder="Comment, or @mention someone" aria-describedby="d-comment-hint"></textarea>
         <ul class="mention-list" role="listbox" id="mention-list" hidden></ul></div>
@@ -236,8 +262,17 @@ function draw({ focusTitle = false, keep = true } = {}) {
   if (ta) autoGrow(ta);
   mountTaskAssets(pane.querySelector('[data-int-assets]'), d, edit && !t.trashed_at, refresh); // js/integrations.js
   pane.querySelector('.pane-body').scrollTop = scroll;
-  if (focusTitle) (ta || pane.querySelector('[data-close]')).focus();
+  if (focusTitle) (ta || pane.querySelector('.pane-x')).focus();
   else if (active && pane.querySelector(`#${CSS.escape(active)}`)) pane.querySelector(`#${CSS.escape(active)}`).focus();
+}
+
+/** Reveal an optional property ("+ Add field") and put the cursor in it. */
+function reveal(key) {
+  shown.add(key);
+  draw({ keep: false });
+  const o = OPTIONAL.find((x) => x.key === key);
+  const el = pane.querySelector(o ? o.focus : `#d-cf-${CSS.escape(key.slice(3))}, #d-cf-${CSS.escape(key.slice(3))}-0`);
+  if (el) requestAnimationFrame(() => el.isConnected && el.focus());
 }
 
 /** Linked items shown in the generic "Linked" list. Asset Library assets have their own richer section
@@ -256,12 +291,13 @@ function customEditor(f, v, edit) {
   return html`<input id="${id}" class="input" data-cfield="${f.id}" value="${v || ''}" maxlength="500" />`;
 }
 
-function field(label, id, content) {
-  return html`<div class="frow"><span class="flabel" id="${id}-l">${label}</span><div class="fval" role="group" aria-labelledby="${id}-l">${content}</div></div>`;
+function prop(label, id, content, { wide = false } = {}) {
+  // A real <label for> names the control (screen readers, and a click on the label focuses it).
+  return html`<div class="prop${wide ? ' wide' : ''}"><label class="prop-l" id="${id}-l" for="${id}">${label}</label><div class="prop-v">${content}</div></div>`;
 }
 function feedItems() {
   const items = d.comments.map((c) => ({ at: c.created_at, c }));
-  if (pane.dataset.activity) for (const a of d.activity) items.push({ at: a.created_at, a });
+  if (feedMode === 'all') for (const a of d.activity) items.push({ at: a.created_at, a });
   return items.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
 }
 function commentItem(c) {
@@ -368,6 +404,15 @@ async function onClick(e) {
   if (undep) return act(() => api(`tasks/${d.task.id}/deps`, { method: 'POST', body: { blocked_by: undep.dataset.undep, on: false } }));
   const unf = b('[data-unfollow]');
   if (unf) return act(() => api(`tasks/${d.task.id}/followers`, { method: 'POST', body: { remove: [unf.dataset.unfollow] } }));
+  const fm = b('[data-feed]');
+  if (fm) { feedMode = fm.dataset.feed; draw({ keep: false }); const again = pane.querySelector(`[data-feed="${feedMode}"]`); if (again) again.focus(); return; }
+  const addp = b('[data-add-prop]');
+  if (addp) {
+    const t = d.task;
+    const opts = [...OPTIONAL.filter((o) => !(o.has(t) || shown.has(o.key))).map((o) => ({ key: o.key, label: o.label })),
+      ...(d.fields || []).filter((f) => !shown.has(`cf:${f.id}`) && ((t.fields || {})[f.id] == null || (t.fields || {})[f.id] === '')).map((f) => ({ key: `cf:${f.id}`, label: f.name }))];
+    return popMenu(addp, opts.map((o) => ({ label: o.label, run: () => reveal(o.key) })));
+  }
   const open = b('[data-open-task]');
   if (open) return openTask(open.dataset.openTask);
   const unlink = b('[data-unlink]');
@@ -416,7 +461,6 @@ function onChangeEvt(e) {
   if (el.dataset.cmulti) { const fid = el.dataset.cmulti; save({ fields: { [fid]: [...pane.querySelectorAll(`[data-cmulti="${CSS.escape(fid)}"]:checked`)].map((x) => x.value) } }, { reload: true }); return; }
   if (el.dataset.dep !== undefined && el.value) { act(() => api(`tasks/${d.task.id}/deps`, { method: 'POST', body: { blocked_by: el.value, on: true } })); return; }
   if (el.dataset.check) { act(() => api(`checklist/${el.dataset.check}`, { method: 'PATCH', body: { done: el.checked } })); return; }
-  if (el.dataset.showActivity !== undefined) { if (el.checked) pane.dataset.activity = '1'; else delete pane.dataset.activity; draw(); return; }
   if (el.dataset.file !== undefined && el.files.length) upload([...el.files]);
 }
 
