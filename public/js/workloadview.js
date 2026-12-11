@@ -139,7 +139,10 @@ function moveMenu(main, q, btn) {
   const t = data.tasks.find((x) => x.id === id);
   const fromEmail = t.assignee;
   const week = data.rows.find((r) => r.email === fromEmail).weeks.findIndex((w) => w.tasks.includes(id));
-  const others = data.rows.filter((r) => r.email !== fromEmail).map((r) => ({ r, room: r.capacity - r.weeks[week].points })).sort((a, b) => b.room - a.room).slice(0, 8);
+  // Only people who can see the task's project (a private project lists them; the Worker would refuse anyone else).
+  const proj = data.projects.find((p) => p.id === t.project_id);
+  const canTake = (email) => !proj || !proj.only || proj.only.includes(email);
+  const others = data.rows.filter((r) => r.email !== fromEmail && canTake(r.email)).map((r) => ({ r, room: r.capacity - r.weeks[week].points })).sort((a, b) => b.room - a.room).slice(0, 8);
   popMenu(btn, [
     ...others.map(({ r, room }) => ({ label: `${nameOf(r.email)} (${room > 0 ? `${room} free` : room === 0 ? 'full' : `over by ${-room}`})`, run: () => move(main, q, id, `${fromEmail}|${week}`, `${r.email}|${week}`) })),
     { label: 'Someone else…', run: () => {
