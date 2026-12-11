@@ -18,7 +18,7 @@ export function renderList(el, f, { openTask }) {
   const one = sections.length === 1;
   const fields = P.data.fields || [];
   render(el, html`<p id="dnd-help" class="sr">${editable ? 'To move a task, focus its grip, press Space, use the arrow keys, then Space to drop. Tick tasks to change several at once (Shift selects a range).' : ''}</p>
-  <div class="list-scroll${fields.length ? ' has-fields' : ''}" data-scroll><div class="list" data-list data-fields="${fields.length}">
+  <div class="list-scroll${fields.length ? ' has-fields' : ''}" data-scroll><div class="list${P.selecting || P.selected.size ? ' selecting' : ''}" data-list data-fields="${fields.length}">
     <div class="list-head" aria-hidden="true"><span></span><span></span><span>Task</span><span>Assignee</span><span>Due</span><span>Priority</span><span>Status</span>${fields.map((f) => html`<span class="fh" title="${f.name}">${f.name}</span>`)}</div>
     ${sections.map((s) => {
       const list = tasks.filter((t) => t.section_id === s.id).sort(byRank);

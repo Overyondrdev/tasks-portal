@@ -22,8 +22,9 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   await expect(page.locator('.wl-row')).toHaveCount(8); // the workspace's members; the guest isn't part of the team view
   const mo = page.locator('.wl-row', { hasText: 'Mo Member' });
   const mae = page.locator('.wl-row', { hasText: 'Mae Maker' });
-  await expect(mae.locator('.wl-over').first()).toBeVisible(); // Mae's 8 + 5 points this week: over 10
+  await expect(page.locator('.wl-row .wl-over').first()).toBeVisible(); // someone is over capacity this week (Dana; Mae too early in the week: her dates are relative to today)
   if (await mo.getByRole('button', { name: 'Show tasks' }).count()) await mo.getByRole('button', { name: 'Show tasks' }).click();
+  if (await mae.getByRole('button', { name: 'Show tasks' }).count()) await mae.getByRole('button', { name: 'Show tasks' }).click();
   await shot(page, 'workload-1280');
   // Drag Mae's "Design the creative" to Mo, same week.
   const design = mae.locator('.wl-task', { hasText: 'Design the creative' });
@@ -142,7 +143,7 @@ test('automations: switch a preset on in the dialog; it fires once and the task 
   await expect.poll(async () => { const t = await taskBy(page, spring.id, 'Write the copy'); return `${t.status} ${t.assignee}`; }).toBe(`review ${P.admin}`);
   await page.goto(`/p/${spring.id}/board?task=${copy.id}`);
   await settle(page);
-  await page.getByLabel('Show history').check();
+  await page.getByRole('button', { name: 'All activity' }).click();
   await expect(page.locator('.feed-list')).toContainText('done automatically by the rule “When all subtasks are done, move the parent task to Review”');
   await expect(page.locator('.feed-list')).toContainText('give it to the approver');
 });
@@ -207,7 +208,12 @@ test('custom fields: a List column, edited in place, and a filter under More', a
   await settle(page);
   await expect(page.locator('.links')).toContainText('Spring campaign brief');
   await expect(page.locator('.links')).toContainText('Approved');
+  // Effort isn't set on this task, so it sits behind "Add field" (empty fields stay out of the way).
+  await expect(page.getByLabel('Effort')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add field' }).click();
+  await page.getByRole('menuitem', { name: 'Effort' }).click();
   await expect(page.getByLabel('Effort')).toBeVisible();
+  await expect(page.getByLabel('Effort')).toBeFocused();
   await shot(page, 'task-panel-1440');
 });
 
@@ -251,6 +257,8 @@ for (const width of [375, 768, 1280]) {
     // The bulk bar and the automations dialog at this width.
     await page.goto(`/p/${spring.id}/list`);
     await settle(page);
+    // Narrow screens show the tick boxes only after Select (fewer controls at once).
+    if (width <= 1100) { await expect(page.locator('.sel-box').first()).toBeHidden(); await page.getByRole('button', { name: 'Select' }).click(); }
     await page.locator('.sel-box').first().check();
     await expect(page.locator('.bulk-bar')).toBeVisible();
     for (const p of await layoutProblems(page, { cards: CARDS })) found.push(`bulk: ${p}`);

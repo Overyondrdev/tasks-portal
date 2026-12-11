@@ -110,6 +110,12 @@ only for live cursors or sub-second co-editing, which the brief doesn't ask for.
 - **Timeline:** six weeks; drag to move, drag the ends to resize; arrow keys move, Shift+arrows change the due date.
 - **Filters:** search pill, one-click Assigned to me / Due this week / Overdue, More (assignee, priority, tag, show
   completed), state in the URL, **Save filter** → sidebar.
+- **Task panel:** a drawer beside the page (about 46 % of the window, at least 440 px; the page stays visible and
+  usable), full screen on phones with Back; `?task=<id>` deep links, Escape closes, focus goes back where it was.
+  Under the title, a compact two-column property area: Status, Assignee, Due date, Priority, Section; optional fields
+  (start, effort, go-live, channel, repeats, waits for, collaborators, tags, custom fields) only when set, or from
+  **+ Add field**. Then description, subtasks, checklist, files (when any; attach from the header), Asset Library, and
+  **Comments / All activity**.
 
 ## Everywhere
 

@@ -50,10 +50,15 @@ function projects(body, w, go) {
 }
 
 function members(body, w, go) {
+  // Only owners (of this workspace, or of the app) make or unmake owners (the Worker refuses anyone else): admins see
+  // owners as a plain role and get no Owner choice, instead of a choice that fails.
+  const ownerPower = w.role === 'owner' || state.me.app_role === 'owner';
+  const editable = (m) => w.can_manage && m.email !== state.me.email && (ownerPower || m.role !== 'owner');
+  const roles = Object.entries(ROLE).filter(([r]) => ownerPower || r !== 'owner');
   render(body, html`<p class="hint">Members see every project except private ones. Guests see only the projects they’re added to. Owners and admins manage members.</p>
   <ul class="people-list wide">${w.members.map((m) => html`<li>${avatar(m.email)}<span class="pl-name"><b>${nameOf(m.email)}</b><small>${m.email}</small></span>
-    ${w.can_manage && m.email !== state.me.email ? html`<label class="sr" for="wr-${m.email}">Role for ${nameOf(m.email)}</label><select id="wr-${m.email}" class="input sel sm" data-role="${m.email}">
-      ${Object.entries(ROLE).map(([r, l]) => html`<option value="${r}" ${m.role === r ? raw('selected') : ''}>${l}</option>`)}<option value="">Remove</option></select>` : html`<span class="role-pill">${ROLE[m.role]}${m.email === state.me.email ? ' (you)' : ''}</span>`}</li>`)}</ul>
+    ${editable(m) ? html`<label class="sr" for="wr-${m.email}">Role for ${nameOf(m.email)}</label><select id="wr-${m.email}" class="input sel sm" data-role="${m.email}">
+      ${roles.map(([r, l]) => html`<option value="${r}" ${m.role === r ? raw('selected') : ''}>${l}</option>`)}<option value="">Remove</option></select>` : html`<span class="role-pill">${ROLE[m.role]}${m.email === state.me.email ? ' (you)' : ''}</span>`}</li>`)}</ul>
   ${w.can_manage ? html`<form class="add-person" data-add><div class="field grow"><label for="wm-email">Add someone</label><input id="wm-email" class="input" type="email" data-people placeholder="Type a name" autocomplete="off" required /></div>
     <div class="field"><label for="wm-role">Role</label><select id="wm-role" class="input sel"><option value="member">Member</option><option value="guest">Guest</option><option value="admin">Admin</option>${w.role === 'owner' || state.me.app_role === 'owner' ? html`<option value="owner">Owner</option>` : ''}</select></div>
     <button class="btn primary">Add</button></form>` : ''}`);
