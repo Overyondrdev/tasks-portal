@@ -911,3 +911,17 @@ html.dragging .wl-tasks { min-height: 40px; outline: 1.5px dashed var(--stone); 
 @media (max-width: 560px) { .ib-dl div { grid-template-columns: 1fr; gap: 2px; } .ia-thumb { width: 48px; height: 48px; } }
 .page-head .filterbar { margin-top: 14px; }
 .add-prop-row .menu { position: relative; } .add-prop-row .menu-pop { left: 0; right: auto; }
+
+/* ---------------------------------------------------------------- My board (/board): the person's own board */
+.side-nav a .i + span + .i { margin-left: auto; opacity: .55; }
+.board-head .eyebrow { display: inline-flex; align-items: center; gap: 6px; }
+.board-lede { margin: 2px 0 0; }
+.my-board .col-head .menu { margin-left: auto; position: relative; }
+.my-board .col-head .count-pill + .menu { margin-left: auto; }
+.my-board .col-head .icon-btn.xs { opacity: .7; }
+.my-board .col-head .icon-btn.xs:hover, .my-board .col-head .icon-btn.xs:focus-visible { opacity: 1; }
+.col-done-mine .col-head h2::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: var(--ok); }
+.proj-chip.mine { color: var(--forest); background: var(--mist); border-radius: 999px; padding: 2px 8px; }
+.proj-chip.mine .i { flex: none; }
+.mine-note { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; }
+.crumbs a .i { vertical-align: -1px; }

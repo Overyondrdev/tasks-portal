@@ -1,13 +1,13 @@
 // Yondr Tasks: the app shell. Sign-in is checked by the Worker on every request; this page only ever shows what the
 // API gives the signed-in person. One page: the sidebar, a router, keyboard shortcuts, the task panel and polling.
-//   /my  /inbox  /p/:id/(board|list|calendar|timeline)  /t/:id  /w/:id(/members|/trash)  /tasks?…  /filters/:id
+//   /my  /board  /inbox  /p/:id/(board|list|calendar|timeline)  /t/:id  /w/:id(/members|/trash)  /tasks?…  /filters/:id
 //   /search?q=  /settings  /help  /workload  /calendar  /portfolio  /p/:id/updates
 //   ?task=<id> on any of them opens that task in the panel.
 import { $, api, changed, html, icon, local, modKey, nameOf, onChange, raw, render, state, toast, typing } from './js/core.js';
 import { openTask, closeTask, isOpen, openId } from './js/detail.js';
 import { refreshMyTasks, renderMyTasks, syncTask } from './js/mytasks.js';
 import { renderInbox } from './js/inbox.js';
-import { P, TABS, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
+import { P, TABS, loadBoard, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
 import { destroyBulk } from './js/bulkbar.js';
 import { renderUpdates, renderPortfolio } from './js/updates.js';
 import { renderWorkload, destroyWorkload } from './js/workloadview.js';
@@ -75,6 +75,7 @@ function drawShell() {
     <button type="button" class="side-search" data-search>${icon('search', 16)}<span>Search</span><kbd>${modKey} K</kbd></button>
     <nav aria-label="Main"><ul class="side-nav">
       <li><a href="/my" data-link data-nav="my" ${raw(cur('/my'))}>${icon('home')}<span>My Tasks</span></a></li>
+      <li><a href="/board" data-link data-nav="board" ${raw(cur('/board'))}>${icon('board')}<span>My board</span>${icon('lock', 12)}<span class="sr"> (only you)</span></a></li>
       <li><a href="/inbox" data-link data-nav="inbox" ${raw(cur('/inbox'))}>${icon('inbox')}<span>Inbox</span>${state.unread ? html`<span class="count" aria-label="${state.unread} unread">${state.unread > 99 ? '99+' : state.unread}</span>` : ''}</a></li>
     </ul>
     ${me.workspaces.length ? html`<h2 class="side-h" data-nav-team>Team</h2><ul class="side-nav team">
@@ -143,7 +144,7 @@ function wireShell() {
     else if (e.key === '/') { const f = $('#f-q'); e.preventDefault(); if (f) f.focus(); else palette({ go }); }
     else if (e.key === '?') { e.preventDefault(); go('/help'); }
     else if (e.key === 'g') gPending = Date.now();
-    else if (Date.now() - gPending < 1200 && (e.key === 'i' || e.key === 'm')) { gPending = 0; go(e.key === 'i' ? '/inbox' : '/my'); }
+    else if (Date.now() - gPending < 1200 && (e.key === 'i' || e.key === 'm' || e.key === 'b')) { gPending = 0; go({ i: '/inbox', m: '/my', b: '/board' }[e.key]); }
   });
 }
 function openSide() {
@@ -214,6 +215,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   const ctx = { openTask: showTask, go };
   try {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });
+    else if (path === '/board') await routeProject(path, ctx, keepFocus, { board: true });
     else if (path === '/inbox') await renderInbox(main, ctx);
     else if (path === '/settings') renderSettings(main);
     else if (path === '/help') renderHelp(main);
@@ -262,12 +264,16 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   document.title = `${h1 ? h1.textContent.trim() : 'Yondr Tasks'} · Yondr Tasks`;
 }
 
-async function routeProject(path, ctx, keepFocus) {
-  const [, , id, viewSeg] = path.split('/');
-  const same = P.data && P.data.project.id === id;
+/** A project's page, or My board (`board`: /board, the person's own board; the same views code, its own header). */
+async function routeProject(path, ctx, keepFocus, { board = false } = {}) {
+  let [, , id, viewSeg] = path.split('/');
+  // My board lives at /board, never at /p/<its id>.
+  if (!board && state.me.board_id && id === state.me.board_id) { history.replaceState(null, '', `/board${location.search}`); return routeProject('/board', ctx, keepFocus, { board: true }); }
+  if (board) { id = state.me.board_id || (P.data && P.data.project.is_personal ? P.data.project.id : null); viewSeg = 'board'; }
+  const same = id && P.data && P.data.project.id === id;
   if (!same) {
-    render(main, html`<div class="boot"><div class="spinner" role="status" aria-label="Loading the project"></div></div>`);
-    await loadProject(id);
+    render(main, html`<div class="boot"><div class="spinner" role="status" aria-label="${board ? 'Loading your board' : 'Loading the project'}"></div></div>`);
+    if (board) { await loadBoard(); state.me.board_id = P.data.project.id; id = P.data.project.id; } else await loadProject(id);
     if (P.data.project.workspace_id !== state.wsId && state.me.workspaces.some((w) => w.id === P.data.project.workspace_id)) {
       state.wsId = P.data.project.workspace_id;
       local.set(`ws.${state.me.email}`, state.wsId);
@@ -276,7 +282,7 @@ async function routeProject(path, ctx, keepFocus) {
     }
   }
   const view = TABS.some((v) => v.id === viewSeg) && !(viewSeg === 'updates' && P.data.project.is_personal) ? viewSeg : P.data.project.default_view;
-  if (!viewSeg) history.replaceState(null, '', `/p/${id}/${view}${location.search}`);
+  if (!viewSeg && !board) history.replaceState(null, '', `/p/${id}/${view}${location.search}`);
   current.key = withoutTask();
   P.view = view;
   const f = readFilters();
@@ -305,6 +311,7 @@ function teardown() {
   stopPolling();
   destroyBoard(); destroyList(); destroyCalendar(); destroyWorkload();
   if (!location.pathname.startsWith('/p/') || !P.data || !location.pathname.startsWith(`/p/${P.data.project.id}`)) { destroyBulk(); P.selecting = false; }
+  if (location.pathname !== '/board' && P.data && P.data.project.is_personal) P.data = null; // the board reloads fresh each visit
   P.rerender = () => {};
   // A fresh element each page, so listeners of the last page never pile up.
   const fresh = main.cloneNode(false);
@@ -316,7 +323,7 @@ async function openFromLink(id) {
   // /t/<id>: open the task over its project (or My Tasks for your own list).
   try {
     const d = await api(`tasks/${id}`);
-    const dest = d.project.is_personal ? `/my?task=${id}` : `/p/${d.project.id}/${d.project.default_view}?task=${id}`;
+    const dest = d.project.is_personal ? (d.project.id === state.me.board_id ? `/board?task=${id}` : `/my?task=${id}`) : `/p/${d.project.id}/${d.project.default_view}?task=${id}`;
     history.replaceState(null, '', dest);
   } catch {
     history.replaceState(null, '', '/my');
@@ -332,7 +339,7 @@ function notFoundPage() {
 // ---------------------------------------------------------------- changes from anywhere
 
 onChange(async (what, data) => {
-  if (what === 'quick-add') quickAdd({ projectId: P.data && location.pathname.startsWith('/p/') && P.canEdit ? P.data.project.id : null, title: (data && data.title) || '', go });
+  if (what === 'quick-add') quickAdd({ projectId: P.data && (location.pathname.startsWith('/p/') || location.pathname === '/board') && P.canEdit ? P.data.project.id : null, title: (data && data.title) || '', go });
   else if (what === 'new-project') newProjectDialog(go);
   else if (what === 'new-workspace') newWorkspaceDialog(go);
   else if (what === 'workspace' || what === 'workspace-new') {
@@ -345,15 +352,16 @@ onChange(async (what, data) => {
   else if (what === 'tour') startTour();
   else if (what === 'task' || what === 'task-detail' || what === 'task-created') {
     if (!data) return;
-    if (P.data && P.data.project.id === data.project_id && location.pathname.startsWith('/p/')) {
+    if (P.data && P.data.project.id === data.project_id && (location.pathname.startsWith('/p/') || location.pathname === '/board')) {
       const i = P.data.tasks.findIndex((x) => x.id === data.id);
       if (i >= 0) P.data.tasks[i] = { ...P.data.tasks[i], ...data }; else P.data.tasks.push(data);
       P.rerender();
     }
     if (location.pathname === '/my' && (syncTask(data) || what === 'task-created')) refreshMyTasks().catch(() => {});
     resetContentCalendar();
-  } else if (what === 'task-trashed' || what === 'task-restored') {
-    if (P.data && location.pathname.startsWith('/p/')) { await loadProject(P.data.project.id); P.rerender(); }
+  } else if (what === 'task-trashed' || what === 'task-restored' || what === 'task-moved') {
+    if (P.data && location.pathname === '/board') { await loadBoard(); P.rerender(); }
+    else if (P.data && location.pathname.startsWith('/p/')) { await loadProject(P.data.project.id); P.rerender(); }
     if (location.pathname === '/my') route({ keepFocus: true });
   }
 });

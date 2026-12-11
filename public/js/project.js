@@ -3,7 +3,7 @@
 // the page is visible, it asks for tasks changed since the last look, so other people's changes appear with
 // "Updated by Mae just now" (presence-lite; no WebSockets).
 import { mountRequestBrief } from './integrations.js';
-import { $, $$, api, avatar, changed, confirmDialog, dialog, html, icon, local, nameOf, optimistic, raw, render, state, toast, today, learnNames, PRIORITY_LABEL, STATUS_LABEL, PRIORITIES, STATUSES } from './core.js';
+import { $, $$, api, askText, avatar, changed, confirmDialog, dialog, html, icon, local, nameOf, optimistic, raw, render, state, toast, today, learnNames, PRIORITY_LABEL, STATUS_LABEL, PRIORITIES, STATUSES } from './core.js';
 import { byRank, rankAt } from './rank.js';
 import { addDays, startOfWeek } from './dates.js';
 import { projectDot } from './taskui.js';
@@ -30,6 +30,8 @@ export const P = {
   selected: new Set(), // bulk edit: the selected task ids (List and Board)
   get canEdit() { return this.data && ['edit', 'manage'].includes(this.data.project.level); },
   get canManage() { return this.data && this.data.project.level === 'manage'; },
+  /** My board (the person's own board, /board): its Done column, or null on a project. */
+  get board() { return this.data && this.data.board ? this.data.board : null; },
   task(id) { return this.data && this.data.tasks.find((t) => t.id === id); },
   top() { return this.data.tasks.filter((t) => !t.parent_id); },
 };
@@ -42,6 +44,31 @@ export async function loadProject(id) {
   P.flashes.clear();
   for (const p of data.people) if (p.name) state.names.set(p.email, p.name);
   return data;
+}
+
+/** My board (GET /api/board: made on the first visit). Same shape as a project, plus { board: { done_section_id } }. */
+export async function loadBoard() {
+  const data = await api('board');
+  P.selected.clear();
+  P.selecting = false;
+  P.data = data;
+  P.since = data.server_time;
+  P.flashes.clear();
+  return data;
+}
+
+/** My board's rule, mirrored for the optimistic redraw (the Worker decides): the Done column and "done" are one fact. */
+function boardMirror(t, patch) {
+  const done = P.board && P.board.done_section_id;
+  if (!done || t.parent_id) return {};
+  if ('section_id' in patch && patch.section_id !== t.section_id && !('status' in patch)) {
+    if (patch.section_id === done) return { status: 'done', completed_at: new Date().toISOString() };
+    if (t.section_id === done && t.completed_at) return { status: 'todo', completed_at: null };
+  } else if ('status' in patch && !('section_id' in patch)) {
+    if (patch.status === 'done' && t.section_id !== done) return { section_id: done };
+    if (patch.status !== 'done' && t.section_id === done) { const first = P.data.sections.find((s) => s.id !== done); return first ? { section_id: first.id } : {}; }
+  }
+  return {};
 }
 
 /** Keep polling for other people's changes while this project is open and the page is visible. */
@@ -89,6 +116,7 @@ export function patchTask(id, patch, { quiet = false } = {}) {
   const before = { ...t, tags: [...t.tags] };
   const local = { ...patch };
   if ('status' in patch) local.completed_at = patch.status === 'done' ? (t.completed_at || new Date().toISOString()) : null;
+  Object.assign(local, boardMirror(t, patch));
   return optimistic({
     apply: () => { Object.assign(t, local); P.rerender(); },
     undo: () => { Object.assign(t, before); P.rerender(); },
@@ -121,7 +149,7 @@ export function moveTask(id, groupBy, to, index, list) {
   const patch = { rank };
   if (groupBy === 'status' && t.status !== to) patch.status = to;
   if (groupBy === 'section' && t.section_id !== to) patch.section_id = to;
-  const done = patch.status === 'done';
+  const done = patch.status === 'done' || (P.board && groupBy === 'section' && to === P.board.done_section_id && to !== t.section_id && !t.completed_at);
   return patchTask(id, patch).then((r) => {
     if (done && r) toast(`“${t.title}” done.`, { action: { label: 'Undo', run: () => patchTask(id, { status: 'todo' }) } });
     return r;
@@ -216,6 +244,7 @@ function fieldFilter(field, value) {
 /** The project header: name, view tabs, filter bar, members. Returns the element the view renders into. */
 export function renderHeader(main, view, f, go) {
   const p = P.data.project;
+  if (P.board) return renderBoardHeader(main, f, go);
   const people = P.data.people;
   const tags = [...new Set(P.data.tasks.flatMap((t) => t.tags))].sort();
   const assignees = [...new Set(P.data.tasks.map((t) => t.assignee).filter(Boolean))].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
@@ -294,6 +323,56 @@ export function renderHeader(main, view, f, go) {
   $('[data-proj-menu]', main).addEventListener('click', (e) => projectMenu(e.currentTarget, go));
   const un = $('[data-unarchive]', main);
   if (un) un.addEventListener('click', async () => { await api(`projects/${p.id}/unarchive`, { method: 'POST' }); toast('Project restored.'); changed('workspace'); go(location.pathname + location.search, { replace: true }); });
+  return $('[data-view]', main);
+}
+
+/** My board's header: its name, that it is private, the filter (no people: it's all yours), add task and its menu. */
+function renderBoardHeader(main, f, go) {
+  const qs = (patch) => { const sp = new URLSearchParams(location.search); for (const [k, v] of Object.entries(patch)) { if (v) sp.set(k, v); else sp.delete(k); } sp.delete('task'); const s = sp.toString(); return s ? `?${s}` : ''; };
+  const chip = (key, value, label) => html`<a class="chip" href="/board${qs({ [key]: f[key] === value ? '' : value })}" data-link ${f[key] === value ? raw('aria-current="true"') : ''}>${label}</a>`;
+  const open = P.top().filter((t) => !t.completed_at).length;
+  render(main, html`
+  <header class="page-head proj-head board-head">
+    <div class="ph-row">
+      <div class="ph-title">
+        <p class="eyebrow">${icon('lock', 12)} Only you can see this board</p>
+        <h1 id="page-title" tabindex="-1">My board</h1>
+        <p class="lede board-lede">Your own to-dos, apart from any project.${open ? ` ${open} open.` : ''}</p>
+      </div>
+      <div class="ph-actions">
+        <button type="button" class="btn primary" data-add-task>${icon('plus')}<span>Add task</span></button>
+        <div class="menu"><button type="button" class="icon-btn" data-board-menu aria-haspopup="true" aria-expanded="false" aria-label="Board actions">${icon('more')}</button></div>
+      </div>
+    </div>
+    <form class="filterbar" role="search" data-filters>
+      <div class="search-pill"><label class="sr" for="f-q">Filter my board</label>${icon('search', 16)}
+        <input id="f-q" name="q" type="search" placeholder="Filter" value="${f.q}" autocomplete="off" /></div>
+      <div class="chip-group" aria-label="Quick filters">${chip('due', 'week', 'Due this week')}${chip('due', 'overdue', 'Overdue')}</div>
+      <span class="spacer"></span>
+      ${filtersActive(f) ? html`<a class="linkish" href="/board" data-link>Clear</a>` : ''}
+      <span class="result-count" aria-live="polite" data-count></span>
+    </form>
+  </header>
+  <div class="view-body" data-view></div>`);
+  const form = $('[data-filters]', main);
+  let timer;
+  form.addEventListener('input', (e) => {
+    if (e.target.name === 'q') { clearTimeout(timer); timer = setTimeout(() => go(`/board${qs({ q: e.target.value.trim() })}`, { replace: true, keepFocus: true }), 250); }
+  });
+  form.addEventListener('submit', (e) => e.preventDefault());
+  $('[data-add-task]', main).addEventListener('click', () => changed('quick-add'));
+  $('[data-board-menu]', main).addEventListener('click', (e) => {
+    const inMy = state.me.prefs.board_in_my_tasks !== false;
+    popMenu(e.currentTarget, [
+      { label: 'Add a column', run: async () => { const name = await askText({ title: 'Add a column', label: 'Column name', max: 80 }); if (name) { await addSectionHere(name); toast('Column added.'); } } },
+      { label: inMy ? 'Stop listing these in My Tasks' : 'List these in My Tasks too', run: async () => {
+        const r = await api('prefs', { method: 'PUT', body: { board_in_my_tasks: !inMy } });
+        state.me.prefs = r.prefs;
+        toast(inMy ? 'My Tasks no longer lists your board’s tasks.' : 'My Tasks lists your board’s tasks again, tagged “My board”.');
+      } },
+      { label: 'How My board works', run: () => go('/help') },
+    ]);
+  });
   return $('[data-view]', main);
 }
 

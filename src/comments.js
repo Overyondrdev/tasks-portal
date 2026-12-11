@@ -17,7 +17,8 @@ async function canSeeProject(env, email, projectId) {
 }
 
 export async function addComment(env, ctx, user, taskId, b) {
-  const { task } = await taskAccess(env, user, taskId, 'view');
+  const { task, project } = await taskAccess(env, user, taskId, 'view');
+  if (project.is_personal) throw bad('Your board is just for you: it has no comments. Use the notes.');
   if (task.trashed_at) throw bad('This task is in the trash.');
   const body = str(b.body, 10000);
   if (!body) throw bad('Write a comment.');

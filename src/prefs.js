@@ -21,12 +21,13 @@ export const DEFAULTS = {
   push: false,              // desktop notifications when the app is closed (Web Push; src/push.js)
   slack_dm: false,          // "needs you" alerts as a Slack DM instead of an email (once Slack is connected)
   off: [],                  // kinds I don't want in my Inbox at all (never 'assigned' or 'mentioned')
+  board_in_my_tasks: true,  // My Tasks also lists my board's tasks (tagged "My board")
 };
 
 export function cleanPrefs(input, base = DEFAULTS) {
   const p = { ...base };
   if (!input || typeof input !== 'object') return p;
-  for (const k of ['email_action', 'digest', 'quiet', 'browser', 'push', 'slack_dm']) if (k in input) p[k] = !!input[k];
+  for (const k of ['email_action', 'digest', 'quiet', 'browser', 'push', 'slack_dm', 'board_in_my_tasks']) if (k in input) p[k] = !!input[k];
   for (const k of ['digest_hour', 'quiet_start', 'quiet_end']) {
     if (k in input) {
       const n = Number(input[k]);

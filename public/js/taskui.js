@@ -43,13 +43,14 @@ export function metaIcons(t) {
 /** A board card. `flash` = { by } shows "Updated by X just now" for a minute. */
 export const effortPill = (t) => (t.effort == null ? '' : html`<span class="effort" title="Effort: ${effortLabel(t.effort)}">${effortLabel(t.effort).split(' · ')[0]}</span>`);
 
-export function card(t, { canEdit = true, flash = null, select = null } = {}) {
+/** A board card. `mine`: on My board (always yours: no avatar). */
+export function card(t, { canEdit = true, flash = null, select = null, mine = false } = {}) {
   return html`<article class="card-task${t.completed_at ? ' done' : ''}${flash ? ' flash' : ''}" data-drag="${t.id}" data-open="${t.id}" tabindex="0"
-      aria-label="${t.title}${t.due_date ? `, due ${dueLabel(t.due_date, today())}` : ''}${t.assignee ? `, ${nameOf(t.assignee)}` : ''}"
+      aria-label="${t.title}${t.due_date ? `, due ${dueLabel(t.due_date, today())}` : ''}${t.assignee && !mine ? `, ${nameOf(t.assignee)}` : ''}"
       aria-roledescription="${canEdit ? 'Draggable task' : 'Task'}" aria-describedby="dnd-help">
     <div class="ct-top">${completeBtn(t, { disabled: !canEdit })}<h3 class="ct-title">${t.title}</h3>${select || ''}</div>
     ${t.tags.length || t.priority !== 'none' || t.effort != null ? html`<div class="ct-tags">${priorityPill(t.priority)}${effortPill(t)}${tagChips(t.tags, 2)}</div>` : ''}
-    <div class="ct-foot">${dueChip(t)}<span class="ct-meta">${metaIcons(t)}</span>${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}</div>
+    <div class="ct-foot">${dueChip(t)}<span class="ct-meta">${metaIcons(t)}</span>${t.assignee && !mine ? avatar(t.assignee, { size: 'sm' }) : ''}</div>
     ${flash ? html`<p class="ct-flash" role="status">Updated by ${nameOf(flash.by).split(' ')[0]} just now</p>` : ''}
   </article>`;
 }

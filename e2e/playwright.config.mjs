@@ -5,6 +5,9 @@
 import { defineConfig } from '@playwright/test';
 import { BASE, STAGING } from './helpers.mjs';
 
+// The local twin's port follows E2E_URL (default 8787), so two checkouts can test side by side.
+const PORT = new URL(BASE).port || '8787';
+
 export default defineConfig({
   testDir: '.',
   testMatch: /.*\.spec\.mjs$/,
@@ -25,8 +28,8 @@ export default defineConfig({
   },
   ...(STAGING ? {} : {
     webServer: {
-      command: 'npx wrangler dev --env staging --local --port 8787 --local-upstream localhost:8787 --var DEV_EMAIL:olive.owner@overyondr.com',
-      url: 'http://localhost:8787/robots.txt',
+      command: `npx wrangler dev --env staging --local --port ${PORT} --local-upstream localhost:${PORT} --var DEV_EMAIL:olive.owner@overyondr.com`,
+      url: `http://localhost:${PORT}/robots.txt`,
       reuseExistingServer: true,
       timeout: 120_000,
     },

@@ -126,7 +126,7 @@ function row(t, p, td) {
     ${completeBtn(t, { disabled: p && p.level === 'view' })}
     <button type="button" class="mt-title" data-open="${t.id}">${t.title}</button>
     <span class="mt-meta">${tagChips(t.tags, 2)}${metaIcons(t)}${priorityPill(t.priority)}
-      ${p ? html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.is_personal ? 'My own' : p.name}</span></a>` : ''}
+      ${p ? (p.is_personal ? html`<a class="proj-chip mine" href="/board" data-link>${icon('lock', 11)}<span>My board</span></a>` : html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.name}</span></a>`) : ''}
       ${dueChip(t)}</span>
   </li>`;
 }
@@ -164,7 +164,7 @@ function wire(main, openTask) {
             if (!data.projects.some((p) => p.id === t.project_id)) data = await api('my-tasks');
             draw(host, openTask);
             $('#qa-input', host).focus();
-            toast(`Added${t.due_date ? ` for ${dueLabel(t.due_date, today()).toLowerCase()}` : ''}.`);
+            toast(`Added to My board${t.due_date ? ` for ${dueLabel(t.due_date, today()).toLowerCase()}` : ''}.`);
           },
         });
       } catch { /* toast shown */ }

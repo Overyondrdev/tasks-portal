@@ -32,7 +32,7 @@ workspace ─┬─ workspace_members (owner | admin | member | guest)
                                 └─ activity (append-only history)
 notifications (the Inbox; one unread row per person and task) · prefs · saved_filters · notify_log · jobs · roles · audit
 phase 2: task_links · custom_fields → task_field_values · automations → automation_runs · status_updates · bulk_ops
-         push_subs · ai_cache · ai_usage · cal_feeds; new columns tasks.effort/publish_date/channel,
+         push_subs · ai_cache · ai_usage · cal_feeds; personal_boards (SCHEMA_VERSION 4, My board); new columns tasks.effort/publish_date/channel,
          projects.vertical/region/status_day, people.team, notifications.pushed_at   (SCHEMA_VERSION 2)
 ```
 
@@ -45,7 +45,7 @@ phase 2: task_links · custom_fields → task_field_values · automations → au
   recurring task creates the next one exactly once (claimed with `recur_next_id`), copying tags, collaborators and a
   fresh checklist. Monthly keeps its day (Jan 31 → Feb 28 → Mar 31).
 - **Timeline-ready:** start and due dates on every task; the timeline is in phase 1 (move and resize by drag or keys).
-- **Personal list:** quick add with no project goes to your own private list (a personal project only you can see).
+- **My board:** everyone's own private board (see "My board" below). Quick add with no project goes there.
 - **Nothing is hard-deleted:** tasks, projects, comments and files go to the trash (`trashed_at`) or are archived;
   only link rows (tags, followers, dependencies, reactions, memberships, roles) are removed. `npm run check` enforces it.
 
@@ -63,6 +63,8 @@ phase 2: task_links · custom_fields → task_field_values · automations → au
 - Project role adds to that (admin = manage, member = edit, viewer = view).
 - App roles (`roles` table, `OWNER_EMAILS`, and Yondr Ops): **owner** = everything everywhere; **admin** = create
   workspaces and manage any workspace's members. Anyone signed in can start a workspace.
+- **My board** is its owner's alone: workspace owners and admins, app admins and app owners get 404 for it and its
+  tasks, like anyone else.
 - Can't see it = 404 (never a hint it exists). An assignee or collaborator must be able to see the project.
 
 ## Alerts
@@ -122,11 +124,41 @@ only for live cursors or sub-second co-editing, which the brief doesn't ask for.
 - **Quick add** (`Q`): "Book the venue next fri #events !high" → title, due date, tag, priority (preview shown).
 - **Command palette** (`Ctrl/Cmd+K`): go to My Tasks/Inbox/projects, find tasks, create a task from what you typed.
 - Shortcuts: `/` filter, `?` help, `G I` Inbox, `G M` My Tasks, `Esc` closes.
-- **Onboarding:** empty states that teach; a six-step tour on the first visit (again from Help/Settings; any click
+- **Onboarding:** empty states that teach; a seven-step tour on the first visit (again from Help/Settings; any click
   elsewhere or going to another page ends it, and it never dims the page); for a workspace being set up, a **Set up
   <workspace>** card on My Tasks (first project from a template, invite the team, first task; ticks itself off,
   Hide); Help page; sample data on staging.
 - **Templates:** Campaign launch, Event, Content calendar (structure only, relative dates), plus "Save as template".
+
+## My board (owner request, 11 Dec 2026)
+
+"Users should have their own board automatically where they can put their own tasks for them to work on. This should
+be separate from any projects that they create or are a part of."
+
+- **Everyone has one, automatically.** Made on the first visit (`GET /api/me`, `GET /api/board`, or a quick add with
+  no project), once: `personal_boards` has one row per person, claimed with `INSERT OR IGNORE` in the same transaction
+  that writes the board, so two first visits at once make one board (`src/myboard.js`). Stored as a personal project
+  (`projects.is_personal = 1`); an earlier personal list (phase 1's "My own tasks") becomes the board, with its tasks
+  (completed ones in Done).
+- **Private.** Only its owner can open it or its tasks: not workspace owners or admins, not app admins or owners
+  (`projectLevel` in `src/access.js`), so every other person gets 404, in search, Workload, the Content calendar, the
+  calendar feed and the API. Its owner sees its tasks in their own Workload row and Content calendar.
+- **Not a project.** Not in the sidebar's or the workspace's project lists, the Portfolio, templates, automations,
+  custom fields, status updates or the Marketing Requests link; its settings are fixed (`PATCH` 400).
+- **The board.** `/board`, under My Tasks in the sidebar (`G B`). Columns To do / Doing / Done (its sections), which its
+  owner renames, adds, archives and moves left or right (each column's ⋯ menu). Drag cards between and within columns
+  (pointer, touch, keyboard). Quick add per column, due date, priority, checklist, notes, start date, tags and repeat in
+  the same task panel. **Done column = done:** a card moved there is completed, moved out is reopened; a task completed
+  elsewhere moves to Done, reopened it goes back to the first column; a repeating card's next one waits in the first
+  column. Archiving the Done column ends that rule.
+- **Always yours.** No assignee field (every task is its owner's: the Worker refuses another assignee), no comments, no
+  collaborators, no dependencies, no select-and-bulk-edit. Calm.
+- **Connected where it helps.** My Tasks lists the board's open tasks in their Overdue / Today / Next 7 days / Later
+  group, tagged "My board" (setting `board_in_my_tasks`, on by default; Settings, or the board's ⋯ menu). A card can be
+  **moved into a project** (task ⋯ → Move to a project): it becomes a normal project task there, still assigned to its
+  owner. Project tasks never move onto a board (`POST /api/tasks/:id/move` and bulk move refuse it).
+- **Staging:** each fictional person's board starts with a few of their own to-dos (`src/board-demo.js`, only with
+  `STAGING = "1"` and a fictional person), from the sample reset or, on a demo that is never reset, on their first visit.
 
 ## Installable app (PWA)
 
