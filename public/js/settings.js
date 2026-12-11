@@ -1,6 +1,6 @@
 // Settings (alerts, quiet hours, digest, browser notifications, the desktop app), Help (how it works, shortcuts, the
 // tour) and the cross-project task lists (saved filters, "due this week", search results).
-import { $, api, changed, html, modKey, raw, render, state, toast, today } from './core.js';
+import { $, api, changed, html, icon, modKey, raw, render, state, toast, today } from './core.js';
 import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
 import { integrationsCard } from './integrations.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
@@ -19,6 +19,9 @@ export function renderSettings(main) {
   render(main, html`<header class="page-head"><p class="eyebrow">Settings</p><h1 id="page-title" tabindex="-1">Settings</h1>
     <p class="lede">Everything lands in your Inbox. Choose what else reaches you, and when.</p></header>
   <form class="settings" data-prefs>
+    <section class="card-sec" aria-labelledby="s-board"><h2 id="s-board">My board</h2>
+      <label class="check"><input type="checkbox" name="board_in_my_tasks" ${p.board_in_my_tasks !== false ? raw('checked') : ''} /> <span><b>List my board’s tasks in My Tasks</b><small>Tagged “My board”, in the right Today or Upcoming group, so My Tasks stays your one daily list. Only you see them.</small></span></label>
+    </section>
     <section class="card-sec" aria-labelledby="s-email"><h2 id="s-email">Email</h2>
       <label class="check"><input type="checkbox" name="email_action" ${p.email_action ? raw('checked') : ''} /> <span><b>Email me when something needs me</b><small>Assigned to you or @mentioned, and you haven’t seen it in the app within 10 minutes. Several at once come as one email.</small></span></label>
       <label class="check"><input type="checkbox" name="digest" ${p.digest ? raw('checked') : ''} /> <span><b>Daily digest</b><small>One short email with what’s due today and overdue. Nothing to say, no email.</small></span></label>
@@ -76,6 +79,7 @@ export function renderSettings(main) {
       return;
     }
     const body = {
+      board_in_my_tasks: fd.has('board_in_my_tasks'),
       email_action: fd.has('email_action'), digest: fd.has('digest'), quiet: fd.has('quiet'), browser: fd.has('browser'),
       ...(form.querySelector('[name=slack_dm]') ? { slack_dm: fd.has('slack_dm') } : {}),
       digest_hour: Number(fd.get('digest_hour')), quiet_start: Number(fd.get('quiet_start')), quiet_end: Number(fd.get('quiet_end')), tz: fd.get('tz'),
@@ -131,17 +135,25 @@ async function ownerCard(el) {
 
 export function renderHelp(main) {
   const keys = [['Q', 'New task, from anywhere'], [`${modKey} K`, 'Search, go anywhere, or create'], ['/', 'Filter the tasks on this page'], ['G then I', 'Inbox'], ['G then M', 'My Tasks'], ['?', 'This help'], ['Esc', 'Close the task or dialog'],
-    ['Space', 'On a card: pick it up. Then arrow keys to move, Space to drop, Esc to cancel'], ['Enter', 'On a card: open it'], [`${modKey} Enter`, 'Send a comment'],
+    ['G then B', 'My board'], ['Space', 'On a card: pick it up. Then arrow keys to move, Space to drop, Esc to cancel'], ['Enter', 'On a card: open it'], [`${modKey} Enter`, 'Send a comment'],
     ['Shift click', 'In List or Board: select a range of tasks'], [`${modKey} click`, 'On a card: add it to the selection'], ['Esc', 'With tasks selected: clear the selection']];
   render(main, html`<header class="page-head"><p class="eyebrow">Help</p><h1 id="page-title" tabindex="-1">How Yondr Tasks works</h1>
     <p class="lede">Simple by default. A few minutes here and you’ll know it all.</p></header>
   <div class="help">
     <section class="card-sec"><h2>The basics</h2><ol class="steps">
       <li><b>My Tasks</b> is your home: everything assigned to you, in every project, by day.</li>
+      <li><b>My board</b> is your own board, apart from any project: only you can see it. See below.</li>
       <li><b>Projects</b> hold the work for one thing: a campaign, an event, a newsletter. See a project as a <b>Board</b>, a <b>List</b>, a <b>Calendar</b> or a <b>Timeline</b>; it’s the same tasks each time.</li>
       <li><b>Drag</b> cards to move them: across columns on the board, to another day on the calendar, along the timeline. On a phone, press and hold first. With a keyboard: Space, arrows, Space.</li>
       <li><b>Open a task</b> to add details: dates, who’s on it, a checklist, files, and comments. Type <b>@</b> to mention someone.</li>
       <li>The <b>Inbox</b> tells you only what needs you. Email comes only when something needs you and you haven’t seen it here.</li></ol></section>
+    <section class="card-sec" id="my-board"><h2>My board</h2><ul class="steps">
+      <li><b>Only you can see it</b>: not your manager, not workspace admins, not app owners. It isn’t a project and isn’t listed with them.</li>
+      <li>Three columns to start, <b>To do</b>, <b>Doing</b> and <b>Done</b>. Rename them, add your own, or move them left and right from each column’s ⋯ menu.</li>
+      <li><b>Drag</b> cards between columns (on a phone, press and hold; with a keyboard, Space, arrows, Space). A card dragged to <b>Done</b> is done, and a task you tick off anywhere moves to Done.</li>
+      <li>Cards have a due date, a priority, a checklist and notes. There’s no assignee: they’re always yours. No comments either: it’s just for you.</li>
+      <li><b>My Tasks</b> lists them too, tagged “My board”, by date. Don’t want that? Turn it off in Settings or the board’s ⋯ menu.</li>
+      <li>Ready to share one? Open it, ⋯ → <b>Move to a project</b>. It becomes a normal project task. Project tasks never move onto your board.</li></ul></section>
     <section class="card-sec"><h2>Team views</h2><ul class="steps">
       <li><b>Workload</b>: everyone’s open work for this week and the next three, against their weekly capacity. Drag a task to someone with room (or use its ⋯ menu). Give tasks an <b>effort</b> (S, M, L, XL) for a truer picture.</li>
       <li><b>Content calendar</b>: everything due or going live, across your projects. Give a task a <b>go-live date</b> and a <b>channel</b> to see it there. Filter by vertical, region, channel or project; colour by project or channel.</li>
@@ -177,7 +189,7 @@ export async function renderTaskQuery(main, { title, query, openTask, filterId =
     <p class="lede">${r.tasks.length} ${r.tasks.length === 1 ? 'task' : 'tasks'}</p></header>
   ${r.tasks.length ? html`<ul class="mt-list">${r.tasks.map((t) => { const p = proj.get(t.project_id); return html`<li class="mt-row${t.completed_at ? ' done' : ''}">${completeBtn(t, { disabled: true })}
     <button type="button" class="mt-title" data-open="${t.id}">${t.title}</button><span class="mt-meta">${tagChips(t.tags, 2)}${priorityPill(t.priority)}
-    ${p ? html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.is_personal ? 'My own' : p.name}</span></a>` : ''}${dueChip(t)}</span></li>`; })}</ul>`
+    ${p ? (p.is_personal ? html`<a class="proj-chip mine" href="/board" data-link>${icon('lock', 11)}<span>My board</span></a>` : html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.name}</span></a>`) : ''}${dueChip(t)}</span></li>`; })}</ul>`
     : html`<div class="empty"><h2>Nothing matches</h2><p>Try another filter, or clear it.</p></div>`}`);
   main.onclick = async (e) => {
     const o = e.target.closest('[data-open]');

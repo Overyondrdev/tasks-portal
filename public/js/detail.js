@@ -127,6 +127,9 @@ export function closeTask({ silent = false } = {}) {
 }
 
 const canEdit = () => d && ['edit', 'manage'].includes(d.project.level) && !d.task.trashed_at;
+/** A task on My board (or an older personal list): always yours, so no assignee, comments, followers or dependencies. */
+const mineOnly = () => d && d.project.is_personal;
+const BOARD_HIDES = ['effort', 'live', 'channel', 'deps', 'follow'];
 
 // ---------------------------------------------------------------- drawing
 
@@ -156,9 +159,11 @@ function draw({ focusTitle = false, keep = true } = {}) {
   const openBlockers = d.blocked_by.filter((b) => !b.done);
   const projTasks = ctxProject.tasks;
   const show = (key, has) => has || shown.has(key);
-  const opt = Object.fromEntries(OPTIONAL.map((o) => [o.key, show(o.key, o.has(t))]));
-  const cfs = (d.fields || []).map((f) => ({ f, on: show(`cf:${f.id}`, (t.fields || {})[f.id] != null && (t.fields || {})[f.id] !== '' && !(Array.isArray((t.fields || {})[f.id]) && !(t.fields || {})[f.id].length)) }));
-  const hidden = edit ? [...OPTIONAL.filter((o) => !opt[o.key]).map((o) => ({ key: o.key, label: o.label })), ...cfs.filter((c) => !c.on).map((c) => ({ key: `cf:${c.f.id}`, label: c.f.name }))] : [];
+  const mine = mineOnly();
+  const optional = mine ? OPTIONAL.filter((o) => !BOARD_HIDES.includes(o.key)) : OPTIONAL;
+  const opt = Object.fromEntries(OPTIONAL.map((o) => [o.key, optional.includes(o) && show(o.key, o.has(t))]));
+  const cfs = (mine ? [] : d.fields || []).map((f) => ({ f, on: show(`cf:${f.id}`, (t.fields || {})[f.id] != null && (t.fields || {})[f.id] !== '' && !(Array.isArray((t.fields || {})[f.id]) && !(t.fields || {})[f.id].length)) }));
+  const hidden = edit ? [...optional.filter((o) => !opt[o.key]).map((o) => ({ key: o.key, label: o.label })), ...cfs.filter((c) => !c.on).map((c) => ({ key: `cf:${c.f.id}`, label: c.f.name }))] : [];
   const comments = d.comments.length;
   render(pane, html`
   <header class="pane-head">
@@ -166,14 +171,14 @@ function draw({ focusTitle = false, keep = true } = {}) {
     ${edit || t.completed_at ? html`<button type="button" class="btn sm done-toggle${t.completed_at ? ' is-done' : ''}" data-toggle-done ${!edit ? raw('disabled') : ''} aria-pressed="${t.completed_at ? 'true' : 'false'}">${icon('check', 16)}<span>${t.completed_at ? 'Done' : 'Mark done'}</span></button>` : html`<span></span>`}
     <span class="pane-tools">
       ${edit ? html`<label class="icon-btn ghost" for="d-file" title="Attach a file">${icon('paperclip', 18)}<span class="sr">Attach a file</span></label><input id="d-file" class="sr" type="file" multiple data-file />` : ''}
-      <button type="button" class="icon-btn ghost" data-follow aria-pressed="${d.following ? 'true' : 'false'}" aria-label="${d.following ? 'Following: you get replies. Stop following' : 'Follow: get replies and changes'}" title="${d.following ? 'Following' : 'Follow'}">${icon(d.following ? 'bell-on' : 'bell', 18)}</button>
+      ${mine ? '' : html`<button type="button" class="icon-btn ghost" data-follow aria-pressed="${d.following ? 'true' : 'false'}" aria-label="${d.following ? 'Following: you get replies. Stop following' : 'Follow: get replies and changes'}" title="${d.following ? 'Following' : 'Follow'}">${icon(d.following ? 'bell-on' : 'bell', 18)}</button>`}
       <button type="button" class="icon-btn ghost" data-copy aria-label="Copy link to this task" title="Copy link">${icon('link', 18)}</button>
       <span class="menu"><button type="button" class="icon-btn ghost" data-more aria-label="More task actions" aria-haspopup="true" aria-expanded="false">${icon('more', 18)}</button></span>
       <button type="button" class="icon-btn ghost pane-x" data-close aria-label="Close task" title="Close (Esc)">${icon('x', 18)}</button>
     </span>
   </header>
   <div class="pane-body">
-    <p class="crumbs"><a href="/p/${d.project.id}" data-link>${d.project.is_personal ? 'My own tasks' : d.project.name}</a>${d.parent ? html`<span aria-hidden="true"> › </span><button type="button" class="linkish" data-open-task="${d.parent.id}">${d.parent.title}</button>` : ''}</p>
+    <p class="crumbs">${mine ? html`<a href="/board" data-link>${icon('lock', 12)} My board</a>` : html`<a href="/p/${d.project.id}" data-link>${d.project.name}</a>`}${d.parent ? html`<span aria-hidden="true"> › </span><button type="button" class="linkish" data-open-task="${d.parent.id}">${d.parent.title}</button>` : ''}</p>
     ${t.trashed_at ? html`<p class="banner warn">This task is in the trash. ${['edit', 'manage'].includes(d.project.level) ? html`<button type="button" class="linkish" data-restore>Restore it</button>` : ''}</p>` : ''}
     ${openBlockers.length && !t.completed_at ? html`<p class="banner warn">${icon('block', 14)} Waiting for ${openBlockers.length === 1 ? `“${openBlockers[0].title}”` : `${openBlockers.length} tasks`}.</p>` : ''}
     <p class="pane-flash" role="status" data-flash></p>
@@ -183,15 +188,15 @@ function draw({ focusTitle = false, keep = true } = {}) {
     ${t.completed_at ? html`<p class="done-note">${icon('check', 14)} Done by ${nameOf(t.completed_by)} ${fmtAgo(t.completed_at)}</p>` : ''}
 
     <div class="props" role="group" aria-label="Task details">
-      ${prop('Status', 'd-status', edit ? html`<span class="st-dot st-${t.status}" aria-hidden="true"></span><select id="d-status" class="input sel bare" data-field="status">${STATUSES.map((s) => html`<option value="${s}" ${t.status === s ? raw('selected') : ''}>${STATUS_LABEL[s]}</option>`)}</select>` : html`<span class="st-dot st-${t.status}" aria-hidden="true"></span>${STATUS_LABEL[t.status]}`)}
-      ${prop('Assignee', 'd-assignee', edit ? html`<div class="assignee">${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}
+      ${mine ? '' : prop('Status', 'd-status', edit ? html`<span class="st-dot st-${t.status}" aria-hidden="true"></span><select id="d-status" class="input sel bare" data-field="status">${STATUSES.map((s) => html`<option value="${s}" ${t.status === s ? raw('selected') : ''}>${STATUS_LABEL[s]}</option>`)}</select>` : html`<span class="st-dot st-${t.status}" aria-hidden="true"></span>${STATUS_LABEL[t.status]}`)}
+      ${mine ? '' : prop('Assignee', 'd-assignee', edit ? html`<div class="assignee">${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}
         <input id="d-assignee" class="input bare" type="email" data-people data-pick="assignee" placeholder="${t.assignee ? nameOf(t.assignee) : 'No one'}" value="" autocomplete="off" aria-describedby="d-assignee-now" />
         <span id="d-assignee-now" class="sr">${t.assignee ? `Assigned to ${nameOf(t.assignee)}` : 'No one'}</span>
         ${!t.assignee ? html`<button type="button" class="chip-btn" data-assign-me>Me</button>` : html`<button type="button" class="icon-btn xs" data-unassign aria-label="Remove the assignee">${icon('x', 14)}</button>`}</div>` : html`${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}<span>${t.assignee ? nameOf(t.assignee) : 'No one'}</span>`)}
       ${prop('Due date', 'd-due', edit ? html`<input id="d-due" class="input date bare${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}${t.due_date ? '' : ' no-date'}" type="date" data-field="due_date" value="${t.due_date || ''}" />
         ${t.due_date ? '' : html`<button type="button" class="chip-btn" data-due="0">Today</button><button type="button" class="chip-btn" data-due="1">Tomorrow</button>`}` : dueChip(t, { empty: true }))}
       ${prop('Priority', 'd-priority', edit ? html`<select id="d-priority" class="input sel bare pr-${t.priority}" data-field="priority">${PRIORITIES.map((p) => html`<option value="${p}" ${t.priority === p ? raw('selected') : ''}>${PRIORITY_LABEL[p]}</option>`)}</select>` : PRIORITY_LABEL[t.priority])}
-      ${!t.parent_id && ctxProject.sections.length > 1 ? prop('Section', 'd-section', edit ? html`<select id="d-section" class="input sel bare" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : (ctxProject.sections.find((s) => s.id === t.section_id) || {}).name || '—') : ''}
+      ${!t.parent_id && (ctxProject.sections.length > 1 || (mine && ctxProject.sections.length)) ? prop(mine ? 'Column' : 'Section', 'd-section', edit ? html`<select id="d-section" class="input sel bare" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : (ctxProject.sections.find((s) => s.id === t.section_id) || {}).name || '—') : ''}
       ${opt.start ? prop('Start date', 'd-start', edit ? html`<input id="d-start" class="input date bare" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—') : ''}
       ${opt.effort ? prop('Effort', 'd-effort', edit ? html`<select id="d-effort" class="input sel bare" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized')) : ''}
       ${opt.live ? prop('Go-live', 'd-live', edit ? html`<input id="d-live" class="input date bare" type="date" data-field="publish_date" value="${t.publish_date || ''}" />` : t.publish_date || '—') : ''}
@@ -209,23 +214,23 @@ function draw({ focusTitle = false, keep = true } = {}) {
       ${hidden.length ? html`<div class="prop wide add-prop-row"><span class="menu"><button type="button" class="chip-btn add-prop" data-add-prop aria-haspopup="true" aria-expanded="false">${icon('plus', 14)}<span>Add field</span></button></span></div>` : ''}
     </div>
 
-    ${genericLinks().length ? html`<section class="pane-sec" aria-labelledby="h-links"><div class="sec-head"><h3 id="h-links">Linked</h3><span class="count-pill">${genericLinks().length}</span></div>
+    ${!mine && genericLinks().length ? html`<section class="pane-sec" aria-labelledby="h-links"><div class="sec-head"><h3 id="h-links">Linked</h3><span class="count-pill">${genericLinks().length}</span></div>
       <ul class="links">${genericLinks().map((l) => html`<li><span class="lk-type">${LINK_LABEL[l.type] || l.type}</span><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title}<span class="sr"> (opens in a new tab)</span>${icon('external', 13)}</a>
         ${l.status ? html`<span class="lk-status">${l.status}</span>` : ''}${edit ? html`<button type="button" class="icon-btn xs" data-unlink="${l.id}" aria-label="Remove the link to ${l.title}">${icon('x', 12)}</button>` : ''}</li>`)}</ul></section>` : ''}
 
-    <section class="pane-sec desc" aria-labelledby="h-desc"><div class="sec-head"><h3 id="h-desc">Description</h3>${edit && !pane.dataset.editingDesc && t.description ? html`<button type="button" class="linkish small" data-edit-desc>Edit</button>` : ''}</div>
+    <section class="pane-sec desc" aria-labelledby="h-desc"><div class="sec-head"><h3 id="h-desc">${mine ? 'Notes' : 'Description'}</h3>${edit && !pane.dataset.editingDesc && t.description ? html`<button type="button" class="linkish small" data-edit-desc>Edit</button>` : ''}</div>
       ${pane.dataset.editingDesc ? html`<form data-form="desc"><div class="rt-bar" role="toolbar" aria-label="Formatting">
           <button type="button" class="icon-btn xs" data-fmt="bold" aria-label="Bold">${icon('bold', 14)}</button>
           <button type="button" class="icon-btn xs" data-fmt="list" aria-label="Bulleted list">${icon('list', 14)}</button>
           <button type="button" class="icon-btn xs" data-fmt="num" aria-label="Numbered list">${icon('numbered', 14)}</button>
           <button type="button" class="icon-btn xs" data-fmt="link" aria-label="Link">${icon('link', 14)}</button></div>
-        <label class="sr" for="d-desc">Description</label><textarea id="d-desc" class="input" rows="6" maxlength="20000">${t.description}</textarea>
+        <label class="sr" for="d-desc">${mine ? 'Notes' : 'Description'}</label><textarea id="d-desc" class="input" rows="6" maxlength="20000">${t.description}</textarea>
         <p class="hint">**bold**, *italic*, “- ” for a list, and links.</p>
         <div class="row-end"><button type="button" class="btn sm" data-cancel-desc>Cancel</button><button class="btn sm primary">Save</button></div></form>`
-      : t.description ? html`<div class="rich">${raw(renderRich(t.description, nameOf))}</div>` : edit ? html`<button type="button" class="desc-empty" data-edit-desc>Add the details people need: the goal, links, who to ask…</button>` : html`<p class="muted small">No description.</p>`}
+      : t.description ? html`<div class="rich">${raw(renderRich(t.description, nameOf))}</div>` : edit ? html`<button type="button" class="desc-empty" data-edit-desc>${mine ? 'Add notes: links, ideas, what “done” looks like…' : 'Add the details people need: the goal, links, who to ask…'}</button>` : html`<p class="muted small">No description.</p>`}
     </section>
 
-    ${t.parent_id ? '' : html`<section class="pane-sec" aria-labelledby="h-sub"><div class="sec-head"><h3 id="h-sub">Subtasks</h3>${d.subtasks.length ? html`<span class="count-pill">${d.subtasks.filter((s) => s.completed_at).length}/${d.subtasks.length}</span>` : ''}</div>
+    ${t.parent_id || (mine && !d.subtasks.length) ? '' : html`<section class="pane-sec" aria-labelledby="h-sub"><div class="sec-head"><h3 id="h-sub">Subtasks</h3>${d.subtasks.length ? html`<span class="count-pill">${d.subtasks.filter((s) => s.completed_at).length}/${d.subtasks.length}</span>` : ''}</div>
       ${d.subtasks.length ? html`<ul class="subs">${d.subtasks.map((s) => html`<li class="${s.completed_at ? 'done' : ''}">${completeBtn(s, { disabled: !edit })}<button type="button" class="linkish sub-title" data-open-task="${s.id}">${s.title}</button>${dueChip(s)}${s.assignee ? avatar(s.assignee, { size: 'sm' }) : ''}</li>`)}</ul>` : ''}
       ${edit ? html`<form data-form="sub" class="inline-form add-line">${icon('plus', 16)}<label class="sr" for="d-sub">Add a subtask</label><input id="d-sub" class="input bare" placeholder="Add subtask" maxlength="300" autocomplete="off" /></form>` : d.subtasks.length ? '' : html`<p class="muted small">None.</p>`}
     </section>`}
@@ -242,9 +247,9 @@ function draw({ focusTitle = false, keep = true } = {}) {
         <span class="file-meta"><a href="/files/${a.id}${/^image\/|pdf/.test(a.content_type) ? '' : '?download'}" target="_blank" rel="noopener">${a.name}</a><small>${fmtSize(a.size)} · ${nameOf(a.uploaded_by).split(' ')[0]} · ${fmtAgo(a.created_at)}</small></span>
         ${edit ? html`<button type="button" class="icon-btn xs" data-unfile="${a.id}" aria-label="Remove ${a.name}">${icon('x', 12)}</button>` : ''}</li>`)}</ul></section>` : ''}
 
-    ${assetsSlot()}
+    ${mine ? html`<p class="hint mine-note">${icon('lock', 12)} Only you can see this task. Move it into a project (⋯ menu) to share it.</p>` : assetsSlot()}
 
-    <section class="pane-sec feed" aria-labelledby="h-feed"><div class="sec-head"><h3 id="h-feed" class="sr">Comments and activity</h3>
+    ${mine ? '' : html`<section class="pane-sec feed" aria-labelledby="h-feed"><div class="sec-head"><h3 id="h-feed" class="sr">Comments and activity</h3>
       <span class="seg sm" role="group" aria-label="Show">
         <button type="button" class="seg-btn" data-feed="comments" aria-pressed="${feedMode === 'comments' ? 'true' : 'false'}">Comments${comments ? ` ${comments}` : ''}</button>
         <button type="button" class="seg-btn" data-feed="all" aria-pressed="${feedMode === 'all' ? 'true' : 'false'}">All activity</button></span>
@@ -256,7 +261,7 @@ function draw({ focusTitle = false, keep = true } = {}) {
         <div class="mention-wrap"><textarea id="d-comment" class="input" rows="2" maxlength="10000" placeholder="Comment, or @mention someone" aria-describedby="d-comment-hint"></textarea>
         <ul class="mention-list" role="listbox" id="mention-list" hidden></ul></div>
         <div class="row-end"><span class="hint" id="d-comment-hint">${navigator.platform && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter to send</span><button class="btn sm primary">Comment</button></div></form>`}
-    </section>
+    </section>`}
   </div>`);
   const ta = pane.querySelector('#d-title');
   if (ta) autoGrow(ta);
@@ -313,6 +318,30 @@ function commentItem(c) {
 }
 const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; }
+
+/** My board → a project: the card becomes a normal task there (the team can see it; it stays assigned to you). */
+function moveToProjectDialog() {
+  const t = d.task;
+  const projects = ((state.ws && state.ws.projects) || []).filter((p) => !p.is_personal && !p.archived_at && ['edit', 'manage'].includes(p.level));
+  if (!projects.length) { toast('There’s no project you can add tasks to yet.', { error: true }); return; }
+  const { el, close } = dialog({ title: 'Move to a project', body: html`<form data-f>
+    <div class="field"><label for="mv-proj">Project</label><select id="mv-proj" class="input sel" required>${projects.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select></div>
+    <p class="hint">It leaves your board and becomes a task in that project: its people can see it, and it stays assigned to you.</p>
+    <div class="dlg-foot"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Move</button></div></form>` });
+  el.querySelector('[data-cancel]').addEventListener('click', close);
+  el.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pid = el.querySelector('#mv-proj').value;
+    const name = (projects.find((p) => p.id === pid) || {}).name || 'the project';
+    try {
+      const r = await api(`tasks/${t.id}/move`, { method: 'POST', body: { project_id: pid } });
+      close();
+      closeTask();
+      changed('task-moved', r.task);
+      toast(`Moved to ${name}.`, { action: { label: 'Open', run: () => location.assign(`/p/${pid}?task=${t.id}`) } });
+    } catch (err) { toast(err.message, { error: true }); }
+  });
+}
 
 // ---------------------------------------------------------------- saving
 
@@ -383,6 +412,7 @@ async function onClick(e) {
   const more = b('[data-more]');
   if (more) {
     return popMenu(more, [
+      canEdit() && mineOnly() && !d.task.parent_id && { label: 'Move to a project…', run: () => moveToProjectDialog() },
       canEdit() && { label: 'Move to trash', danger: true, run: async () => {
         const t = d.task;
         await api(`tasks/${t.id}/trash`, { method: 'POST' });

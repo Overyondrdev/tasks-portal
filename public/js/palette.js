@@ -12,7 +12,7 @@ export function quickAdd({ projectId = null, title = '', go } = {}) {
   const { el, close } = dialog({ title: 'New task', body: html`<form data-qa>
     <div class="field"><label for="qd-title">Task</label><input id="qd-title" class="input lg" maxlength="300" required autocomplete="off" value="${title}"
       placeholder="e.g. Book the venue next fri #events !high" aria-describedby="qd-preview" /><p id="qd-preview" class="qa-preview" aria-live="polite"></p></div>
-    <div class="row2"><div class="field"><label for="qd-project">Project</label><select id="qd-project" class="input sel"><option value="">My own tasks (just me)</option>
+    <div class="row2"><div class="field"><label for="qd-project">Project</label><select id="qd-project" class="input sel"><option value="">My board (just me)</option>
       ${projects.map((p) => html`<option value="${p.id}" ${p.id === projectId ? 'selected' : ''}>${p.name}</option>`)}</select></div>
     <div class="field"><label for="qd-due">Due date</label><input id="qd-due" class="input" type="date" /></div></div>
     <div class="field"><label for="qd-assignee">Assignee</label><input id="qd-assignee" class="input" type="email" data-people placeholder="Me (type a name to choose someone else)" autocomplete="off" /></div>
@@ -76,6 +76,7 @@ export function palette({ go }) {
   const projects = () => (state.ws ? state.ws.projects : []).filter((p) => !p.archived_at);
   const base = () => [
     { group: 'Go to', label: 'My Tasks', icon: 'home', run: () => go('/my') },
+    { group: 'Go to', label: 'My board', icon: 'board', hint: 'G B', run: () => go('/board') },
     { group: 'Go to', label: 'Inbox', icon: 'inbox', run: () => go('/inbox') },
     ...projects().map((p) => ({ group: 'Projects', label: p.name, dot: p.color, run: () => go(`/p/${p.id}`) })),
     { group: 'Do', label: 'New task', icon: 'plus', hint: 'Q', run: () => changed('quick-add') },
@@ -113,7 +114,7 @@ export function palette({ go }) {
     try {
       const r = await api(`search?q=${encodeURIComponent(q)}`);
       if (my !== seq) return;
-      const pname = new Map((r.task_projects || []).map((p) => [p.id, p.is_personal ? 'My own tasks' : p.name]));
+      const pname = new Map((r.task_projects || []).map((p) => [p.id, p.is_personal ? 'My board' : p.name]));
       const tasks = r.tasks.slice(0, 8).map((t) => ({ group: 'Tasks', label: t.title, sub: `${pname.get(t.project_id) || ''}${t.completed_at ? ' · done' : ''}`, icon: t.completed_at ? 'check' : 'dot', run: () => go(`/t/${t.id}`) }));
       items = [...matches.filter((m) => m.group !== 'Projects'), ...r.projects.map((p) => ({ group: 'Projects', label: p.name, dot: p.color, sub: p.archived ? 'archived' : '', run: () => go(`/p/${p.id}`) })), ...tasks, ...create];
       draw();

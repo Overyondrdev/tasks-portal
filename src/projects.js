@@ -230,6 +230,8 @@ async function instantiate(env, user, projectId, tpl, start) {
 export async function updateProject(env, user, id, b) {
   const boardOnly = Object.keys(b).every((k) => k === 'board_by' || k === 'default_view');
   const { project } = await projectAccess(env, user, id, boardOnly ? 'edit' : 'manage');
+  // My board is not a project: its name, privacy and columns-by-section are fixed (its columns are its sections).
+  if (project.is_personal) throw bad('Your board’s settings are fixed. Rename or add columns on the board itself.');
   const set = {};
   if ('name' in b) { const n = str(b.name, 120); if (!n) throw bad('Name the project.'); set.name = n; }
   if ('description' in b) set.description = str(b.description, 4000);
@@ -248,7 +250,6 @@ export async function updateProject(env, user, id, b) {
     set.status_day = d;
   }
   if (b.owner && b.owner_name) await rememberPeople(env, [{ email: set.owner_email, name: b.owner_name }]);
-  if (project.is_personal && ('privacy' in set)) delete set.privacy;
   const cols = Object.keys(set);
   if (!cols.length) return { ok: true };
   await env.DB.prepare(`UPDATE projects SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).bind(...cols.map((c) => set[c]), nowIso(), id).run();
@@ -276,6 +277,7 @@ export async function projectState(env, user, id, action) {
 /** Save a project as a template in its workspace (a copy: sections, top-level tasks, checklists, relative dates). */
 export async function saveAsTemplate(env, user, id, b) {
   const { project } = await projectAccess(env, user, id, 'manage');
+  if (project.is_personal) throw bad('Your board is just for you: it can’t become a template.');
   const tplId = newId();
   const ts = nowIso();
   const name = str(b.name, 120) || `${project.name} (template)`;

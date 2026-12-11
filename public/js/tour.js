@@ -1,10 +1,11 @@
-// The six-step tour, shown once on a first visit (and from Help or Settings). Each step points at the real control.
+// The seven-step tour, shown once on a first visit (and from Help or Settings). Each step points at the real control.
 // Escape or Skip ends it, and so does a click anywhere else or going to another page: it never blocks the app.
 // Focus stays in the step card, and goes back to the page at the end.
 import { html, local, modKey, render, state } from './core.js';
 
 const STEPS = [
   { sel: '[data-nav="my"]', title: 'Your day starts here', text: 'My Tasks shows everything assigned to you, in every project: overdue, today, the next 7 days, later.' },
+  { sel: '[data-nav="board"]', title: 'Your own board', text: 'My board is just for you: your own to-dos in To do, Doing and Done, apart from any project. Nobody else can see it.' },
   { sel: '[data-quick-add]', title: 'Add a task in a second', text: 'Press Q anywhere. Type it as you’d say it: “Send the deck fri #sales”. The date and tag are picked out for you.' },
   { sel: '[data-nav-projects]', title: 'Projects, your way', text: 'Open a project as a Board, a List, a Calendar or a Timeline. Drag cards to move them; on a phone, press and hold.' },
   { sel: '[data-nav-team]', title: 'The whole team’s work', text: 'Content calendar: everything going out. Workload: who has room this week. Portfolio: how every project is doing.' },

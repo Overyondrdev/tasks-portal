@@ -23,6 +23,7 @@ people, the sample workspace and the role tools.
 | `src/http.js` | CSRF rule (`X-Yondr-Tasks: 1` + own Origin; Ops and Marketing Requests on one path each), JSON helpers |
 | `src/auth.js`, `src/access.js` | Who is signed in (`DEV_EMAIL` on localhost only); app, workspace and project roles, enforced here |
 | `src/tasks.js` | Tasks: create, change, move (fractional ranks), complete, recurring, subtasks, checklist, followers, dependencies, My Tasks, filters, search |
+| `src/myboard.js`, `src/board-demo.js` | My board: each person's own private board (made once on the first visit, concurrency-safe; its rules: always theirs, Done column = done); the fictional people's demo to-dos (staging only) |
 | `src/projects.js`, `src/templates.js` | Workspaces, projects, members, sections, templates, trash |
 | `src/comments.js` | Comments, @mentions, reactions, attachments (private R2) |
 | `src/inbox.js`, `src/prefs.js` | The Inbox (bundled, no duplicates), per-person alert settings and quiet hours |
@@ -55,7 +56,15 @@ people, the sample workspace and the role tools.
   `POST /slack/commands|interactivity` and `GET /cal/<secret>.ics` (both 404 until switched on). Pages → 302 to the Yondr
   sign-in, API → 401. No Cloudflare Access. `workers_dev` and `preview_urls` are false.
 - **Roles** (docs/SPEC.md "Roles"): app owner/admin; workspace owner/admin/member/guest; project admin/member/viewer;
-  private projects; a personal list per person. Can't see it = 404.
+  private projects; **My board**, each person's own private board (only its owner can open it: not admins, not app
+  owners). Can't see it = 404.
+- **My board** (docs/SPEC.md "My board"): `/board` in the sidebar under My Tasks. Made on the first visit (`GET /api/me`
+  or `GET /api/board`), once even when two visits race (`personal_boards`, claimed with `INSERT OR IGNORE`). An earlier
+  personal list (My Tasks quick add) becomes the board. Columns To do / Doing / Done, renamed, added and reordered by
+  its owner; a card in Done is done. Always its owner's (no assignee, comments, collaborators or dependencies, enforced
+  in the Worker). Listed in My Tasks with a "My board" tag (setting `board_in_my_tasks`, on by default), in its owner's
+  Workload row and Content calendar only. A card can move into a project; project tasks never move onto a board. Not a
+  project: not in project lists, the Portfolio, templates, automations, custom fields or the Requests link.
 - **Alerts** (docs/SPEC.md "Alerts"): the Inbox is the single place; email only for "action needed" items still unread
   after 10 minutes and outside quiet hours; optional daily digest; browser notifications opt-in.
 - **Background jobs** (one cron, production; API requests as a backstop on staging): due alerts, emails/Slack DMs,
@@ -127,6 +136,19 @@ one over service bindings: it is opt-in (`E2E_DEMO=1`, header `X-Staging-Scope: 
 The same pattern fits the other twins: a second D1 bound only in `env.staging`, chosen per request by the CI key, and a
 reset that only ever touches that database.
 
+**The Marketing Requests twin's projects** (staging only; production ignores all of it, `test/staging-requests.test.js`).
+That twin has one database for its demo and its tests, and calls in over its binding (`RequestsLink`), so:
+- while its database holds its end-to-end tests' data it sends `X-Staging-Scope: e2e`, and those projects go to
+  `DB_E2E` (`requestsLinkEnv`; honoured only on the binding, never from the internet);
+- each reseed of its demo makes the same demo requests again with new link ids: a new link id whose title already has a
+  request project here takes that project over (`reuseDemoProject`; the sample's own booth kit is preferred), so a
+  reseed never adds projects;
+- after a reseed it sends the link ids it still has (`POST /link/staging/requests-demo { keep }`, binding only), and the
+  request projects it no longer has are removed with everything under them (`tidyRequestProjects`);
+- **Tidy Marketing Requests projects** on `/__staging/flows` (owners) keeps the newest project of each title and drops
+  the tests' ("E2E …"); `POST /__staging/requests-tidy` does the same with a CI key (`X-Staging-Scope: demo` for the
+  demo; optional `{ keep: [link_id] }`). Our own projects and the sample are never touched.
+
 **Role bar and walkthrough** (like the Marketing Requests twin). Owners signed in with their own account (the staging
 `OWNER_EMAILS` secret) get a bar at the top of every page: **Marketing lead** (Lee Lead, workspace owner), **Designer**
 (Dana Designer, member), **Copywriter** (Casey Copy, member), **Requester** (Sam Requester, follows the project made from
@@ -141,7 +163,8 @@ role that switch the role and open the right screen, the cross-tool flow with th
 
 **Sample workspace** (`src/sample.js`): seven projects in different states (a campaign At risk, a launch Off track, a
 content calendar On track, an event, a private project, a project made from a Marketing Requests request with its brief,
-and an archived one), automations on, custom fields, timeline dependencies, Dana over capacity in Workload, go-live dates
+and an archived one), every fictional person's **My board** with a few of their own to-dos (`src/board-demo.js`; also
+seeded the first time a fictional person opens their board on a demo that was never reset), automations on, custom fields, timeline dependencies, Dana over capacity in Workload, go-live dates
 and channels on the Content calendar, comments with @mentions in people's Inboxes, the Asset Library twin's draft
 (`smpflyerdraft`, In review) linked to a design task, and Settings → Integrations pointing Requests at the workspace. The
 library reads linked assets as the person, and it knows real people, not this twin's fictional ones: the asset's live
@@ -188,7 +211,7 @@ workspace and the Settings → Integrations defaults (`src/firstrun.js`). The st
 `GET projects/:id/changes?since=` · `POST projects/:id/sections` · `PATCH sections/:id` · `POST tasks` ·
 `GET tasks?assignee=&due=&priority=&tag=&status=&done=&text=` · `GET|PATCH tasks/:id` · `POST tasks/:id/(complete|trash|restore|followers|deps|checklist|comments|attachments)` ·
 `PATCH checklist/:id` · `PATCH comments/:id` · `POST comments/:id/reactions` · `POST attachments/:id/trash` ·
-`GET my-tasks` · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
+`GET my-tasks` · `GET board` (My board, made on the first visit) · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
 `POST inbox/:id/unread` · `POST inbox/archive` · `GET|POST filters` · `POST filters/:id/archive` ·
 `POST integrations/requests` · `GET ops/health` (token) · `GET|PUT ops/roles` (app owners, from Ops).
 
