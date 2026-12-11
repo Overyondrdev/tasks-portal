@@ -107,6 +107,7 @@ test('My Tasks lists the board’s cards, tagged My board (a setting, on by defa
   // Turned off (board menu): My Tasks no longer lists them.
   await page.getByRole('button', { name: 'Board actions' }).click();
   await page.getByRole('menuitem', { name: 'Stop listing these in My Tasks' }).click();
+  await expect(page.getByText('My Tasks no longer lists your board’s tasks.')).toBeVisible(); // saved
   await page.goto('/my');
   await settle(page);
   await expect(page.locator('.mt-row', { hasText: 'Collect quotes for the case study' })).toHaveCount(0);

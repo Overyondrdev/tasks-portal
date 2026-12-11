@@ -2,11 +2,10 @@
 // (src/myboard.js ensureBoard: on the staging reset's sample, or the first visit to an existing demo, which is never
 // reset for it). Production and real people never get anything here: STAGING = "1" and a fictional person
 // (./test-people.js) are both required.
-import { addChecklistItem, createTask } from './tasks.js';
 import { TEST_PEOPLE, testPerson } from './test-people.js';
 import { addDays, todayIn } from '../public/js/dates.js';
-
-const ctx = { waitUntil() {} };
+import { rankAfter } from '../public/js/rank.js';
+import { newId, nowIso } from './util.js';
 
 // col: 0 To do · 1 Doing · 2 Done. due: days from today. Realistic, small, personal: the work around the work.
 const COMMON = [
@@ -65,12 +64,26 @@ export async function seedBoardDemo(env, user, board) {
   if (!open.length || !board.done_section_id) return;
   const cols = [open[0].id, (open[1] || open[0]).id, board.done_section_id];
   const today = todayIn('America/Los_Angeles');
-  const me = { email: person.email, name: person.name, app: person.app };
+  const ts = nowIso();
+  const email = person.email;
+  // One batch (the staging reset makes ten boards; task by task it was too slow for the e2e reset's time limit).
+  const stmts = [];
+  let rank = null;
   for (const t of [...(BY_ROLE[role] || []), ...COMMON]) {
-    const made = await createTask(env, ctx, me, {
-      project_id: board.project_id, section_id: cols[t.col], title: t.title, description: t.notes || '',
-      due_date: t.due == null ? null : addDays(today, t.due), priority: t.priority || undefined,
-    });
-    for (const text of t.checklist || []) await addChecklistItem(env, me, made.id, { text });
+    const id = newId();
+    const done = t.col === 2;
+    rank = rankAfter(rank);
+    stmts.push(env.DB.prepare(`INSERT INTO tasks (id, project_id, section_id, parent_id, title, description, assignee_email, due_date, priority, status, rank,
+      completed_at, completed_by, created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, board.project_id, cols[t.col], t.title, t.notes || '', email, t.due == null ? null : addDays(today, t.due), t.priority || 'none',
+        done ? 'done' : 'todo', rank, done ? ts : null, done ? email : null, email, ts, ts, email));
+    stmts.push(env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(id, email, email, ts));
+    stmts.push(env.DB.prepare("INSERT INTO activity (task_id, project_id, actor, action, detail, created_at) VALUES (?, ?, ?, 'created', '{}', ?)").bind(id, board.project_id, email, ts));
+    let cr = null;
+    for (const text of t.checklist || []) {
+      cr = rankAfter(cr);
+      stmts.push(env.DB.prepare('INSERT INTO checklist_items (id, task_id, text, done, rank, created_by, created_at) VALUES (?, ?, ?, 0, ?, ?, ?)').bind(newId(), id, text, cr, email, ts));
+    }
   }
+  await env.DB.batch(stmts);
 }
