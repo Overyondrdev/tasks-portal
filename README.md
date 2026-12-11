@@ -136,6 +136,19 @@ one over service bindings: it is opt-in (`E2E_DEMO=1`, header `X-Staging-Scope: 
 The same pattern fits the other twins: a second D1 bound only in `env.staging`, chosen per request by the CI key, and a
 reset that only ever touches that database.
 
+**The Marketing Requests twin's projects** (staging only; production ignores all of it, `test/staging-requests.test.js`).
+That twin has one database for its demo and its tests, and calls in over its binding (`RequestsLink`), so:
+- while its database holds its end-to-end tests' data it sends `X-Staging-Scope: e2e`, and those projects go to
+  `DB_E2E` (`requestsLinkEnv`; honoured only on the binding, never from the internet);
+- each reseed of its demo makes the same demo requests again with new link ids: a new link id whose title already has a
+  request project here takes that project over (`reuseDemoProject`; the sample's own booth kit is preferred), so a
+  reseed never adds projects;
+- after a reseed it sends the link ids it still has (`POST /link/staging/requests-demo { keep }`, binding only), and the
+  request projects it no longer has are removed with everything under them (`tidyRequestProjects`);
+- **Tidy Marketing Requests projects** on `/__staging/flows` (owners) keeps the newest project of each title and drops
+  the tests' ("E2E …"); `POST /__staging/requests-tidy` does the same with a CI key (`X-Staging-Scope: demo` for the
+  demo; optional `{ keep: [link_id] }`). Our own projects and the sample are never touched.
+
 **Role bar and walkthrough** (like the Marketing Requests twin). Owners signed in with their own account (the staging
 `OWNER_EMAILS` secret) get a bar at the top of every page: **Marketing lead** (Lee Lead, workspace owner), **Designer**
 (Dana Designer, member), **Copywriter** (Casey Copy, member), **Requester** (Sam Requester, follows the project made from
