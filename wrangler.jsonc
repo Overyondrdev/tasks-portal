@@ -35,7 +35,10 @@
     // Email (src/notify.js) through Resend: sent only when this is "on" AND the RESEND_API_KEY secret is set.
     "EMAIL_ENABLED": "on",
     "MAIL_FROM": "tasks@overyondrdev.com",
-    "MAIL_FROM_NAME": "Yondr Tasks"
+    "MAIL_FROM_NAME": "Yondr Tasks",
+    // Production first run (src/firstrun.js): the first app owner to open the app creates this workspace and points
+    // Marketing Requests at it. Runs once; never on staging.
+    "FIRST_RUN_WORKSPACE": "Marketing"
     // Secrets (npx wrangler secret put NAME; README "Secrets"): OWNER_EMAILS (comma-separated owner addresses),
     // OPS_HEALTH_TOKEN (Yondr Ops' deep check), RESEND_API_KEY (email; sending access only).
   },

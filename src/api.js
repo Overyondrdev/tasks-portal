@@ -30,6 +30,7 @@ import { feedStatus, newFeed, revokeFeed } from './ical.js';
 import { features, getAppSettings, putAppSettings } from './appsettings.js';
 import { moveTaskToProject } from './tasks.js';
 import { bad as badReq } from './http.js';
+import { firstRun } from './firstrun.js';
 
 const ROUTES = [];
 const route = (method, pattern, fn) => ROUTES.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), fn });
@@ -37,6 +38,7 @@ const route = (method, pattern, fn) => ROUTES.push({ method, re: new RegExp(`^${
 // ---- me, prefs
 route('GET', 'me', async ({ env, user }) => {
   await touchPerson(env, user);
+  await firstRun(env, user);
   const [workspaces, prefs, unread, feats] = await Promise.all([myWorkspaces(env, user), getPrefs(env, user.email), unreadCount(env, user.email), features(env)]);
   return { email: user.email, name: user.name || (await namesFor(env, [user.email])).get(user.email), app_role: user.app, workspaces, prefs, unread, reactions: REACTIONS, test: !!user.test, dev: !!user.dev, features: feats, server_time: nowIso() };
 });
