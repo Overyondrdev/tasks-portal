@@ -142,7 +142,7 @@ test('automations: switch a preset on in the dialog; it fires once and the task 
   await expect.poll(async () => { const t = await taskBy(page, spring.id, 'Write the copy'); return `${t.status} ${t.assignee}`; }).toBe(`review ${P.admin}`);
   await page.goto(`/p/${spring.id}/board?task=${copy.id}`);
   await settle(page);
-  await page.getByLabel('Show history').check();
+  await page.getByRole('button', { name: 'All activity' }).click();
   await expect(page.locator('.feed-list')).toContainText('done automatically by the rule “When all subtasks are done, move the parent task to Review”');
   await expect(page.locator('.feed-list')).toContainText('give it to the approver');
 });
@@ -207,7 +207,12 @@ test('custom fields: a List column, edited in place, and a filter under More', a
   await settle(page);
   await expect(page.locator('.links')).toContainText('Spring campaign brief');
   await expect(page.locator('.links')).toContainText('Approved');
+  // Effort isn't set on this task, so it sits behind "Add field" (empty fields stay out of the way).
+  await expect(page.getByLabel('Effort')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add field' }).click();
+  await page.getByRole('menuitem', { name: 'Effort' }).click();
   await expect(page.getByLabel('Effort')).toBeVisible();
+  await expect(page.getByLabel('Effort')).toBeFocused();
   await shot(page, 'task-panel-1440');
 });
 
