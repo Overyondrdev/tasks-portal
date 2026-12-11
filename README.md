@@ -117,6 +117,16 @@ Same code as production plus `src/staging.js` and `src/staging-roles.js`, all be
 people with a staging-only key pair; CI keys stored hash-only; owners get "Try it as someone else" at `/__staging/`.
 `E2E_TARGET=staging STAGING_TEST_SESSION_KEY=… npm run e2e:staging` runs the suite against staging.
 
+**Two databases: the demo and the tests'.** `DB` (`yondr-tasks-staging`) is the **demo** the owner and the team review;
+only an owner's **Reset the demo** resets it. `DB_E2E` (`yondr-tasks-staging-e2e`, created 11 Dec 2026) belongs to the
+end-to-end tests: every request with a CI key (`X-Staging-Key`), or a test session or owner stand-in minted with one
+(signed claim `scope: "e2e"`), runs against it (`scopedEnv` in `src/staging.js`), with its attachments under `e2e/` in
+the bucket. So `POST /__staging/reset` and every e2e run reset only the tests' own data, never the demo someone is
+looking at. The cross-tool test (`e2e/integrations.spec.mjs`) has to use the demo, because the other twins reach this
+one over service bindings: it is opt-in (`E2E_DEMO=1`, header `X-Staging-Scope: demo`) and never resets anything.
+The same pattern fits the other twins: a second D1 bound only in `env.staging`, chosen per request by the CI key, and a
+reset that only ever touches that database.
+
 **Role bar and walkthrough** (like the Marketing Requests twin). Owners signed in with their own account (the staging
 `OWNER_EMAILS` secret) get a bar at the top of every page: **Marketing lead** (Lee Lead, workspace owner), **Designer**
 (Dana Designer, member), **Copywriter** (Casey Copy, member), **Requester** (Sam Requester, follows the project made from
@@ -125,7 +135,7 @@ the whole app to that fictional person for 2 hours (the same test session as "Tr
 returns. Lee, Dana, Casey and Sam are the same fictional people as in the Marketing Requests twin, so a request
 submitted and approved there lands here with the same people. `/__staging/flows` is the walkthrough: numbered steps per
 role that switch the role and open the right screen, the cross-tool flow with the Requests and Asset Library twins, and
-**Reset the demo** (empties staging and loads the sample again). The bar's script is `/__staging/rolebar.js`, never in
+**Reset the demo** (empties the demo and loads the sample again). On phones the bar is one **View as** menu. The bar's script is `/__staging/rolebar.js`, never in
 `public/` (`npm run check`). The e2e tests stand in for an owner with the CI key (`POST /__staging/test-login
 { as_owner: true }`); locally DEV_EMAIL is the owner and the bar switches `dev_as`.
 
