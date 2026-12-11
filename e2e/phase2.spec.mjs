@@ -15,7 +15,7 @@ test.beforeAll(async () => { await reset(); });
 const taskBy = async (page, projectId, title) => (await req(page).get(`/api/projects/${projectId}`)).tasks.find((t) => t.title === title);
 
 test('workload: bars per person and week; drag a task to someone with room; the keyboard does it too', async ({ browser }) => {
-  const page = await pageAs(browser, P.owner, { viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 2 });
+  const page = await pageAs(browser, P.owner, { viewport: { width: 1280, height: 1400 }, deviceScaleFactor: 2 });
   const spring = (await projects(page))['Spring campaign'];
   await page.goto('/workload');
   await settle(page);
