@@ -15,6 +15,7 @@ export function stagingProblems(cfg) {
   if (!st) return [...p, 'env.staging is missing'];
   const sv = st.vars || {};
   if (sv.STAGING !== '1') p.push('env.staging.vars.STAGING must be "1"');
+  if ('FIRST_RUN_WORKSPACE' in sv) p.push('env.staging must not have FIRST_RUN_WORKSPACE (production first run only; staging has its sample workspace)');
   if ('DEV_EMAIL' in sv) p.push('env.staging vars must not contain DEV_EMAIL (local .dev.vars only)');
   if (!sv.STAGING_TEST_JWK) p.push('env.staging.vars.STAGING_TEST_JWK (public key) is missing: run node scripts/make-staging-key.mjs');
   else if (/"d"\s*:/.test(sv.STAGING_TEST_JWK)) p.push('env.staging.vars.STAGING_TEST_JWK must be the PUBLIC key (it has "d")');

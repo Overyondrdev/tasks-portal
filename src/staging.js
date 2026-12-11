@@ -15,6 +15,9 @@
 //   - POST /__staging/run-jobs (CI key): runs the background jobs now (due alerts, pending emails, digests).
 //   - Nothing leaves staging: every email is kept in the Outbox (/__staging/outbox) instead of being sent.
 //   - A "STAGING · test data" ribbon on every page, and [STAGING] in the tab title.
+//   - The owner's role bar and walkthrough (src/staging-roles.js): switch the whole app to a fictional person for each
+//     account type (Marketing lead, Designer, Copywriter, Requester, Manager) and back; /__staging/flows has each
+//     role's steps, the cross-tool flow with the other twins, and "Reset the demo".
 // Local development (`npm run dev` = this twin on localhost with DEV_EMAIL): the CI key is not needed, because DEV_EMAIL
 // already signs you in as anyone on your own machine; the twin's database is then the local one.
 // Staging-only tables (staging_test_keys, staging_outbox) are created here, never in production's database.
@@ -23,6 +26,7 @@ import { loadSample } from './sample.js';
 import { TEST_EMAILS, TEST_PEOPLE, testPerson } from './test-people.js';
 import { sha256Hex, trimSlashes } from './util.js';
 import { peerTestUser } from './integrations/staging-peers.js';
+import { crossToolFlow, OWNER_STAND_IN_COOKIE, ownerStandIn, ROLE_PEOPLE, ROLEBAR_CSS, ROLEBAR_JS, walkthrough } from './staging-roles.js';
 import { loginUrl, readCookie, SESSION_AUDIENCE, SESSION_ISSUER, verifySession, yondrUser } from './yondr-session.js';
 
 export const TEST_COOKIE = 'yondr_test_session';
@@ -39,7 +43,11 @@ const devLocal = (request, env) => !!env.DEV_EMAIL && /^(localhost|127\.0\.0\.1)
 export async function stagingTestUser(request, env) {
   if (!isStaging(env) || !env.STAGING_TEST_JWK) return null;
   const token = readCookie(request, TEST_COOKIE);
-  if (!token) return null;
+  if (!token) {
+    // No one being acted as: the end-to-end tests' stand-in for a real owner (CI key only), if any.
+    const owner = await ownerStandIn(request, env);
+    return owner ? { email: owner, name: TEST_PEOPLE.owner.name, test: true } : null;
+  }
   const user = await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS });
   if (!user) return peerTestUser(token, env); // the other twins' fictional people (src/integrations/staging-peers.js)
   if (!TEST_EMAILS.includes(user.email)) return null;
@@ -84,6 +92,13 @@ async function realOwner(request, env) {
   const user = await yondrUser(request, env).catch(() => null);
   return user && owners(env).includes(user.email) ? user.email : null;
 }
+
+/** The owner of the role bar: a real owner (own account), the tests' stand-in (CI key only), or DEV_EMAIL on localhost. */
+async function barOwner(request, env) {
+  if (devLocal(request, env)) return String(env.DEV_EMAIL).trim().toLowerCase();
+  return (await realOwner(request, env)) || (await ownerStandIn(request, env));
+}
+const devAs = (request) => { const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)dev_as=([^;]+)/); return m ? decodeURIComponent(m[1]) : null; };
 
 function sameOrigin(request, url) {
   const origin = request.headers.get('origin');
@@ -148,7 +163,7 @@ const PAGE_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src
 const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff' };
 
 /** Styles for the ribbon and the staging pages (a file, so the strict CSP needs no inline styles). */
-export const STAGING_CSS = `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center;pointer-events:auto}
+export const STAGING_CSS = ROLEBAR_CSS + `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center;pointer-events:auto}
 .stg-ribbon a{color:#fff}
 .stg-page{margin:0;background:#FAFBF7;color:#1E1E1E;font:16px/1.5 'Inter Tight',Arial,sans-serif}
 .stg-page main{max-width:880px;margin:0 auto;padding:24px 16px 96px}
@@ -184,7 +199,7 @@ export async function withRibbon(res) {
   const out = html.replace(/<title>/i, '<title>[STAGING] ')
     // The feedback widget from the feedback tool's staging twin: nothing from staging reaches the live tool.
     .replace('https://feedback.overyondrdev.com/widget.js', 'https://staging-feedback.overyondrdev.com/widget.js')
-    .replace(/<\/head>/i, '<link rel="stylesheet" href="/__staging/staging.css" />\n</head>')
+    .replace(/<\/head>/i, '<link rel="stylesheet" href="/__staging/staging.css" />\n<script type="module" src="/__staging/rolebar.js"></script>\n</head>')
     .replace(/<body([^>]*)>/i, (m) => m + RIBBON);
   const headers = new Headers(res.headers);
   headers.delete('etag');
@@ -213,6 +228,11 @@ export async function stagingRoute(request, env, url, signedIn, { runJobs } = {}
     const as = String(b.as || '').trim().toLowerCase();
     const allowed = (await hasCiKey(request, env)) || (sameOrigin(request, url) && !!(await realOwner(request, env)));
     if (!allowed) return json({ error: 'A CI key (X-Staging-Key) or an owner signed in with their own account is required.' }, 403);
+    // End-to-end tests only (CI key): stand in for a real owner signed in with their own account, for the role bar.
+    if (b.as_owner && (await hasCiKey(request, env))) {
+      const c = `${OWNER_STAND_IN_COOKIE}=${await mintTestSession(env, TEST_PEOPLE.owner.email)}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${TEST_SESSION_SECONDS}`;
+      return json({ ok: true, owner: TEST_PEOPLE.owner.email }, 200, { 'set-cookie': c });
+    }
     if (!TEST_EMAILS.includes(as)) return json({ error: 'Not a staging test person.', people: TEST_EMAILS }, 400);
     const cookie = testCookie(await mintTestSession(env, as), TEST_SESSION_SECONDS);
     if (form) return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': cookie, 'cache-control': 'no-store' } });
@@ -238,6 +258,60 @@ export async function stagingRoute(request, env, url, signedIn, { runJobs } = {}
       ? new Response(null, { status: 302, headers: { location: loginUrl(request), 'cache-control': 'no-store' } })
       : json({ error: 'Please sign in.' }, 401);
   }
+  // ---- The owner's role bar and walkthrough (src/staging-roles.js).
+  if (path === '/__staging/rolebar.js' && method === 'GET') {
+    return new Response(ROLEBAR_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  }
+  if (path === '/__staging/roles.json' && method === 'GET') {
+    const owner = await barOwner(request, env);
+    if (!owner) return json({ owner: false });
+    const acting = devLocal(request, env) ? devAs(request) : readCookie(request, TEST_COOKIE) ? signedIn : null;
+    return json({ owner: true, me: owner, acting: acting && acting !== owner ? acting : null, roles: Object.entries(ROLE_PEOPLE).map(([id, r]) => ({ id, ...r })) });
+  }
+  if ((path === '/__staging/act' || path === '/__staging/go') && method === 'POST') {
+    const owner = await barOwner(request, env);
+    const form = path === '/__staging/go';
+    if (!owner || !sameOrigin(request, url) || (!form && request.headers.get('x-yondr-tasks') !== '1')) {
+      return json({ error: 'Only an owner, signed in with their own account, can switch roles.' }, 403);
+    }
+    const b = form ? Object.fromEntries(await request.formData()) : await request.json().catch(() => ({}));
+    const role = String(b.role || '');
+    if (role !== 'me' && !ROLE_PEOPLE[role]) return json({ error: 'Unknown role.' }, 400);
+    const email = role === 'me' ? owner : ROLE_PEOPLE[role].email;
+    const cookie = devLocal(request, env)
+      ? (role === 'me' ? 'dev_as=; Path=/; Max-Age=0' : `dev_as=${encodeURIComponent(email)}; Path=/; SameSite=Lax; Max-Age=${TEST_SESSION_SECONDS}`)
+      : role === 'me' ? testCookie('', 0) : testCookie(await mintTestSession(env, email), TEST_SESSION_SECONDS);
+    if (!form) return json({ ok: true, email }, 200, { 'set-cookie': cookie });
+    const to = String(b.to || '/my');
+    const safe = to.startsWith('/') && !to.startsWith('//') ? to : '/my';
+    return new Response(null, { status: 303, headers: { location: safe, 'set-cookie': cookie, 'cache-control': 'no-store' } });
+  }
+  if (path === '/__staging/reset-demo' && method === 'POST') {
+    if (!(await barOwner(request, env)) || !sameOrigin(request, url)) return json({ error: 'Only an owner, signed in with their own account, can reset the demo.' }, 403);
+    const out = await resetStaging(env);
+    const clear = devLocal(request, env) ? 'dev_as=; Path=/; Max-Age=0' : testCookie('', 0);
+    return new Response(null, { status: 303, headers: { location: `/__staging/flows?reset=${out.sample ? out.sample.projects : 0}`, 'set-cookie': clear, 'cache-control': 'no-store' } });
+  }
+  if (path === '/__staging/flows' && method === 'GET') {
+    const owner = await barOwner(request, env);
+    if (!owner) return page('Walkthrough', '<h1>Walkthrough</h1><p>Only owners, signed in with their own account, can use the walkthrough.</p>', 403);
+    const flows = await walkthrough(env);
+    const reset = url.searchParams.get('reset');
+    const go = (role, label, to, n) => `<li><form method="post" action="/__staging/go"><input type="hidden" name="role" value="${esc(role)}"><input type="hidden" name="to" value="${esc(to)}"><button type="submit" class="step"><span class="n">${n}</span>${esc(label)}</button></form></li>`;
+    const ext = (label, to, n) => `<li><a class="step" href="${esc(to)}" target="_blank" rel="noopener"><span class="n">${n}</span>${esc(label)}<span class="ext">${esc(new URL(to).host.split('.')[0])} ↗</span></a></li>`;
+    return page('Walkthrough', `<h1>Walkthrough: each role’s flow</h1>
+<p>Each step switches you to that role (a fictional person, for 2 hours) and opens the right screen with the demo data. Use the bar at the top of the app to switch at any time, or <strong>Back to me</strong>.</p>
+${reset ? `<p class="card" role="status">The demo was reset: the sample workspace with ${esc(reset)} projects is back.</p>` : ''}
+<div class="stg-flows">${Object.entries(ROLE_PEOPLE).map(([id, r]) => `<section class="card" aria-labelledby="flow-${id}"><h2 id="flow-${id}">${esc(r.label)}</h2><p class="muted">${esc(r.name)}, who ${esc(r.what)}</p><ol>${flows[id].map(([label, to], i) => go(id, label, to, i + 1)).join('')}</ol></section>`).join('')}</div>
+<section class="card stg-cross" aria-labelledby="flow-cross"><h2 id="flow-cross">Across the tools: request → project → asset → done</h2>
+<p class="muted">With the Marketing Requests and Asset Library staging twins (each has its own role bar; they open in a new tab). The Asset Library reads linked assets as the person, and it knows you, not our fictional people, so the asset steps are as yourself.</p>
+<ol>${crossToolFlow().map(([label, to, role], i) => (role ? go(role, label, to.startsWith('/') ? to : '/my', i + 1) : ext(label, to, i + 1))).join('')}</ol></section>
+<h2>Start again</h2>
+<p>Put everything back where the walkthrough expects it. This empties staging and loads the sample workspace again (a few seconds), and switches you back to yourself.</p>
+<form method="post" action="/__staging/reset-demo"><button type="submit" class="alt">Reset the demo</button></form>
+<form method="post" action="/__staging/go"><input type="hidden" name="role" value="me"><input type="hidden" name="to" value="/my"><p><button type="submit" class="alt">Back to me</button></p></form>`);
+  }
+
   if (path === '/__staging/outbox.json' && method === 'GET') {
     const { results } = await env.DB.prepare('SELECT id, created_at, kind, to_email, subject, text FROM staging_outbox ORDER BY id DESC LIMIT 200').all();
     return json({ items: results });
@@ -281,7 +355,7 @@ Try changes here before they go live. Nothing you do here touches the live app, 
 <p class="muted">You are signed in as <strong>${esc(signedIn)}</strong>${acting ? ' (a staging test person)' : ''}.</p>
 ${acting ? `<form method="post" action="/__staging/test-logout"><button type="submit" class="alt">Stop acting as ${esc(signedIn)}</button></form>` : ''}
 ${owner ? `<h2>Try it as someone else</h2><p>Sign in as one of the fictional test people to see the app as their role (for 2 hours, on staging only).</p>
-<div class="row">${Object.values(TEST_PEOPLE).map((p) => `<form method="post" action="/__staging/test-login"><input type="hidden" name="as" value="${esc(p.email)}"><button type="submit">${esc(p.name)} · ${esc(p.ws)}</button></form>`).join('')}</div>
+<div class="row">${Object.values(TEST_PEOPLE).map((p) => `<form method="post" action="/__staging/test-login"><input type="hidden" name="as" value="${esc(p.email)}"><button type="submit">${esc(p.name)} · ${esc(p.ws || 'follows a project')}</button></form>`).join('')}</div>
 <h2>CI keys for the end-to-end tests</h2>
 <p>The automatic tests sign in as the test people with a CI key, kept as the GitHub secret <strong>STAGING_TEST_SESSION_KEY</strong>.</p>
 ${keys.map((k) => `<div class="card row"><span><strong>${esc(k.label)}</strong> · created ${esc(k.created_at.slice(0, 10))} · last used ${esc(k.last_used_at ? k.last_used_at.replace('T', ' ').slice(0, 16) : 'never')}</span><form method="post" action="/__staging/keys"><input type="hidden" name="revoke" value="${esc(k.hash)}"><button type="submit" class="alt">Revoke</button></form></div>`).join('')}

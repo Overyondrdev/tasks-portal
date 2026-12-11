@@ -19,7 +19,7 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   const spring = (await projects(page))['Spring campaign'];
   await page.goto('/workload');
   await settle(page);
-  await expect(page.locator('.wl-row')).toHaveCount(4); // the guest isn't part of the team view
+  await expect(page.locator('.wl-row')).toHaveCount(8); // the workspace's members; the guest isn't part of the team view
   const mo = page.locator('.wl-row', { hasText: 'Mo Member' });
   const mae = page.locator('.wl-row', { hasText: 'Mae Maker' });
   await expect(mae.locator('.wl-over').first()).toBeVisible(); // Mae's 8 + 5 points this week: over 10
@@ -45,7 +45,7 @@ test('workload: bars per person and week; drag a task to someone with room; the 
   await expect(page).toHaveURL(/\/workload/);
   // The "Move to" menu (no drag needed), with the keyboard.
   await settle(page);
-  const again = page.locator('.wl-task', { hasText: 'Design the creative' }).first();
+  const again = page.locator('.wl-row', { hasText: 'Mo Member' }).locator('.wl-task', { hasText: 'Design the creative' }).first(); // Dana has tasks of that name too
   await again.getByRole('button', { name: /Move “Design the creative” to someone else/ }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: /Mae Maker/ }).focus();

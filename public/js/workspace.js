@@ -38,7 +38,7 @@ function projects(body, w, go) {
     const pct = s.total ? Math.round((100 * s.done) / s.total) : 0;
     return html`<li class="pcard pc-${p.color}" data-card><a href="/p/${p.id}" data-link class="pcard-link">
       <span class="pcard-top">${projectDot(p.color)}<span class="pcard-name">${p.name}</span>${p.privacy === 'private' ? html`<span class="sr">, private</span>${icon('lock', 14)}` : ''}</span>
-      <span class="pcard-desc">${p.description || ' '}</span>
+      <span class="pcard-desc">${String(p.description || '').split('\n')[0].slice(0, 160) || ' '}</span>
       <span class="progress" aria-hidden="true"><span class="bar" data-w="${pct}%"></span></span>
       <span class="pcard-foot"><span>${s.total ? `${s.done} of ${s.total} done` : 'No tasks yet'}</span>${s.overdue ? html`<span class="overdue">${s.overdue} overdue</span>` : ''}</span></a></li>`;
   };

@@ -83,6 +83,13 @@ for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js')
   if (/\.innerHTML\s*=(?!=)/.test(t) && f !== 'public/js/core.js') problems.push(`${f}: set markup with render() and the escaping html\`\` template (public/js/core.js), not innerHTML`);
   if (/\beval\(|new Function\(/.test(t)) problems.push(`${f}: no eval / new Function (CSP)`);
 }
+// 5a. The staging role bar is served by the staging Worker only (/__staging/rolebar.js, src/staging-roles.js), never
+// shipped with the app: nothing in public/ may mention it or the staging test cookies.
+for (const f of files.filter((f) => f.startsWith('public/'))) {
+  if (!/\.(js|html|css|json|webmanifest)$/.test(f) || f === 'public/sw.js') continue;
+  const t = readFileSync(join(ROOT, f), 'utf8');
+  if (/rolebar|__staging\/(act|go|flows|roles)|yondr_test_(session|owner)/.test(t)) problems.push(`${f}: staging-only role bar code belongs in src/staging-roles.js (served on staging only)`);
+}
 // 5b. The service worker never caches the API, attachments or staging tools (other people's data).
 {
   const sw = readFileSync(join(ROOT, 'public/sw.js'), 'utf8');
@@ -92,7 +99,7 @@ for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js')
 // 6. Text-file content rules. This repository may be public: no personal email addresses (tests use fictional people).
 const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'someone@overyondr.com',
   // staging and test people (src/test-people.js, test/helpers.js)
-  'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mo.member@overyondr.com', 'mae.maker@overyondr.com', 'gil.guest@overyondr.com',
+  'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mira.manager@overyondr.com', 'mo.member@overyondr.com', 'mae.maker@overyondr.com', 'gil.guest@overyondr.com',
   'ada.owner@overyondr.com', 'ben.admin@overyondr.com', 'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'gus.guest@overyondr.com', 'out.sider@overyondr.com',
   // the other staging twins' fictional people (src/integrations/staging-peers.js)
   'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com', 'morgan.manager@overyondr.com',
