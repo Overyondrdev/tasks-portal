@@ -116,8 +116,10 @@ only for live cursors or sub-second co-editing, which the brief doesn't ask for.
 - **Quick add** (`Q`): "Book the venue next fri #events !high" → title, due date, tag, priority (preview shown).
 - **Command palette** (`Ctrl/Cmd+K`): go to My Tasks/Inbox/projects, find tasks, create a task from what you typed.
 - Shortcuts: `/` filter, `?` help, `G I` Inbox, `G M` My Tasks, `Esc` closes.
-- **Onboarding:** empty states that teach; a six-step tour on the first visit (again from Help/Settings); Help page;
-  sample data on staging.
+- **Onboarding:** empty states that teach; a six-step tour on the first visit (again from Help/Settings; any click
+  elsewhere or going to another page ends it, and it never dims the page); for a workspace being set up, a **Set up
+  <workspace>** card on My Tasks (first project from a template, invite the team, first task; ticks itself off,
+  Hide); Help page; sample data on staging.
 - **Templates:** Campaign launch, Event, Content calendar (structure only, relative dates), plus "Save as template".
 
 ## Installable app (PWA)
