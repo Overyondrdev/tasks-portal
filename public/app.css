@@ -932,6 +932,7 @@ kbd { font: var(--y-w-strong) 11px/1 var(--y-font); border-color: var(--y-rule);
 .proj-head > .tabs { margin: 16px 0 0; }
 .proj-head > .filterbar { flex: 1 0 auto; max-width: 100%; margin: 16px 0 0; justify-content: flex-end; }
 .proj-head > .filterbar .search-pill { flex: 0 1 190px; min-height: 36px; }
+.proj-head > .filterbar .search-pill input { width: 0; }
 .page-head .result-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* read out, not shown */
 .proj-head > .filterbar .more-filters[open] { order: 10; }
 .proj-head > .filterbar .mf-body { justify-content: flex-end; }
