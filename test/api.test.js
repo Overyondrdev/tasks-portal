@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, BASE, call, GUEST, makeEnv, NEWBIE, OUTSIDER, OWNER, STAFF, task, world } from './helpers.js';
 import { runJobs, sendPendingEmails } from '../src/jobs.js';
-import { SCHEMA_VERSION, SCHEMA, storedVersion } from '../src/schema.js';
+import { ADDED_COLUMNS, SCHEMA_VERSION, SCHEMA, storedVersion } from '../src/schema.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -51,6 +51,25 @@ test('schema: one stored version; a cold start reads one row', async () => {
   const fp = createHash('sha256').update(JSON.stringify(SCHEMA)).digest('hex').slice(0, 12);
   const known = JSON.parse(readFileSync(new URL('./schema-fingerprint.json', import.meta.url), 'utf8'));
   assert.equal(known[SCHEMA_VERSION], fp, `SCHEMA changed: bump SCHEMA_VERSION to ${SCHEMA_VERSION + 1} and record ${fp} in test/schema-fingerprint.json`);
+});
+
+test('schema upgrade: a database at 4 (main: request state columns, no My board) gets personal_boards at 5', async () => {
+  // Main shipped SCHEMA_VERSION 4 (three request_links columns) before My board; My board is 5, so databases already at
+  // 4, production included, still get its table on the next cold start.
+  assert.ok(SCHEMA_VERSION >= 5, 'My board must be newer than main\'s 4');
+  const env = await makeEnv();
+  const db = env.DB;
+  await db.batch(SCHEMA.filter((s) => !/personal_boards/.test(s)).map((s) => db.prepare(s)));
+  for (const [t, c, type] of ADDED_COLUMNS) await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`).run();
+  await db.prepare("INSERT INTO schema_meta (key, value, updated_at) VALUES ('schema_version', '4', ?)").bind(new Date().toISOString()).run();
+  const before = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'personal_boards'").first();
+  assert.equal(before, null, 'the version-4 database has no personal_boards yet');
+  const me = await call(env, '/api/me');
+  assert.equal(me.status, 200);
+  assert.equal(await storedVersion(db), SCHEMA_VERSION);
+  assert.ok(me.data.board_id, 'the first visit after the upgrade makes the board');
+  const row = await db.prepare('SELECT project_id FROM personal_boards WHERE email = ?').bind(STAFF).first();
+  assert.equal(row && row.project_id, me.data.board_id);
 });
 
 test('workspaces, projects and roles are enforced in the Worker', async () => {

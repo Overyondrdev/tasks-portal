@@ -34,7 +34,7 @@ workspace ─┬─ workspace_members (owner | admin | member | guest)
                                 └─ activity (append-only history)
 notifications (the Inbox; one unread row per person and task) · prefs · saved_filters · notify_log · jobs · roles · audit
 phase 2: task_links · custom_fields → task_field_values · automations → automation_runs · status_updates · bulk_ops
-         push_subs · ai_cache · ai_usage · cal_feeds; personal_boards (SCHEMA_VERSION 4, My board); new columns tasks.effort/publish_date/channel,
+         push_subs · ai_cache · ai_usage · cal_feeds; personal_boards (SCHEMA_VERSION 5, My board); new columns tasks.effort/publish_date/channel,
          projects.vertical/region/status_day, people.team, notifications.pushed_at   (SCHEMA_VERSION 2)
 ```
 
@@ -80,6 +80,7 @@ phase 2: task_links · custom_fields → task_field_values · automations → au
 | unblocked | the assignee, when the last task theirs waited for is done | no |
 | completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |
 | status_due | a project's owner, on the weekly day they chose, when there's no status update that week (a project item, no task) | no |
+| request_delivered | a project's admins, when its Marketing Request was delivered while tasks are still open: close them or archive the project (a project item, once per delivery) | no |
 
 The project's automations switch three of these per project (on by default): `done_notify` (completed),
 `unblocked_notify` (unblocked) and `overdue_alert` (overdue; option: also the project owner).
@@ -227,7 +228,9 @@ Storage: table `task_links` (additive), unique index on (`task_id`, `type`, `ref
 Wired: docs/LINKED-TOOLS.md. An approved request becomes a project (workspace and template per request type in
 Settings → Integrations; brief read only; file links; people) through the binding-only entrypoint `RequestsLink`,
 idempotent per request; Requests shows progress as the viewer and marks the request "ready to deliver" when the
-project is complete. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
+project is complete. Back the other way, a request delivered, cancelled or reopened in Requests tells Tasks
+(`/link/requests/<link_id>/state`): delivered completes the Deliver task and shows "Delivered" (other open tasks are
+asked about, never closed), cancelled archives the project, reopened restores it. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
 current version moves the task to Done, Changes requested back to Doing (once per result, never over a person's move).
 Alert kind `changes_requested` (the assignee; Inbox only, no email).
 Staging only (README "Staging", the Marketing Requests twin's projects): its end-to-end tests' requests land in the

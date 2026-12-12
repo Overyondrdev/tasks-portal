@@ -34,6 +34,7 @@ const ACTIVITY = {
   trashed: () => 'moved it to the trash',
   restored: () => 'restored it',
   review_result: reviewActivity, // the Asset Library review moved it (js/integrations.js)
+  request_state: (a) => ({ delivered: `delivered ${a.detail.ref || 'the request'} in Marketing Requests`, cancelled: `cancelled ${a.detail.ref || 'the request'} in Marketing Requests, so the project was archived` }[a.detail.state] || `reopened ${a.detail.ref || 'the request'} in Marketing Requests`),
   attached: (a) => `attached ${a.detail.name}`,
   removed_file: (a) => `removed ${a.detail.name}`,
   blocked_by: () => 'added a task it waits for',

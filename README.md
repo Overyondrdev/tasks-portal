@@ -104,7 +104,9 @@ docs/LINKED-TOOLS.md has the details (docs/INTEGRATIONS.md is the IT admin guide
   Settings → Integrations (app owners and admins), with its brief (read only, top of the project), file links, due
   date and people. Requests calls the named entrypoint `RequestsLink` over its `TASKS` binding (reachable only through
   a service binding; no token), idempotent per request (`link_id`). The request page shows the project's progress, read
-  here as the viewer; a complete project marks the request "ready to deliver" for its assignee to confirm.
+  here as the viewer; a complete project marks the request "ready to deliver" for its assignee to confirm. A request
+  delivered, cancelled or reopened in Requests tells Tasks: Deliver done and "Delivered" (open tasks asked about, never
+  closed), the project archived, or restored.
 - **Asset Library reviews on tasks**: link an asset (paste or pick); the task shows its thumbnail, version, review state
   and comment count (read as the person over the `ASSETS` binding). Approved (current version) → Done; Changes
   requested → Doing and the assignee is told. Once per result, never over a person's own move, never in a loop.
@@ -112,7 +114,8 @@ docs/LINKED-TOOLS.md has the details (docs/INTEGRATIONS.md is the IT admin guide
   staging binds their twins and accepts their fictional people's test sessions (staging only).
 - API: `GET|PUT integrations/settings` · `GET integrations/requests/:link_id/progress` ·
   `GET integrations/projects/:id/request` · `GET integrations/assets?q=` · `GET integrations/assets/:id/thumb` ·
-  `GET|POST tasks/:id/assets`. Entry point (binding only): `POST /link/requests`, `GET /link/requests/:link_id/status`.
+  `GET|POST tasks/:id/assets`. Entry point (binding only): `POST /link/requests`, `GET /link/requests/:link_id/status`,
+  `POST /link/requests/:link_id/state`.
 
 ## Develop and test
 
@@ -160,6 +163,15 @@ That twin has one database for its demo and its tests, and calls in over its bin
 - **Tidy Marketing Requests projects** on `/__staging/flows` (owners) keeps the newest project of each title and drops
   the tests' ("E2E …"); `POST /__staging/requests-tidy` does the same with a CI key (`X-Staging-Scope: demo` for the
   demo; optional `{ keep: [link_id] }`). Our own projects and the sample are never touched.
+- every end-to-end reset of that twin (its database empty) sends `{ keep: [] }` in the e2e scope, so the tests'
+  database here never piles up its "E2E …" projects either.
+
+**A browser signed in with a CI key sees the tests' database**, not the demo: "Open in Tasks" from the Requests demo
+then reads "This isn't here any more". Review the demo signed in with your own account (and the role bar).
+
+**Staging pages**: the feedback widget comes from the feedback tool's staging twin (`staging-feedback.overyondrdev.com`),
+so nothing from staging reaches live feedback; HTML is sent with `Cache-Control: … no-transform`, so Cloudflare doesn't
+add the zone's Web Analytics beacon, which the CSP would block (console noise).
 
 **Role bar and walkthrough** (like the Marketing Requests twin). Owners signed in with their own account (the staging
 `OWNER_EMAILS` secret) get a bar at the top of every page: **Marketing lead** (Lee Lead, workspace owner), **Designer**
