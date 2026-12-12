@@ -133,7 +133,8 @@ test('the request delivered in Requests: Deliver done, "Delivered", the open tas
   assert.ok(before > 1);
   // Bad input and unknown links.
   assert.equal((await link(env, `/link/requests/${lid}/state`, { state: 'done-ish' })).status, 400);
-  assert.equal((await link(env, '/link/requests/nope-nope-nope/state', { state: 'delivered' })).status, 404);
+  const none = await link(env, '/link/requests/nope-nope-nope/state', { state: 'delivered' });
+  assert.deepEqual([none.status, none.data.code], [404, 'no_link']);
   // Delivered (accepted counts the same): Deliver is done, nothing else is closed, the project's admin is asked once.
   const d = await link(env, `/link/requests/${lid}/state`, { state: 'accepted', at: '2026-12-12T10:00:00.000Z', by: REQUESTER });
   assert.equal(d.status, 200, JSON.stringify(d.data));

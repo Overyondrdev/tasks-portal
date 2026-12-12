@@ -33,7 +33,7 @@ A later assignment in Requests (Assign, Start work, the type's default owner) is
   files added). `409 { code: 'not_configured' }` until a workspace is chosen; Requests retries.
 - `GET /link/requests/<link_id>/status` → `{ project_id, complete, percent, completed_at }` (no titles, no people).
 - `POST /link/requests/<link_id>/state` `{ state: delivered | accepted | closed | cancelled | reopened, at?, by? }` →
-  `{ project_id, state, changed }`: the request's own state changed in Requests (see "Delivered back" below).
+  `{ project_id, state, changed }` (404 `{ code: 'no_link' }` for a link it doesn't have): the request's own state changed in Requests (see "Delivered back" below).
 - Anything else through the entrypoint goes to the normal app unchanged (sign-in, CSRF, roles).
 
 **Why Worker to Worker for creation, not the approver's own session** (the brief allowed either, with a reason): the

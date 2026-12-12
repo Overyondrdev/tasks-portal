@@ -240,7 +240,8 @@ export async function setRequestState(env, ctx, linkId, body) {
   if (!(raw in STATE_IN)) throw bad('state must be delivered, accepted, closed, cancelled or reopened.');
   const next = STATE_IN[raw];
   const row = await env.DB.prepare('SELECT * FROM request_links WHERE link_id = ?').bind(linkId).first();
-  if (!row) throw notFound();
+  // code no_link: Requests can stop sending (a plain 404 would mean an older Tasks without this route: it retries).
+  if (!row) throw new HttpError(404, 'Not found.', { code: 'no_link' });
   const project = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(row.project_id).first();
   const out = { project_id: row.project_id, state: next, changed: false };
   if (!project || project.trashed_at) return out;
