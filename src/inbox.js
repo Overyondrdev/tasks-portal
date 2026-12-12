@@ -7,6 +7,8 @@
 //   unblocked   the last task yours was waiting for is done
 //   completed   a task you created and gave to someone is done
 //   status_due  your project's weekly status update is due (project item, no task; src/status.js)
+//   request_delivered  the request behind your project (you are its admin) was delivered in Marketing Requests while
+//               tasks were still open: close them or archive the project (project item; src/integrations/requests.js)
 // Bundled: one UNREAD row per person and task. New events on that task join it (kinds, actors and a count) instead
 // of adding rows, in one atomic statement, so two events at once never make a duplicate. Never about your own actions.
 // Opening the task marks its row read, which also cancels its pending email (src/jobs.js sends only unread rows).

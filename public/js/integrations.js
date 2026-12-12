@@ -152,7 +152,7 @@ export async function mountRequestBrief(head, project) {
   const box = document.createElement('div');
   box.dataset.intBrief = '1';
   render(box, html`<details class="int-brief">
-    <summary>${icon('file', 14)}<span>Brief from Marketing Requests · ${r.ref}${r.type_name ? html` · ${r.type_name}` : ''}</span></summary>
+    <summary>${icon('file', 14)}<span>Brief from Marketing Requests · ${r.ref}${r.type_name ? html` · ${r.type_name}` : ''}</span>${r.state === 'delivered' ? html` <span class="ia-chip ok">Delivered in Marketing Requests</span>` : r.state === 'cancelled' ? html` <span class="ia-chip">Cancelled in Marketing Requests</span>` : ''}</summary>
     <div class="ib-body">
       ${r.brief.length ? html`<dl class="ib-dl">${r.brief.map((l) => html`<div><dt>${l.label}</dt><dd>${l.value}</dd></div>`)}</dl>` : html`<p class="muted small">No brief.</p>`}
       ${r.files.length ? html`<h4>Files</h4><ul class="ib-files">${r.files.map((f) => html`<li><a href="${f.url}" target="_blank" rel="noopener">${icon(f.kind === 'library' ? 'image' : 'paperclip', 14)}<span>${f.name}</span></a>${f.kind === 'library' ? html` <small class="muted">Asset Library</small>` : ''}</li>`)}</ul>` : ''}
@@ -177,6 +177,7 @@ export async function integrationsCard(el) {
     render(el, html`<section class="card-sec" aria-labelledby="s-int"><h2 id="s-int">Integrations</h2>
       <h3 class="int-h">Marketing Requests</h3>
       <p class="hint">An approved request becomes a project here, with its brief, files, due date and people. Choose where it lands.</p>
+      ${r.types_from === 'seen' ? html`<p class="banner warn" role="status" data-int-unreachable>Couldn’t reach Marketing Requests just now, so the request types below are the ones earlier requests had, and a name may be out of date. <button type="button" class="linkish" data-int-retry>Try again</button></p>` : ''}
       <form class="int-form" data-int-form>
         <div class="field"><label for="int-ws">Workspace</label>
           <select id="int-ws" class="input sel" name="workspace_id"><option value="">Not set: requests wait until you choose</option>
@@ -187,11 +188,15 @@ export async function integrationsCard(el) {
         ${r.types.length ? html`<details class="int-types"><summary>A different template for some request types</summary>
           <div class="int-grid">${r.types.map((t) => html`<div class="field inline"><label for="int-tpl-${t.id}">${t.name}</label>
             <select id="int-tpl-${t.id}" class="input sel sm" name="tpl:${t.id}">${tplOptions(r.templates[t.id] || '')}</select></div>`)}</div></details>`
-          : html`<p class="small muted">Request types show here once Marketing Requests can be reached.</p>`}` : ''}
+          : html`<p class="small muted">${r.types_from === 'seen' ? 'Request types show here once Marketing Requests can be reached.' : 'Marketing Requests has no request types yet.'}</p>`}` : ''}
       </form>
       <p class="small muted">${r.linked} ${r.linked === 1 ? 'request has' : 'requests have'} become projects so far.</p></section>`);
   };
   draw();
+  el.addEventListener('click', async (e) => {
+    if (!e.target.closest('[data-int-retry]')) return;
+    try { s = await api('integrations/settings'); draw(); if (s.requests.types_from === 'seen') toast('Still couldn’t reach Marketing Requests. Try again in a minute.', { error: true }); } catch (err) { toast(err.message, { error: true }); }
+  });
   el.addEventListener('change', async (e) => {
     const f = $('[data-int-form]', el);
     if (!f || !f.contains(e.target)) return;

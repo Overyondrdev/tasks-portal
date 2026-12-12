@@ -122,6 +122,60 @@ test('progress as the person and status for "ready to deliver"', async () => {
   assert.equal((await call(env, `/api/integrations/requests/${lid}/progress`, { as: REQUESTER })).data.status, 'Complete');
 });
 
+test('the request delivered in Requests: Deliver done, "Delivered", the open tasks asked about (once); cancelled archives, reopened restores', async () => {
+  const env = await makeEnv({ ASSETS: fakeLibrary() });
+  await configured(env);
+  const { data } = await link(env, '/link/requests', REQ({ files: [] }));
+  const lid = REQ().link_id;
+  const pid = data.project_id;
+  const deliverId = env.DB.sqlite.prepare("SELECT deliver_task_id AS id FROM request_links WHERE link_id = ?").get(lid).id;
+  const before = env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE project_id = ? AND completed_at IS NULL AND parent_id IS NULL').get(pid).n;
+  assert.ok(before > 1);
+  // Bad input and unknown links.
+  assert.equal((await link(env, `/link/requests/${lid}/state`, { state: 'done-ish' })).status, 400);
+  assert.equal((await link(env, '/link/requests/nope-nope-nope/state', { state: 'delivered' })).status, 404);
+  // Delivered (accepted counts the same): Deliver is done, nothing else is closed, the project's admin is asked once.
+  const d = await link(env, `/link/requests/${lid}/state`, { state: 'accepted', at: '2026-12-12T10:00:00.000Z', by: REQUESTER });
+  assert.equal(d.status, 200, JSON.stringify(d.data));
+  assert.deepEqual([d.data.state, d.data.changed, d.data.open_tasks], ['delivered', true, before - 1]);
+  assert.ok(env.DB.sqlite.prepare('SELECT completed_at FROM tasks WHERE id = ?').get(deliverId).completed_at, 'Deliver is done');
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE project_id = ? AND completed_at IS NULL AND parent_id IS NULL').get(pid).n, before - 1, 'other tasks stay open');
+  const asked = env.DB.sqlite.prepare("SELECT recipient FROM notifications WHERE project_id = ? AND last_kind = 'request_delivered'").all(pid).map((n) => n.recipient);
+  assert.deepEqual(asked, [STAFF], 'the project admin, not the requester');
+  assert.equal(env.DB.sqlite.prepare("SELECT status FROM task_links WHERE task_id = ? AND type = 'request'").get(deliverId).status, 'Delivered');
+  const pr = await call(env, `/api/integrations/requests/${lid}/progress`, { as: REQUESTER });
+  assert.deepEqual([pr.data.status, pr.data.request_state], ['Delivered', 'delivered']);
+  assert.equal((await call(env, `/api/integrations/projects/${pid}/request`, { as: REQUESTER })).data.request.state, 'delivered');
+  // Idempotent: again changes nothing and asks no one twice.
+  const again = await link(env, `/link/requests/${lid}/state`, { state: 'delivered' });
+  assert.equal(again.data.changed, false);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM notifications WHERE project_id = ? AND last_kind = 'request_delivered'").get(pid).n, 1);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'integration.requests.state' AND target = ?").get(pid).n, 1, 'audited once');
+  // Reopened, then cancelled: archived (not trashed); reopened again: back.
+  assert.equal((await link(env, `/link/requests/${lid}/state`, { state: 'reopened' })).data.changed, true);
+  assert.equal((await call(env, `/api/integrations/requests/${lid}/progress`, { as: REQUESTER })).data.request_state, null);
+  const c = await link(env, `/link/requests/${lid}/state`, { state: 'cancelled' });
+  assert.equal(c.data.archived, true);
+  const p = env.DB.sqlite.prepare('SELECT archived_at, trashed_at FROM projects WHERE id = ?').get(pid);
+  assert.ok(p.archived_at && !p.trashed_at);
+  assert.equal((await call(env, `/api/integrations/requests/${lid}/progress`, { as: REQUESTER })).data.status, 'Cancelled');
+  const r = await link(env, `/link/requests/${lid}/state`, { state: 'reopened' });
+  assert.equal(r.data.unarchived, true);
+  assert.equal(env.DB.sqlite.prepare('SELECT archived_at FROM projects WHERE id = ?').get(pid).archived_at, null);
+});
+
+test('Settings → Integrations: Requests unreachable lists each type once, with its latest name', async () => {
+  const env = await makeEnv({ ASSETS: fakeLibrary() });
+  await configured(env);
+  await link(env, '/link/requests', REQ({ files: [], link_id: 'lnk-aaaaaaaaaaaa', type_id: 'presentation', type_name: 'Event kit' }));
+  await new Promise((r) => setTimeout(r, 5));
+  await link(env, '/link/requests', REQ({ files: [], link_id: 'lnk-bbbbbbbbbbbb', request_ref: 'MR-13', type_id: 'presentation', type_name: 'Presentation' }));
+  await link(env, '/link/requests', REQ({ files: [], link_id: 'lnk-cccccccccccc', request_ref: 'MR-14' }));
+  const g = await call(env, '/api/integrations/settings', { as: OWNER });
+  assert.equal(g.data.requests.types_from, 'seen', 'no REQUESTS binding here');
+  assert.deepEqual(g.data.requests.types, [{ id: 'flyer', name: 'Flyer' }, { id: 'presentation', name: 'Presentation' }]);
+});
+
 test('Settings → Integrations: owners and admins only; templates must exist', async () => {
   const env = await makeEnv();
   const { ws } = await world(env);

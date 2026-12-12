@@ -8,7 +8,7 @@
 import worker from '../index.js';
 import { HttpError, json } from '../http.js';
 import { ensureSchema } from '../schema.js';
-import { linkRequest, requestStatus } from './requests.js';
+import { linkRequest, requestStatus, setRequestState } from './requests.js';
 import { isStaging, requestsLinkEnv, tidyRequestProjects } from '../staging.js';
 
 export async function linkRoute(request, env, ctx) {
@@ -29,6 +29,9 @@ export async function linkRoute(request, env, ctx) {
     }
     const m = /^\/link\/requests\/([\w-]{1,60})\/status$/.exec(url.pathname);
     if (request.method === 'GET' && m) return json(await requestStatus(env, m[1]));
+    // The request was delivered, cancelled or reopened in Marketing Requests (requests.js setRequestState).
+    const st = /^\/link\/requests\/([\w-]{1,60})\/state$/.exec(url.pathname);
+    if (request.method === 'POST' && st) return json(await setRequestState(env, ctx, st[1], await request.json().catch(() => null)));
     return json({ error: 'Not found.' }, 404);
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status);

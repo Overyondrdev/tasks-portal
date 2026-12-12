@@ -37,6 +37,17 @@ test('production: every role bar and walkthrough path is a plain 404, for owners
   const page = await call(env, '/my', { as: OWNER });
   assert.equal(page.status, 200);
   assert.doesNotMatch(page.text, /rolebar|__staging|stg-ribbon/);
+  assert.match(page.text, /https:\/\/feedback\.overyondrdev\.com\/widget\.js/, 'the live feedback tool');
+  assert.doesNotMatch(page.res.headers.get('cache-control') || '', /no-transform/, 'production pages unchanged');
+});
+
+test('staging pages: the staging feedback tool, and no-transform (no Web Analytics beacon for the CSP to block)', async () => {
+  const env = await stagingEnv();
+  const page = await as(env, '/my', { real: OWNER });
+  assert.equal(page.status, 200);
+  assert.match(page.text, /https:\/\/staging-feedback\.overyondrdev\.com\/widget\.js/);
+  assert.doesNotMatch(page.text, /https:\/\/feedback\.overyondrdev\.com\/widget\.js/);
+  assert.match(page.res.headers.get('cache-control'), /no-transform/);
 });
 
 test('staging role bar: owners only; a role is a 2-hour test session; Back to me; CSRF', async () => {
