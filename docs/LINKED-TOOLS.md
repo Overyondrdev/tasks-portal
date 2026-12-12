@@ -32,6 +32,8 @@ A later assignment in Requests (Assign, Start work, the type's default owner) is
   created: true, url }`, or `200 { …, created: false }` for a request it already has (same project, new people and
   files added). `409 { code: 'not_configured' }` until a workspace is chosen; Requests retries.
 - `GET /link/requests/<link_id>/status` → `{ project_id, complete, percent, completed_at }` (no titles, no people).
+- `POST /link/requests/<link_id>/state` `{ state: delivered | accepted | closed | cancelled | reopened, at?, by? }` →
+  `{ project_id, state, changed }` (404 `{ code: 'no_link' }` for a link it doesn't have): the request's own state changed in Requests (see "Delivered back" below).
 - Anything else through the entrypoint goes to the normal app unchanged (sign-in, CSRF, roles).
 
 **Why Worker to Worker for creation, not the approver's own session** (the brief allowed either, with a reason): the
@@ -45,7 +47,7 @@ The old person-path `POST /api/integrations/requests` (phase 1 seam) is unchange
 the same project; a request number reused after a staging reset never picks up an old project.
 
 **Progress back.** The request page in Requests shows a *Yondr Tasks* card: status (Planned / In progress / Complete /
-Archived), % done, done of total, next due date and **Open in Tasks**. Requests reads
+Archived / Delivered / Cancelled), % done, done of total, next due date and **Open in Tasks**. Requests reads
 `GET /api/integrations/requests/<link_id>/progress` **as the viewer** (their `yondr_session` forwarded over the
 binding); 404 unless they can see the project here, and then the card shows the request's own status. Progress counts
 the project's top-level tasks; the next occurrence of a recurring task doesn't keep a project open.
@@ -54,6 +56,19 @@ the project's top-level tasks; the next occurrence of a recurring task doesn't k
 its assignee is told (action needed); the request does **not** move to Delivered by itself. Delivery in Requests needs
 the work (files or a link) and the requester's acceptance, which a finished task list doesn't carry; the assignee
 confirms with Send for review or Mark delivered. If the project reopens, the mark is cleared.
+
+**Delivered back** (Requests is the system of record for the request): when a request is delivered, accepted or
+closed, cancelled, or reopened there, Requests tells Tasks (`POST /link/requests/<link_id>/state`, queued and retried
+like creation; idempotent). Delivered (accepted and closed count the same): the Deliver task is done, the request link
+on it reads *Delivered*, the brief and the progress say **Delivered** (never "Planned · 0 of 13" any more). Other open
+tasks are never closed silently: the project's admins get one Inbox item (`request_delivered`) asking them to close them
+or archive the project. Cancelled: the project is archived (restore it from the archive). Reopened: the mark goes, and a
+project archived because of the cancellation comes back. Every change is audited (`integration.requests.state`) and is
+a line in the Deliver task's activity. Stored in `request_links.request_state` / `request_state_at` /
+`request_archived_at` (SCHEMA_VERSION 4).
+
+**Settings → Integrations when Requests can't be asked**: the request types are the ones linked requests had, one per
+type with its latest name, under a "Couldn't reach Marketing Requests" note with Try again.
 
 **Tasks unreachable**: the approval still succeeds; Requests queues the creation and retries (1, 5, 15, 60 minutes,
 then hourly; failed after 24 tries, with a note for leads), never duplicating (link_id).

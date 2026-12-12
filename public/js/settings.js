@@ -5,7 +5,7 @@ import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
 import { integrationsCard } from './integrations.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
 
-const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates' };
+const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates', request_delivered: 'A marketing request was delivered while my project still has open tasks' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h) => new Date(Date.UTC(2026, 0, 1, h)).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'UTC' });
 const ZONES = ['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'Europe/London', 'Europe/Paris', 'Australia/Sydney', 'UTC'];

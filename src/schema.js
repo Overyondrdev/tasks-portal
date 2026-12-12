@@ -9,7 +9,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -295,7 +295,7 @@ export const SCHEMA = [
   // Marketing Requests projects and Asset Library review results: src/integrations/schema.js.
   ...INTEGRATION_SCHEMA,
 
-  // ---------------------------------------------------------------- My board (SCHEMA_VERSION 4)
+  // ---------------------------------------------------------------- My board (SCHEMA_VERSION 5)
   // Each person's private board (src/myboard.js): one row per person, claimed with INSERT OR IGNORE so two first visits
   // at once make one board. project_id is a personal project (projects.is_personal = 1, only its owner can open it);
   // done_section_id is the column whose tasks count as done (moving a card there completes it).
@@ -313,6 +313,11 @@ export const ADDED_COLUMNS = [
   ['projects', 'status_day', 'INTEGER'],   // weekday (0 Sun … 6 Sat) the owner is reminded to post a status update
   ['people', 'team', 'TEXT'],              // the directory's team, as last picked (workload filter)
   ['notifications', 'pushed_at', 'TEXT'],  // when it went out as a desktop (Web Push) notification
+  // integrations (SCHEMA_VERSION 4): the request's own state, told by Marketing Requests (src/integrations/requests.js
+  // setRequestState): 'delivered' | 'cancelled', NULL while it is open. request_archived_at = when that archived the project.
+  ['request_links', 'request_state', 'TEXT'],
+  ['request_links', 'request_state_at', 'TEXT'],
+  ['request_links', 'request_archived_at', 'TEXT'],
 ]
 
 async function addMissingColumns(db) {

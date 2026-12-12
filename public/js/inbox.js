@@ -10,6 +10,7 @@ const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 
 /** One short line: the newest event first ("Mo mentioned you"), then how many updates, then due dates. */
 export function describe(item, today = null) {
   if (item.kinds.includes('status_due')) return 'Time for this week’s status update';
+  if (item.kinds.includes('request_delivered')) return 'Delivered in Marketing Requests, with tasks still open';
   const parts = [];
   const k = item.last_kind;
   if (k && k in SOCIAL) {
