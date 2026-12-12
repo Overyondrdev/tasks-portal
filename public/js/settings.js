@@ -1,6 +1,6 @@
 // Settings (alerts, quiet hours, digest, browser notifications, the desktop app), Help (how it works, shortcuts, the
 // tour) and the cross-project task lists (saved filters, "due this week", search results).
-import { $, api, changed, html, icon, modKey, raw, render, state, toast, today } from './core.js';
+import { $, api, avatar, changed, html, icon, modKey, raw, render, state, toast, today } from './core.js';
 import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
 import { integrationsCard } from './integrations.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
@@ -16,8 +16,9 @@ export function renderSettings(main) {
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const feats = state.me.features || {};
   const canPush = feats.push && pushSupported();
-  render(main, html`<header class="page-head"><p class="eyebrow">Settings</p><h1 id="page-title" tabindex="-1">Settings</h1>
-    <p class="lede">Everything lands in your Inbox. Choose what else reaches you, and when.</p></header>
+  render(main, html`<header class="page-head"><div class="ph-row"><div class="ph-title"><p class="eyebrow">Settings</p><h1 id="page-title" tabindex="-1">Settings</h1>
+    <p class="lede y-person">${avatar(state.me.email, { size: 'sm' })}<span>${state.me.email}</span></p></div>
+    <div class="ph-actions"><a class="btn" href="https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin)}">Sign out</a></div></div></header>
   <form class="settings" data-prefs>
     <section class="card-sec" aria-labelledby="s-board"><h2 id="s-board">My board</h2>
       <label class="check"><input type="checkbox" name="board_in_my_tasks" ${p.board_in_my_tasks !== false ? raw('checked') : ''} /> <span><b>List my board’s tasks in My Tasks</b><small>Tagged “My board”, in the right Today or Upcoming group, so My Tasks stays your one daily list. Only you see them.</small></span></label>

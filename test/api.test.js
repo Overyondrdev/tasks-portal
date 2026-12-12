@@ -30,6 +30,8 @@ test('pages carry a strict CSP that allows the people picker and the feedback wi
   const csp = r.res.headers.get('content-security-policy');
   assert.match(csp, /script-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com;/);
   assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /img-src [^;]*https:\/\/lh3\.googleusercontent\.com/, 'Google photos for the avatars (UI kit)');
+  assert.match(csp, /connect-src [^;]*https:\/\/auth\.overyondrdev\.com/, 'photos and names from the directory');
   assert.match(r.text, /data-project="tasks"/);
 });
 

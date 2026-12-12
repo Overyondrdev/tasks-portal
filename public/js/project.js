@@ -259,7 +259,7 @@ export function renderHeader(main, view, f, go) {
         <h1 id="page-title" tabindex="-1">${p.name}</h1>
       </div>
       <div class="ph-actions">
-        <button type="button" class="people-btn" data-members aria-label="Members: ${people.length}">${people.slice(0, 4).map((m) => avatar(m.email, { size: 'sm' }))}${people.length > 4 ? html`<span class="avatar sm more">+${people.length - 4}</span>` : ''}<span class="sr">Members</span></button>
+        <button type="button" class="people-btn" data-members aria-label="Members: ${people.length}">${people.slice(0, 4).map((m) => avatar(m.email, { size: 'sm' }))}${people.length > 4 ? html`<span class="y-av y-av--sm av-more">+${people.length - 4}</span>` : ''}<span class="sr">Members</span></button>
         ${P.canEdit && !p.archived_at ? html`<button type="button" class="btn primary" data-add-task>${icon('plus')}<span>Add task</span></button>` : ''}
         <div class="menu"><button type="button" class="icon-btn" data-proj-menu aria-haspopup="true" aria-expanded="false" aria-label="Project actions">${icon('more')}</button></div>
       </div>
@@ -270,12 +270,12 @@ export function renderHeader(main, view, f, go) {
     </nav>
     ${view === 'updates' ? '' : html`<form class="filterbar" role="search" data-filters>
       <div class="search-pill"><label class="sr" for="f-q">Filter tasks in ${p.name}</label>${icon('search', 16)}
-        <input id="f-q" name="q" type="search" placeholder="Filter tasks" value="${f.q}" autocomplete="off" /></div>
+        <input id="f-q" name="q" type="search" placeholder="Filter" value="${f.q}" autocomplete="off" /></div>
       <div class="chip-group" aria-label="Quick filters">
-        ${chip('assignee', 'me', 'Assigned to me')}${chip('due', 'week', 'Due this week')}${chip('due', 'overdue', 'Overdue')}
+        ${chip('assignee', 'me', 'Mine')}${chip('due', 'week', 'This week')}${chip('due', 'overdue', 'Overdue')}
       </div>
       <details class="more-filters" ${f.priority || f.tag || (f.assignee && f.assignee !== 'me') || f.done || Object.keys(f.cf).length ? raw('open') : ''}>
-        <summary class="chip">${icon('filter', 14)}<span>More</span></summary>
+        <summary class="chip">${icon('filter', 14)}<span>Filter</span></summary>
         <div class="mf-body">
           <label class="sr" for="f-assignee">Assignee</label>
           <select id="f-assignee" name="assignee" class="input sel${f.assignee && f.assignee !== 'me' ? ' set' : ''}">
@@ -337,9 +337,10 @@ function renderBoardHeader(main, f, go) {
       <div class="ph-title">
         <p class="eyebrow">${icon('lock', 12)} Only you can see this board</p>
         <h1 id="page-title" tabindex="-1">My board</h1>
-        <p class="lede board-lede">Your own to-dos, apart from any project.${open ? ` ${open} open.` : ''}</p>
+        <p class="lede board-lede"><span class="y-chip y-chip--sage">${open ? `${open} open` : 'All clear'}</span><span class="sr"> Your own to-dos, apart from any project.</span></p>
       </div>
       <div class="ph-actions">
+        <nav class="y-seg" aria-label="My work"><a href="/my" data-link>${icon('list', 15)}<span>List</span></a><a href="/board" data-link aria-current="page">${icon('board', 15)}<span>My board</span></a></nav>
         <button type="button" class="btn primary" data-add-task>${icon('plus')}<span>Add task</span></button>
         <div class="menu"><button type="button" class="icon-btn" data-board-menu aria-haspopup="true" aria-expanded="false" aria-label="Board actions">${icon('more')}</button></div>
       </div>
@@ -347,7 +348,7 @@ function renderBoardHeader(main, f, go) {
     <form class="filterbar" role="search" data-filters>
       <div class="search-pill"><label class="sr" for="f-q">Filter my board</label>${icon('search', 16)}
         <input id="f-q" name="q" type="search" placeholder="Filter" value="${f.q}" autocomplete="off" /></div>
-      <div class="chip-group" aria-label="Quick filters">${chip('due', 'week', 'Due this week')}${chip('due', 'overdue', 'Overdue')}</div>
+      <div class="chip-group" aria-label="Quick filters">${chip('due', 'week', 'This week')}${chip('due', 'overdue', 'Overdue')}</div>
       <span class="spacer"></span>
       ${filtersActive(f) ? html`<a class="linkish" href="/board" data-link>Clear</a>` : ''}
       <span class="result-count" aria-live="polite" data-count></span>

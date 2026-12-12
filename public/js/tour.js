@@ -8,7 +8,7 @@ const STEPS = [
   { sel: '[data-nav="board"]', title: 'Your own board', text: 'My board is just for you: your own to-dos in To do, Doing and Done, apart from any project. Nobody else can see it.' },
   { sel: '[data-quick-add]', title: 'Add a task in a second', text: 'Press Q anywhere. Type it as you’d say it: “Send the deck fri #sales”. The date and tag are picked out for you.' },
   { sel: '[data-nav-projects]', title: 'Projects, your way', text: 'Open a project as a Board, a List, a Calendar or a Timeline. Drag cards to move them; on a phone, press and hold.' },
-  { sel: '[data-nav-team]', title: 'The whole team’s work', text: 'Content calendar: everything going out. Workload: who has room this week. Portfolio: how every project is doing.' },
+  { sel: '[data-nav-team]', title: 'The whole team’s work', text: 'Workload: who has room this week. Calendar: everything going out. Portfolio: how every project is doing.' },
   { sel: '[data-nav="inbox"]', title: 'Only what needs you', text: 'The Inbox collects what’s yours: assigned to you, @mentions, replies, due dates. Email only when you haven’t seen it here.' },
   { sel: '[data-search]', title: 'Find anything', text: `${modKey}+K finds any task or project, and can create a task too. That’s it: you’re ready.` },
 ];

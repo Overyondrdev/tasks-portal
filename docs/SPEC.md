@@ -17,7 +17,9 @@ features one step away. Floor width 375 px. Installable as a desktop app from Ch
    draggable thing (Space, arrows, Space; Escape cancels), announced to screen readers.
 5. **Optimistic and forgiving.** Changes show at once and roll back with a message if refused; Undo on completing and
    trashing; nothing is ever hard-deleted.
-6. **Calm visuals.** Yondr UI tokens (handbook 13): paper surfaces, forest sidebar, lichen for the one accent.
+6. **Calm visuals.** The Yondr UI kit (handbook 13 "UI kit"; owner, 12 Dec 2026): the warm "A" look (page #FCFDF8, a
+   light collapsible sidebar #F7F9F1), soft type with at most two weights, little text on screen, Lichen for the one
+   accent, and everyone's Google photo (else first and last initials) wherever a person is shown.
 
 ## Data model
 

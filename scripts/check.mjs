@@ -69,6 +69,9 @@ for (const f of files.filter((f) => f.startsWith('src/') && f.endsWith('.js') &&
   if (/from '\.\/sample\.js'/.test(readFileSync(join(ROOT, f), 'utf8'))) problems.push(`${f}: only src/staging.js may load the sample data`);
 }
 
+// The UI kit copies (handbook 13 "UI kit") are unchanged copies of overyondr-website-v1 scripts/shared: they escape
+// everything themselves, so the innerHTML rule is theirs to keep (CI compares them byte for byte).
+const UI_KIT = ['public/yondr-ui.css', 'public/yondr-shell.js', 'public/yondr-avatar.js'];
 // 5. Browser code: no inline scripts or style attributes (CSP); the people picker and the feedback widget are loaded.
 const html = readFileSync(join(ROOT, 'public/index.html'), 'utf8');
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) problems.push('public/index.html: no inline <script> (CSP)');
@@ -80,7 +83,7 @@ for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js')
   const t = readFileSync(join(ROOT, f), 'utf8');
   if (/<datalist/i.test(t)) problems.push(`${f}: no <datalist> for people (use the shared picker)`);
   if (/\sstyle="/i.test(t)) problems.push(`${f}: no style="" attributes in rendered markup (CSP); set el.style from code instead`);
-  if (/\.innerHTML\s*=(?!=)/.test(t) && f !== 'public/js/core.js') problems.push(`${f}: set markup with render() and the escaping html\`\` template (public/js/core.js), not innerHTML`);
+  if (/\.innerHTML\s*=(?!=)/.test(t) && f !== 'public/js/core.js' && !UI_KIT.includes(f)) problems.push(`${f}: set markup with render() and the escaping html\`\` template (public/js/core.js), not innerHTML`);
   if (/\beval\(|new Function\(/.test(t)) problems.push(`${f}: no eval / new Function (CSP)`);
 }
 // 5a. The staging role bar is served by the staging Worker only (/__staging/rolebar.js, src/staging-roles.js), never
@@ -104,7 +107,9 @@ const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'someone@o
   // the other staging twins' fictional people (src/integrations/staging-peers.js)
   'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com', 'morgan.manager@overyondr.com',
   'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com', 'kai.partnerships@overyondr.com',
-  'val.viewer@overyondr.com', 'colin.contrib@overyondr.com', 'bea.brand@overyondr.com', 'oscar.owner@overyondr.com', 'lee.libowner@overyondr.com']);
+  'val.viewer@overyondr.com', 'colin.contrib@overyondr.com', 'bea.brand@overyondr.com', 'oscar.owner@overyondr.com', 'lee.libowner@overyondr.com',
+  // the UI kit's example (public/yondr-avatar.js, an unchanged copy)
+  'sam.rivers@overyondr.com']);
 const SQUARESPACE = /(squarespace-cdn\.com|static1\.squarespace\.com|assets\.squarespace\.com|sqspcdn\.com)/;
 for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml|txt|toml|webmanifest)$|^CODEOWNERS$|\/CODEOWNERS$/.test(f))) {
   const text = readFileSync(join(ROOT, f), 'utf8');
@@ -119,7 +124,7 @@ for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml
 // no 205TF font file anywhere in the repository or public/ (the repository may be public). Both shared copies must be
 // unchanged copies of overyondr-website-v1 scripts/shared (CI also compares them byte for byte).
 for (const f of files) if (/(milling|205tf|exposure)[^/]*\.(otf|ttf|woff2?|eot)$/i.test(f)) problems.push(`${f}: licensed 205TF font files must never be in the repository (they are served from R2)`);
-for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css']]) {
+for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-ui.css', 'yondr-ui.css'], ['public/yondr-shell.js', 'yondr-shell.js'], ['public/yondr-avatar.js', 'yondr-avatar.js']]) {
   if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 
