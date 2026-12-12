@@ -1069,6 +1069,7 @@ kbd { font: var(--y-w-strong) 11px/1 var(--y-font); border-color: var(--y-rule);
 .wl-cell.over .wl-fill { background: var(--y-bad); }
 .wl-over { color: var(--y-bad); font-weight: var(--y-w); }
 .wl-task { background: var(--y-wash); border-color: var(--y-hair); }
+.wl-empty { color: var(--y-sub); border-color: var(--y-rule); }
 .pcard { border: 1px solid var(--y-hair); border-radius: var(--y-r-card); box-shadow: var(--y-lift); }
 .pcard-name { font: var(--y-w) 18px/1.3 var(--y-font); color: var(--y-head); }
 .progress { background: var(--y-wash); }
@@ -1110,7 +1111,7 @@ kbd { font: var(--y-w-strong) 11px/1 var(--y-font); border-color: var(--y-rule);
 .desc-empty { border-color: var(--y-rule); color: var(--y-sub); }
 .mention { background: var(--y-tint-lichen); font-weight: var(--y-w); }
 .done-toggle.is-done { background: var(--y-ok-bg); color: var(--y-ok); }
-@media (max-width: 900px) { .pane { top: 0; right: 0; bottom: 0; width: 100vw; border: 0; border-radius: 0; } }
+@media (max-width: 900px) { .pane { top: 0; right: 0; bottom: 0; width: 100vw; border: 0; border-radius: 0; transform: none; } } /* full screen: a fade, no slide */
 
 /* ---------- dialogs, palette, tour, toasts ---------- */
 dialog.dlg { background: var(--y-surface); border-radius: var(--y-r-panel); box-shadow: var(--y-shadow); }
@@ -1132,7 +1133,11 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 .cell-sel.st-doing, .cell-sel.st-review { color: var(--y-head); } .cell-sel.st-done { color: var(--y-moss-text); }
 .cell-sel.pri-high, .prop-v .sel.pr-high { color: var(--y-moss-text); } .cell-sel.pri-urgent, .prop-v .sel.pr-urgent, .prop-v .input.date.overdue, .cell-date.overdue { color: var(--y-bad); font-weight: var(--y-w); }
 .cal-chip.pr-high .cc-dot { background: var(--y-lichen); box-shadow: inset 0 0 0 1px var(--y-moss); } .cal-chip.pr-urgent .cc-dot { background: var(--y-bad); }
-/* the rail's list scrolls only when it can't fit (app.js fitNav); the phone drawer's list always can */
+/* the rail's list scrolls only when it can't fit (app.js fitNav) */
 .y-sb .y-sb-nav.sb-scroll { overflow-y: auto; overflow-x: hidden; }
-@media (max-width: 720px) { :root.y-rail .y-sb-nav { overflow-y: auto; overflow-x: hidden; } }
+/* Workaround for a known kit bug (until the fix lands in overyondr-website-v1 scripts/shared; never edit the copy): with a
+   saved rail choice the phone drawer kept the rail's overflow: visible, so its list couldn't scroll, and the flex
+   column squeezed the group labels (they clip). Here: the drawer's list scrolls and no item shrinks. */
+@media (max-width: 720px) { :root.y-rail .y-sb .y-sb-nav { overflow-y: auto; overflow-x: hidden; } }
+.y-sb .y-sb-nav > * { flex-shrink: 0; }
 @media (max-width: 640px) { .ib-item { grid-template-columns: minmax(0, 1fr) auto; } }
