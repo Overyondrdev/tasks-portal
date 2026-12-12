@@ -4,6 +4,8 @@
 // service binding to the named entrypoint `RequestsLink` (./entrypoint.js), which ONLY a service binding can reach:
 //   POST /link/requests                  make the request's project (or update it: same link_id, same project)
 //   GET  /link/requests/<link_id>/status { complete, percent } for "ready to deliver" (no titles, no people)
+//   POST /link/requests/<link_id>/state  the request's own state changed there: delivered, cancelled or reopened
+//                                        (setRequestState: completes Deliver, archives a cancelled request's project)
 // and, as the person viewing the request (their own yondr_session, through the same binding to the normal app):
 //   GET  /api/integrations/requests/<link_id>/progress   status, % done, next due date; 404 if they can't see it here
 //
@@ -18,12 +20,14 @@
 import { projectAccess } from '../access.js';
 import { bad, forbidden, HttpError, notFound } from '../http.js';
 import { createProject, myWorkspaces, setProjectMember, templates as listTemplates } from '../projects.js';
-import { createTask, updateTask } from '../tasks.js';
+import { createTask, logActivity, updateTask } from '../tasks.js';
+import { notifyProject } from '../inbox.js';
 import { builtIn } from '../templates.js';
 import { audit, cleanEmails, nowIso, parseJson, str } from '../util.js';
 import { isIsoDate } from '../../public/js/dates.js';
 import { upsertLink } from '../links.js';
 import { rememberAsset } from './assets.js';
+import { reuseDemoProject } from '../staging.js';
 
 const LINK_RE = /^[\w-]{8,60}$/;
 const REF_RE = /^[\w.:-]{1,40}$/;
@@ -95,6 +99,9 @@ export async function linkRequest(env, ctx, body) {
   if (existing) return updateLinked(env, ctx, existing, b);
   const made = await env.DB.prepare("SELECT id FROM projects WHERE source = 'requests' AND source_ref = ?").bind(b.link_id).first();
   if (made) throw new HttpError(409, 'That project is still being set up. Try again in a moment.', { code: 'in_progress' });
+  // Staging only (a no-op in production): the Requests twin's demo, seeded again, takes over its earlier projects.
+  const reused = await reuseDemoProject(env, b);
+  if (reused) return updateLinked(env, ctx, reused, b);
 
   const workspaceId = await getSetting(env, 'requests_workspace_id');
   if (!workspaceId) throw new HttpError(409, 'No workspace is set for Marketing Requests yet (Settings → Integrations).', { code: 'not_configured' });
@@ -196,8 +203,9 @@ export async function projectStats(env, projectId) {
   return { total, done, percent: total ? Math.round((done / total) * 100) : 0, complete: total > 0 && done === total, completed_at: total > 0 && done === total ? c.last_done : null,
     next_due: next.results[0] ? { date: next.results[0].due_date, title: next.results[0].title } : null };
 }
-export function statusLabel(p, s) {
-  if (p.trashed_at) return 'Cancelled';
+export function statusLabel(p, s, requestState = null) {
+  if (p.trashed_at || requestState === 'cancelled') return 'Cancelled';
+  if (requestState === 'delivered') return 'Delivered';
   if (p.archived_at) return s.complete ? 'Complete' : 'Archived';
   if (s.complete) return 'Complete';
   if (!s.done) return 'Planned';
@@ -213,14 +221,86 @@ export async function requestStatus(env, linkId) {
   return { project_id: row.project_id, complete: s.complete, percent: s.percent, completed_at: s.completed_at };
 }
 
+// ---------------------------------------------------------------- the request's own state (Requests → Tasks)
+
+const STATE_IN = { delivered: 'delivered', accepted: 'delivered', closed: 'delivered', cancelled: 'cancelled', reopened: null };
+
+/**
+ * POST /link/requests/<link_id>/state { state, at?, by? } (Worker to Worker). The request was delivered (or accepted, or
+ * closed), cancelled or reopened in Marketing Requests, the system of record for it. Idempotent: the same state twice
+ * changes nothing the second time.
+ *   delivered  the Deliver task is done; the project shows "Delivered" (progress, brief). Other open tasks are never
+ *              closed silently: the project's admins get one Inbox item asking them to close them or archive the project.
+ *   cancelled  the project is archived (nothing deleted; restore it from the archive).
+ *   reopened   the mark goes; a project this archived comes back.
+ */
+export async function setRequestState(env, ctx, linkId, body) {
+  if (!LINK_RE.test(String(linkId || ''))) throw notFound();
+  const raw = String((body && body.state) || '');
+  if (!(raw in STATE_IN)) throw bad('state must be delivered, accepted, closed, cancelled or reopened.');
+  const next = STATE_IN[raw];
+  const row = await env.DB.prepare('SELECT * FROM request_links WHERE link_id = ?').bind(linkId).first();
+  // code no_link: Requests can stop sending (a plain 404 would mean an older Tasks without this route: it retries).
+  if (!row) throw new HttpError(404, 'Not found.', { code: 'no_link' });
+  const project = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(row.project_id).first();
+  const out = { project_id: row.project_id, state: next, changed: false };
+  if (!project || project.trashed_at) return out;
+  if ((row.request_state || null) === next) return out;
+  const by = cleanEmails([body && body.by].filter(Boolean), env)[0] || row.approver;
+  const actor = actorFor(by);
+  const ts = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(String((body && body.at) || '')) ? body.at : nowIso();
+  // Claim the change first (compare-and-set on the old state), so two calls at once act once.
+  const claim = await env.DB.prepare(`UPDATE request_links SET request_state = ?, request_state_at = ?, updated_at = ?
+    WHERE link_id = ? AND request_state IS ?`).bind(next, ts, nowIso(), linkId, row.request_state || null).run();
+  if (!claim.meta || !claim.meta.changes) return out;
+  out.changed = true;
+  const deliver = row.deliver_task_id
+    ? await env.DB.prepare('SELECT * FROM tasks WHERE id = ? AND trashed_at IS NULL').bind(row.deliver_task_id).first() : null;
+  const label = { delivered: 'Delivered', cancelled: 'Cancelled' }[next] || 'Approved';
+  if (deliver && row.request_url) {
+    await upsertLink(env, actor, deliver.id, { type: 'request', ref_id: row.request_ref, url: row.request_url, title: project.name, status: label })
+      .catch((e) => console.error('request link status', e && e.message));
+  }
+  if (next === 'delivered') {
+    if (deliver && !deliver.completed_at) await updateTask(env, ctx, actor, deliver.id, { status: 'done' });
+    const { results: open } = await env.DB.prepare(`SELECT id FROM tasks WHERE project_id = ? AND parent_id IS NULL AND trashed_at IS NULL AND completed_at IS NULL
+      AND NOT (series_id IS NOT NULL AND series_id != id)`).bind(project.id).all();
+    out.open_tasks = open.length;
+    if (open.length && !project.archived_at) {
+      const { results: admins } = await env.DB.prepare("SELECT email FROM project_members WHERE project_id = ? AND role = 'admin'").bind(project.id).all();
+      await notifyProject(env, { project_id: project.id, kind: 'request_delivered', recipients: admins.map((a) => a.email).filter((e) => e !== by),
+        snippet: `${row.request_ref} was delivered in Marketing Requests. ${open.length} ${open.length === 1 ? 'task is' : 'tasks are'} still open: close ${open.length === 1 ? 'it' : 'them'}, or archive the project.` });
+    }
+  } else if (next === 'cancelled') {
+    if (!project.archived_at) {
+      await env.DB.batch([
+        env.DB.prepare('UPDATE projects SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL').bind(ts, ts, project.id),
+        env.DB.prepare('UPDATE request_links SET request_archived_at = ? WHERE link_id = ?').bind(ts, linkId),
+      ]);
+      out.archived = true;
+    }
+  } else if (row.request_archived_at) {
+    // Reopened: a project archived because the request was cancelled comes back (one archived by a person stays).
+    await env.DB.batch([
+      env.DB.prepare('UPDATE projects SET archived_at = NULL, updated_at = ? WHERE id = ? AND archived_at = ?').bind(nowIso(), project.id, row.request_archived_at),
+      env.DB.prepare('UPDATE request_links SET request_archived_at = NULL WHERE link_id = ?').bind(linkId),
+    ]);
+    out.unarchived = true;
+  }
+  if (deliver) await logActivity(env, by, deliver, 'request_state', { state: next || 'reopened', ref: row.request_ref });
+  await audit(env.DB, by, 'integration.requests.state', project.id, { request: row.request_ref, state: next || 'reopened', from: row.request_state || null, via: 'marketing-requests' });
+  return out;
+}
+
 /** GET /api/integrations/requests/<link_id>/progress: as the person; 404 unless they can see the project here. */
 export async function requestProgress(env, user, linkId) {
   if (!LINK_RE.test(String(linkId || ''))) throw notFound();
-  const row = await env.DB.prepare('SELECT project_id FROM request_links WHERE link_id = ?').bind(linkId).first();
+  const row = await env.DB.prepare('SELECT project_id, request_state, request_state_at FROM request_links WHERE link_id = ?').bind(linkId).first();
   if (!row) throw notFound();
   const { project } = await projectAccess(env, user, row.project_id); // 404 when they can't see it
   const s = await projectStats(env, project.id);
-  return { project_id: project.id, url: appUrl(env, `/p/${project.id}`), name: project.name, status: statusLabel(project, s), ...s };
+  return { project_id: project.id, url: appUrl(env, `/p/${project.id}`), name: project.name, status: statusLabel(project, s, row.request_state),
+    request_state: row.request_state || null, request_state_at: row.request_state_at || null, ...s };
 }
 
 /** GET /api/integrations/projects/<id>/request: the brief and files for the project page (anyone who can see it). */
@@ -230,7 +310,8 @@ export async function projectRequest(env, user, projectId) {
   if (!row) throw notFound('This project didn’t come from Marketing Requests.');
   return {
     request: { ref: row.request_ref, url: row.request_url, type_name: row.type_name, due_date: row.due_date, requester: row.requester, approver: row.approver,
-      brief: parseJson(row.brief, []), files: parseJson(row.files, []), deliver_task_id: row.deliver_task_id, approved_at: row.created_at },
+      brief: parseJson(row.brief, []), files: parseJson(row.files, []), deliver_task_id: row.deliver_task_id, approved_at: row.created_at,
+      state: row.request_state || null, state_at: row.request_state_at || null },
   };
 }
 
@@ -252,6 +333,15 @@ async function requestTypes(env, request) {
   } catch { return null; }
 }
 
+/** The request types seen on linked requests: one per type id, with the name of its most recent request. */
+export async function seenTypes(env) {
+  const { results } = await env.DB.prepare(`SELECT type_id, type_name FROM request_links WHERE type_id IS NOT NULL
+    ORDER BY updated_at DESC, created_at DESC`).all();
+  const byId = new Map();
+  for (const t of results) if (!byId.has(t.type_id)) byId.set(t.type_id, { id: t.type_id, name: t.type_name || t.type_id });
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** GET /api/integrations/settings */
 export async function getIntegrationSettings(env, user, request, workspaceParam) {
   if (!canSet(user)) throw forbidden('Only owners and admins of Yondr Tasks can change integrations.');
@@ -260,11 +350,12 @@ export async function getIntegrationSettings(env, user, request, workspaceParam)
   const [workspaces, types, tpls] = await Promise.all([
     myWorkspaces(env, user), requestTypes(env, request), ws ? listTemplates(env, user, ws).catch(() => ({ templates: [] })) : Promise.resolve(null),
   ]);
-  const { results: seen } = await env.DB.prepare('SELECT DISTINCT type_id, type_name FROM request_links WHERE type_id IS NOT NULL').all();
-  const known = types || seen.map((t) => ({ id: t.type_id, name: t.type_name || t.type_id }));
+  const known = types || (await seenTypes(env));
   return {
     requests: {
       workspace_id: workspaceId, templates: parseJson(await getSetting(env, 'requests_templates'), {}), default_template: DEFAULT_TEMPLATE,
+      // types_from 'seen': Marketing Requests couldn't be asked just now, so these are the types of earlier requests
+      // (one per type, its latest name); the page says so.
       types: known, types_from: types ? 'requests' : 'seen', linked: (await env.DB.prepare('SELECT COUNT(*) AS n FROM request_links').first()).n,
     },
     workspaces: workspaces.map((w) => ({ id: w.id, name: w.name })),

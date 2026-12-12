@@ -5,7 +5,7 @@ import { bad } from './http.js';
 import { hourIn } from '../public/js/dates.js';
 import { nowIso, parseJson } from './util.js';
 
-export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due'];
+export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due', 'request_delivered'];
 /** Kinds that need the person to act: they may be emailed (after the delay, outside quiet hours). */
 export const ACTION_KINDS = ['assigned', 'mentioned'];
 

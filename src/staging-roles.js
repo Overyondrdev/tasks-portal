@@ -47,7 +47,9 @@ export async function walkthrough(env) {
     const p = projects.find((x) => x.name === name);
     return p ? `/p/${p.id}${view ? `/${view}` : ''}` : '/my';
   };
-  const booth = projects.find((x) => x.source_ref === SAMPLE_REQUEST.link_id);
+  // The sample's request project; once the Requests twin's own demo request of the same title has been linked, it is
+  // that request's project (src/staging.js reuseDemoProject), under Requests' link id.
+  const booth = projects.find((x) => x.source_ref === SAMPLE_REQUEST.link_id) || projects.find((x) => x.name === SAMPLE_REQUEST.title);
   const boothUrl = (view = '') => (booth ? `/p/${booth.id}${view ? `/${view}` : ''}` : '/my');
   const task = async (projectName, title) => {
     const row = await env.DB.prepare('SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.name = ? AND t.title = ? AND t.trashed_at IS NULL LIMIT 1')

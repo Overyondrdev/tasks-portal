@@ -9,7 +9,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -307,6 +307,11 @@ export const ADDED_COLUMNS = [
   ['projects', 'status_day', 'INTEGER'],   // weekday (0 Sun … 6 Sat) the owner is reminded to post a status update
   ['people', 'team', 'TEXT'],              // the directory's team, as last picked (workload filter)
   ['notifications', 'pushed_at', 'TEXT'],  // when it went out as a desktop (Web Push) notification
+  // integrations (SCHEMA_VERSION 4): the request's own state, told by Marketing Requests (src/integrations/requests.js
+  // setRequestState): 'delivered' | 'cancelled', NULL while it is open. request_archived_at = when that archived the project.
+  ['request_links', 'request_state', 'TEXT'],
+  ['request_links', 'request_state_at', 'TEXT'],
+  ['request_links', 'request_archived_at', 'TEXT'],
 ]
 
 async function addMissingColumns(db) {
