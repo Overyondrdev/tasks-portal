@@ -237,6 +237,10 @@ Staging only (README "Staging", the Marketing Requests twin's projects): its end
 tests' database, a reseed of its demo reuses the projects of the same titles, and the projects it no longer has are
 removed, so the demo keeps one project per demo request.
 
+The Yondr home (overyondrdev.com) reads a summary and search from Tasks as the person, through the binding-only
+entrypoint `Hub` (`src/hub.js`, README "Integrations"): what needs them (unread action-needed Inbox items, tasks due
+today or overdue), their week, and for owners and admins a portfolio pulse. Read only; it never marks anything read.
+
 ## Phase 2
 
 ### Team workload (`/workload`)
