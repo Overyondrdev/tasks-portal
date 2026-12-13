@@ -53,6 +53,8 @@ export async function pageAs(browser, email, { viewport = { width: 1280, height:
   if (!tour) await context.addInitScript((e) => { try { localStorage.setItem(`tour.done.${e}`, 'true'); } catch { /* ignore */ } }, email);
   await context.route(/https:\/\/(staging-)?feedback\.overyondrdev\.com\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   await context.route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+  // The avatars' photos and directory names (yondr-avatar.js) answer signed-out here, as on staging: initials for all.
+  await context.route(/https:\/\/auth\.overyondrdev\.com\/api\/people/, (r) => r.fulfill({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true' }, body: '{"error":"Sign in"}' }));
   await signInAs(context, email);
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });

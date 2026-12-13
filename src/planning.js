@@ -14,6 +14,7 @@ import { ownerList, visibleProjects, workspaceAccess } from './access.js';
 import { bad, forbidden } from './http.js';
 import { hydrate } from './tasks.js';
 import { computeLoad } from '../public/js/workload.js';
+import { boardRow } from './myboard.js';
 import { addDays, isIsoDate, todayIn } from '../public/js/dates.js';
 import { audit, cleanEmails, nowIso, parseJson, str } from './util.js';
 
@@ -33,6 +34,9 @@ export async function workload(env, user, q) {
   const manager = isManager(user, role);
   let projects = (await visibleProjects(env, user, { workspaceId: wsId })).filter((p) => !p.archived_at && !p.is_personal);
   if (q.vertical) projects = projects.filter((p) => p.vertical === q.vertical);
+  // My board counts in my own row only (nobody else can see it, so it never reaches anyone else's view).
+  const board = q.vertical ? null : await ownBoard(env, user);
+  if (board) projects.push(board);
   const allIds = projects.map((p) => p.id);
   const rows = [];
   const until = addDays(today, 7 * 5);
@@ -90,7 +94,8 @@ export async function workload(env, user, q) {
     today, weeks: load.weeks, scope: manager ? 'team' : 'mine', can_manage: manager,
     rows: load.rows.map((r) => ({ ...r, name: (info.get(r.email) || {}).name || null, team: (info.get(r.email) || {}).team || null })),
     tasks: hyd.map((t) => ({ id: t.id, title: t.title, project_id: t.project_id, assignee: t.assignee, due_date: t.due_date, effort: t.effort, priority: t.priority, status: t.status, parent_id: t.parent_id })),
-    projects: projects.filter((p) => used.has(p.id) || (q.project && p.id === q.project) || allIds.includes(p.id)).map((p) => ({ id: p.id, name: p.name, color: p.color, vertical: p.vertical || null, level: p.level, ...(only[p.id] ? { only: only[p.id] } : {}) })),
+    projects: projects.filter((p) => (used.has(p.id) || (q.project && p.id === q.project) || allIds.includes(p.id)) && (!p.is_personal || used.has(p.id)))
+      .map((p) => ({ id: p.id, name: p.is_personal ? 'My board' : p.name, color: p.color, vertical: p.vertical || null, level: p.level, ...(p.is_personal ? { is_personal: true, only: [user.email] } : only[p.id] ? { only: only[p.id] } : {}) })),
     teams, capacity: cap,
   };
 }
@@ -114,11 +119,22 @@ export async function setCapacity(env, user, b) {
   return { capacity: cap };
 }
 
+/** My board as a visible project (level manage: it is mine), or null before it exists. Never anyone else's. */
+async function ownBoard(env, user) {
+  const b = await boardRow(env, user.email);
+  if (!b) return null;
+  const p = await env.DB.prepare('SELECT * FROM projects WHERE id = ? AND is_personal = 1 AND created_by = ? AND trashed_at IS NULL').bind(b.project_id, user.email).first();
+  return p ? { ...p, level: 'manage' } : null;
+}
+
 export async function calendar(env, user, q) {
   const from = isIsoDate(q.from) ? q.from : addDays(todayIn('UTC'), -31);
   const to = isIsoDate(q.to) ? q.to : addDays(from, 62);
   if (to < from || Date.parse(to) - Date.parse(from) > 100 * 86400000) throw bad('Ask for up to 100 days at a time.');
   const projects = (await visibleProjects(env, user, { workspaceId: q.workspace ? str(q.workspace, 40) : null })).filter((p) => !p.archived_at);
+  // My board is in no one workspace's view: it shows in my calendar whichever workspace I look at.
+  const board = await ownBoard(env, user);
+  if (board && !projects.some((p) => p.id === board.id)) projects.push(board);
   const ids = projects.map((p) => p.id);
   const rows = [];
   for (let i = 0; i < ids.length; i += 80) {
@@ -131,6 +147,6 @@ export async function calendar(env, user, q) {
   const used = new Set(tasks.map((t) => t.project_id));
   return {
     from, to, tasks,
-    projects: projects.filter((p) => used.has(p.id) || !p.is_personal).map((p) => ({ id: p.id, name: p.is_personal ? 'My own tasks' : p.name, color: p.color, vertical: p.vertical || null, region: p.region || null, is_personal: !!p.is_personal, level: p.level })),
+    projects: projects.filter((p) => used.has(p.id) || !p.is_personal).map((p) => ({ id: p.id, name: p.is_personal ? 'My board' : p.name, color: p.color, vertical: p.vertical || null, region: p.region || null, is_personal: !!p.is_personal, level: p.level })),
   };
 }

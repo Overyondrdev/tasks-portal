@@ -23,6 +23,7 @@ people, the sample workspace and the role tools.
 | `src/http.js` | CSRF rule (`X-Yondr-Tasks: 1` + own Origin; Ops and Marketing Requests on one path each), JSON helpers |
 | `src/auth.js`, `src/access.js` | Who is signed in (`DEV_EMAIL` on localhost only); app, workspace and project roles, enforced here |
 | `src/tasks.js` | Tasks: create, change, move (fractional ranks), complete, recurring, subtasks, checklist, followers, dependencies, My Tasks, filters, search |
+| `src/myboard.js`, `src/board-demo.js` | My board: each person's own private board (made once on the first visit, concurrency-safe; its rules: always theirs, Done column = done); the fictional people's demo to-dos (staging only) |
 | `src/projects.js`, `src/templates.js` | Workspaces, projects, members, sections, templates, trash |
 | `src/comments.js` | Comments, @mentions, reactions, attachments (private R2) |
 | `src/inbox.js`, `src/prefs.js` | The Inbox (bundled, no duplicates), per-person alert settings and quiet hours |
@@ -55,7 +56,15 @@ people, the sample workspace and the role tools.
   `POST /slack/commands|interactivity` and `GET /cal/<secret>.ics` (both 404 until switched on). Pages → 302 to the Yondr
   sign-in, API → 401. No Cloudflare Access. `workers_dev` and `preview_urls` are false.
 - **Roles** (docs/SPEC.md "Roles"): app owner/admin; workspace owner/admin/member/guest; project admin/member/viewer;
-  private projects; a personal list per person. Can't see it = 404.
+  private projects; **My board**, each person's own private board (only its owner can open it: not admins, not app
+  owners). Can't see it = 404.
+- **My board** (docs/SPEC.md "My board"): `/board` in the sidebar under My Tasks. Made on the first visit (`GET /api/me`
+  or `GET /api/board`), once even when two visits race (`personal_boards`, claimed with `INSERT OR IGNORE`). An earlier
+  personal list (My Tasks quick add) becomes the board. Columns To do / Doing / Done, renamed, added and reordered by
+  its owner; a card in Done is done. Always its owner's (no assignee, comments, collaborators or dependencies, enforced
+  in the Worker). Listed in My Tasks with a "My board" tag (setting `board_in_my_tasks`, on by default), in its owner's
+  Workload row and Content calendar only. A card can move into a project; project tasks never move onto a board. Not a
+  project: not in project lists, the Portfolio, templates, automations, custom fields or the Requests link.
 - **Alerts** (docs/SPEC.md "Alerts"): the Inbox is the single place; email only for "action needed" items still unread
   after 10 minutes and outside quiet hours; optional daily digest; browser notifications opt-in.
 - **Background jobs** (one cron, production; API requests as a backstop on staging): due alerts, emails/Slack DMs,
@@ -66,13 +75,25 @@ people, the sample workspace and the role tools.
 - **People fields** use the shared directory picker (`data-people`, overyondr-website-v1 docs/PLATFORM.md §8).
   @mentions suggest only the project's people.
 - **Feedback widget** on every page (`data-project="tasks"`; the staging twin loads the feedback tool's twin).
+- **UI kit** (owner, 12 Dec 2026; overyondr-website-v1 handbook 13 "UI kit"): `public/yondr-ui.css`,
+  `public/yondr-shell.js` and `public/yondr-avatar.js` are unchanged copies of overyondr-website-v1 `scripts/shared/`
+  (CI compares them; `npm run check` lets only these three use `innerHTML`). The sidebar is the kit's: `drawShell()` in
+  `public/app.js` renders it with the escaping template (Search `Ctrl K`, New task, My tasks, My board, Inbox, Workload,
+  Calendar, Portfolio, Projects with their colour squares, New project, the workspace, saved filters; Tour, Help, you
+  (Settings and Sign out), Collapse `[`), and `YondrShell.wire()` adds the 64 px rail (remembered per person; collapsed
+  by default below 1024 px), the phone drawer (720 px and below) and the `[` shortcut. Every person (assignees,
+  collaborators, comments, activity, workload, members, presence lines, Inbox) is `avatar()` in `public/js/core.js`, a
+  wrapper over `YondrAvatar.html`: the Google photo from auth.overyondrdev.com (CSP `img-src
+  https://lh3.googleusercontent.com`, `connect-src https://auth.overyondrdev.com`), else first and last initials;
+  staging's test sign-in always shows initials. Light only for now (`<html data-theme="light">`): `app.css` maps the
+  app's components onto the kit's tokens but has no dark mode yet.
 - **Brand type** (owner, 11 Dec 2026; overyondr-website-v1 handbook 13 "Brand type"): Exposure and Milling from 205TF.
-  Page titles Exposure [-20], section, card and panel titles Milling Triplex 1.5mm, eyebrows and the sidebar tool label
-  Exposure [-50] uppercase, buttons Exposure [-50], text Milling Triplex 1mm. `public/yondr-type.css` and
+  Page titles Exposure [-20]; everything else Milling Triplex 1mm regular (soft type, UI kit), with 1.5mm only for
+  tiny counts and initials. `public/yondr-type.css` and
   `src/yondr-fonts.js` are unchanged copies of overyondr-website-v1 `scripts/shared/` (CI compares them). The font files
   are never in this repository (`npm run check` fails on any 205TF file): the Worker serves `/fonts/*` from the private
   R2 bucket `yondr-v1-licensed-fonts` (binding `YONDR_FONTS`, read only, production and staging), same-origin, only
-  after the sign-in. The service worker keeps `yondr-type.css` in the shell but leaves the fonts to the browser's private
+  after the sign-in. The service worker keeps `yondr-type.css` and the UI kit files in the shell but leaves the fonts to the browser's private
   HTTP cache. Emails keep their system fonts. Locally, put the woff2 files into the local bucket (`npx wrangler r2 object
   put yondr-v1-licensed-fonts/fonts/<name> --local --env staging --file …`), or you see the metric-matched fallbacks.
 
@@ -166,7 +187,8 @@ role that switch the role and open the right screen, the cross-tool flow with th
 
 **Sample workspace** (`src/sample.js`): seven projects in different states (a campaign At risk, a launch Off track, a
 content calendar On track, an event, a private project, a project made from a Marketing Requests request with its brief,
-and an archived one), automations on, custom fields, timeline dependencies, Dana over capacity in Workload, go-live dates
+and an archived one), every fictional person's **My board** with a few of their own to-dos (`src/board-demo.js`; also
+seeded the first time a fictional person opens their board on a demo that was never reset), automations on, custom fields, timeline dependencies, Dana over capacity in Workload, go-live dates
 and channels on the Content calendar, comments with @mentions in people's Inboxes, the Asset Library twin's draft
 (`smpflyerdraft`, In review) linked to a design task, and Settings → Integrations pointing Requests at the workspace. The
 library reads linked assets as the person, and it knows real people, not this twin's fictional ones: the asset's live
@@ -213,7 +235,7 @@ workspace and the Settings → Integrations defaults (`src/firstrun.js`). The st
 `GET projects/:id/changes?since=` · `POST projects/:id/sections` · `PATCH sections/:id` · `POST tasks` ·
 `GET tasks?assignee=&due=&priority=&tag=&status=&done=&text=` · `GET|PATCH tasks/:id` · `POST tasks/:id/(complete|trash|restore|followers|deps|checklist|comments|attachments)` ·
 `PATCH checklist/:id` · `PATCH comments/:id` · `POST comments/:id/reactions` · `POST attachments/:id/trash` ·
-`GET my-tasks` · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
+`GET my-tasks` · `GET board` (My board, made on the first visit) · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
 `POST inbox/:id/unread` · `POST inbox/archive` · `GET|POST filters` · `POST filters/:id/archive` ·
 `POST integrations/requests` · `GET ops/health` (token) · `GET|PUT ops/roles` (app owners, from Ops).
 

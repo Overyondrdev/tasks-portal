@@ -41,7 +41,7 @@ function assetRow(a) {
 function drawAssets(el, taskId, data, edit) {
   const list = data ? data.assets : null;
   render(el, html`<div class="sec-head"><h3 id="h-assets">Asset Library</h3>
-      ${edit ? html`<button type="button" class="btn sm" data-ia-add aria-expanded="false" aria-controls="ia-form-${taskId}">${icon('plus', 14)}<span>Link an asset</span></button>` : ''}</div>
+      ${edit ? html`<button type="button" class="chip-btn" data-ia-add aria-expanded="false" aria-controls="ia-form-${taskId}">${icon('plus', 14)}<span>Link an asset</span></button>` : ''}</div>
     <form class="ia-form" id="ia-form-${taskId}" data-ia-form hidden>
       <label for="ia-url-${taskId}" class="small">Paste a link to an asset, or pick one you can see</label>
       <div class="ia-paste"><input id="ia-url-${taskId}" class="input" name="asset" placeholder="https://assets.overyondrdev.com/a/…" autocomplete="off" />

@@ -43,3 +43,22 @@ test('signed out: the sign-in page; the live site refuses a staging test session
   expect((await anon.get('/api/me')).status()).toBe(401);
   void browser;
 });
+
+test('members: a workspace admin can change roles, but sees owners as read-only and is never offered Owner', async ({ browser }) => {
+  const page = await pageAs(browser, P.manager);
+  const me = await req(page).get('/api/me');
+  const ws = me.workspaces[0].id;
+  await page.goto(`/w/${ws}/members`);
+  await settle(page);
+  const selects = page.locator('select[data-role]');
+  expect(await selects.count()).toBeGreaterThan(0);
+  for (const s of await selects.all()) await expect(s.locator('option[value="owner"]')).toHaveCount(0);
+  // Owners (Olive, Lee) show as a plain role here.
+  await expect(page.locator(`select[data-role="${P.owner}"]`)).toHaveCount(0);
+  // A role change the admin may make goes through.
+  const errors = [];
+  page.on('response', (r) => { if (r.url().includes('/members') && r.status() >= 400) errors.push(r.status()); });
+  await page.locator(`select[data-role="${P.member}"]`).selectOption('guest');
+  await expect.poll(async () => (await req(page).get(`/api/workspaces/${ws}`)).members.find((m) => m.email === P.member).role).toBe('guest');
+  expect(errors).toEqual([]);
+});
