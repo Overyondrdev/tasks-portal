@@ -10,7 +10,7 @@
 const CACHE = 'yondr-tasks-__BUILD__';
 const MODULES = '__MODULES__';
 // The licensed brand fonts (/fonts/*) are not kept here: the browser's own private HTTP cache holds them.
-const SHELL = ['/index.html', '/yondr-type.css?v=__HASH__', '/yondr-ui.css?v=__HASH__', '/app.css?v=__HASH__', '/yondr-avatar.js?v=__HASH__',
+const SHELL = ['/index.html', '/yondr-type.css?v=__HASH__', '/yondr-ui.css?v=__HASH__', '/yondr-icons.css?v=__HASH__', '/yondr-icons.js?v=__HASH__', '/app.css?v=__HASH__', '/yondr-avatar.js?v=__HASH__',
   '/yondr-shell.js?v=__HASH__', '/app.js?v=__HASH__', '/manifest.webmanifest', '/brand/yondr-dark-green.svg', '/icons/icon-192.png'];
 const NETWORK_ONLY = ['/api/', '/files/', '/__staging'];
 

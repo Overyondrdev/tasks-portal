@@ -76,8 +76,10 @@ people, the sample workspace and the role tools.
   @mentions suggest only the project's people.
 - **Feedback widget** on every page (`data-project="tasks"`; the staging twin loads the feedback tool's twin).
 - **UI kit** (owner, 12 Dec 2026; overyondr-website-v1 handbook 13 "UI kit"): `public/yondr-ui.css`,
-  `public/yondr-shell.js` and `public/yondr-avatar.js` are unchanged copies of overyondr-website-v1 `scripts/shared/`
-  (CI compares them; `npm run check` lets only these three use `innerHTML`). The sidebar is the kit's: `drawShell()` in
+  `public/yondr-shell.js` and `public/yondr-avatar.js`, with the portal icon map `public/yondr-icons.js` and `.css`, are
+  unchanged copies of overyondr-website-v1 `scripts/shared/` (CI compares them; `npm run check` lets only the first
+  three use `innerHTML`). The sidebar header and the phone bar show the Tasks tile (handbook 13 "Portal icons"); a rail
+  taller than the screen gets the kit's `.y-sb-scroll` (`fitNav()`). The sidebar is the kit's: `drawShell()` in
   `public/app.js` renders it with the escaping template (Search `Ctrl K`, New task, My tasks, My board, Inbox, Workload,
   Calendar, Portfolio, Projects with their colour squares, New project, the workspace, saved filters; Tour, Help, you
   (Settings and Sign out), Collapse `[`), and `YondrShell.wire()` adds the 64 px rail (remembered per person; collapsed
