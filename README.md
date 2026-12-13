@@ -116,6 +116,12 @@ docs/LINKED-TOOLS.md has the details (docs/INTEGRATIONS.md is the IT admin guide
   `GET integrations/projects/:id/request` · `GET integrations/assets?q=` · `GET integrations/assets/:id/thumb` ·
   `GET|POST tasks/:id/assets`. Entry point (binding only): `POST /link/requests`, `GET /link/requests/:link_id/status`,
   `POST /link/requests/:link_id/state`.
+- **The Yondr home (hub API)** (`src/hub.js`; overyondr-website-v1 handbook 02 "Hub API"): the Dev Portal's home on
+  overyondrdev.com reads `GET /api/hub/summary[?tz=]` (unread "needs you" Inbox items, then the person's own tasks due
+  today or overdue; the next 7 days of their tasks; owners and admins get a portfolio pulse) and `GET /api/hub/search?q=`
+  (the app's own search: projects and tasks, at most 8). Only through the named entrypoint `Hub`, over a service binding
+  with `entrypoint: "Hub"`, as the person (their `yondr_session` only); the public host answers 404 on `/api/hub/*`.
+  Read only: nothing is marked read.
 
 ## Develop and test
 
