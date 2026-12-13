@@ -23,8 +23,10 @@ import { search } from './tasks.js';
 import { addDays, todayIn } from '../public/js/dates.js';
 
 export const HUB_PREFIX = '/api/hub/';
+/** The URL without trailing slashes (a loop, not a regex: no slow backtracking on odd input). */
+const noSlash = (u) => { let s = String(u); while (s.endsWith('/')) s = s.slice(0, -1); return s; };
 const MAX = 10;
-const base = (env) => String(env.APP_URL || 'https://tasks.overyondrdev.com').replace(/\/+$/, '');
+const base = (env) => noSlash(env.APP_URL || 'https://tasks.overyondrdev.com');
 const taskUrl = (env, id) => `${base(env)}/t/${encodeURIComponent(id)}`;
 const KIND_WORDS = { assigned: 'Assigned to you', mention: 'You were mentioned', comment: 'New comment', due: 'Due soon', overdue: 'Overdue', review: 'Waiting for your review', approval: 'Waiting for your approval' };
 
