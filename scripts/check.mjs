@@ -124,7 +124,7 @@ for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml
 // no 205TF font file anywhere in the repository or public/ (the repository may be public). Both shared copies must be
 // unchanged copies of overyondr-website-v1 scripts/shared (CI also compares them byte for byte).
 for (const f of files) if (/(milling|205tf|exposure)[^/]*\.(otf|ttf|woff2?|eot)$/i.test(f)) problems.push(`${f}: licensed 205TF font files must never be in the repository (they are served from R2)`);
-for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-ui.css', 'yondr-ui.css'], ['public/yondr-shell.js', 'yondr-shell.js'], ['public/yondr-avatar.js', 'yondr-avatar.js']]) {
+for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-ui.css', 'yondr-ui.css'], ['public/yondr-shell.js', 'yondr-shell.js'], ['public/yondr-avatar.js', 'yondr-avatar.js'], ['public/yondr-icons.js', 'yondr-icons.js'], ['public/yondr-icons.css', 'yondr-icons.css']]) {
   if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 

@@ -85,7 +85,7 @@ function drawShell() {
   const role = ws && ROLE_LABEL[ws.role] ? ROLE_LABEL[ws.role] : me.app_role === 'owner' ? 'Owner' : '';
   render($('#side'), html`
     <div class="y-sb-top"><a class="y-sb-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img class="y-light-only" src="/brand/yondr-dark-green.svg" alt="" width="78" height="19" /><img class="y-dark-only" src="/brand/yondr-off-white.svg" alt="" width="78" height="19" /></a>
-      <a class="y-sb-tool" href="/my" data-link>Tasks</a>
+      ${toolLink()}
       <button type="button" class="y-sb-close" aria-label="Close menu">${kit('x', 'y-i--sm')}</button></div>
     <button type="button" class="y-sb-search" data-search data-y-id="search" data-y-tip="Search (${modKey} K)">${kit('search', 'y-i--sm')}<span class="y-sb-lb">Search</span><span class="y-kbd" aria-hidden="true">${modKey} K</span></button>
     <button type="button" class="y-sb-action" data-quick-add data-y-id="action" data-y-tip="New task (Q)">${kit('plus', 'y-i--sm')}<span class="y-sb-lb">New task</span></button>
@@ -118,15 +118,31 @@ function drawShell() {
   if (menu) menu.setAttribute('aria-label', state.unread ? `Menu, ${unread} unread in the Inbox` : 'Menu');
   fitNav();
 }
-/** The 64 px rail keeps its tooltips outside the sidebar; with more projects than fit, its list scrolls instead. */
+/** The 64 px rail keeps its tooltips outside the sidebar; with more projects than fit, the kit's .y-sb-scroll lets its
+ *  list scroll instead (the tooltips give way to the items' native title there). */
 function fitNav() {
-  const nav = $('#side .y-sb-nav');
+  const side = $('#side');
+  const nav = side && side.querySelector('.y-sb-nav');
   if (!nav) return;
-  nav.classList.remove('sb-scroll');
-  if (nav.scrollHeight > nav.clientHeight + 1) nav.classList.add('sb-scroll');
+  side.classList.remove('y-sb-scroll');
+  const tall = nav.scrollHeight > nav.clientHeight + 1;
+  side.classList.toggle('y-sb-scroll', tall);
+  const rail = document.documentElement.classList.contains('y-rail');
+  for (const el of nav.querySelectorAll('[data-y-tip]')) {
+    if (tall && rail) el.title = el.getAttribute('data-y-tip') || '';
+    else el.removeAttribute('title');
+  }
+}
+/** "Tasks" in the sidebar header and the phone menu bar, with the Tasks tile from the portal icon map (yondr-icons.js). */
+function toolLink() {
+  const I = globalThis.YondrIcons;
+  const tile = I ? I.tile('tasks', { size: 'xs' }) : '';
+  return tile ? html`<a class="y-sb-tool y-sb-tool--ic" href="/my" data-link>${raw(tile)}<span>Tasks</span></a>` : html`<a class="y-sb-tool" href="/my" data-link>Tasks</a>`;
 }
 
 function wireShell() {
+  const mtool = $('.y-mbar .y-sb-tool');
+  if (mtool && globalThis.YondrIcons) mtool.replaceWith(render(document.createElement('div'), toolLink()).firstElementChild);
   // The rail, the phone drawer and "[" (the kit). Choosing anything in the drawer closes it.
   if (globalThis.YondrShell) shell = YondrShell.wire({ sidebar: $('#side'), user: state.me.email, onSelect: () => {}, onToggle: () => requestAnimationFrame(fitNav) });
   window.addEventListener('resize', fitNav);
