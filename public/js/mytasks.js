@@ -35,7 +35,7 @@ export async function renderMyTasks(main, { openTask, prefetched }) {
 }
 
 function skeleton() {
-  return html`<header class="page-head"><p class="eyebrow">My Tasks</p><h1 id="page-title" tabindex="-1">${greeting()}</h1></header>
+  return html`<header class="page-head my-head"><p class="eyebrow">My tasks</p><h1 id="page-title" tabindex="-1">${greeting()}</h1></header>
   <div class="skel">${[1, 2, 3, 4, 5].map(() => html`<div class="skel-row"></div>`)}</div>`;
 }
 function greeting() {
@@ -56,10 +56,18 @@ function draw(main, openTask) {
   const showDone = local.get('my.showDone', false);
   const noWorkspace = !state.me.workspaces.length;
   render(main, html`
-  <header class="page-head">
-    <p class="eyebrow">My Tasks</p>
-    <h1 id="page-title" tabindex="-1">${greeting()}</h1>
-    <p class="lede">${noWorkspace ? 'Start by creating a workspace for your team.' : open.length ? `${dueToday ? `${dueToday} due today` : 'Nothing due today'}${overdue ? `, ${overdue} overdue` : ''}. ${open.length} open in all.` : 'You’re all caught up.'}</p>
+  <header class="page-head my-head">
+    <div class="ph-row">
+      <div class="ph-title">
+        <p class="eyebrow">My tasks · ${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</p>
+        <h1 id="page-title" tabindex="-1">${greeting()}</h1>
+        <p class="lede"><span class="y-chip ${overdue ? 'y-chip--lichen' : 'y-chip--sage'}">${noWorkspace ? 'No workspace yet' : open.length ? `${dueToday} today${overdue ? ` · ${overdue} overdue` : ''}` : 'All caught up'}</span>
+          <span class="sr">${open.length} open in all.</span></p>
+      </div>
+      <div class="ph-actions">
+        <nav class="y-seg" aria-label="My work"><a href="/my" data-link aria-current="page">${icon('list', 15)}<span>List</span></a><a href="/board" data-link>${icon('board', 15)}<span>My board</span></a></nav>
+      </div>
+    </div>
     ${state.me.features && state.me.features.ai && !noWorkspace ? html`<button type="button" class="linkish small ai-btn" data-catch-up>${icon('sparkle', 14)}<span>What changed while I was away?</span></button>` : ''}
   </header>
   ${noWorkspace ? html`<div class="empty"><h2>No workspace yet</h2><p>A workspace holds your team’s projects. Make one now, or ask a colleague to add you to theirs.</p>

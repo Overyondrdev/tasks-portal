@@ -59,7 +59,7 @@ function draw(main, { mode, anchor, f, openTask }) {
     ? CHANNELS.filter((c) => tasks.some((t) => t.channel === c)).map((c) => html`<span class="lg"><span class="lg-dot" data-bg="${CHANNEL_COLOR[c]}"></span>${CHANNEL_LABEL[c]}</span>`)
     : data.projects.filter((p) => tasks.some((t) => t.project_id === p.id)).map((p) => html`<span class="lg"><span class="lg-dot" data-bg="${pc(p.color)}"></span>${p.name}</span>`);
   render(main, html`<header class="page-head"><p class="eyebrow">Across projects</p><h1 id="page-title" tabindex="-1">Content calendar</h1>
-    <p class="lede">Everything due or going live, in every project you can see.</p>
+    <p class="lede">Everything going out, in every project you can see.</p>
     <form class="filterbar" data-ccf aria-label="Filter the calendar">
       ${sel('vertical', 'Vertical', VERTICALS, VERTICAL_LABEL)}${sel('region', 'Region', REGIONS, REGION_LABEL)}${sel('channel', 'Channel', CHANNELS, CHANNEL_LABEL)}${sel('project', 'Project', data.projects.map((p) => p.id), projLabels)}
       <span class="seg" role="group" aria-label="Colour by"><a class="seg-btn" href="${link({ colour: '' })}" data-link ${f.colour === 'project' ? raw('aria-current="true"') : ''}>By project</a><a class="seg-btn" href="${link({ colour: 'channel' })}" data-link ${f.colour === 'channel' ? raw('aria-current="true"') : ''}>By channel</a></span>

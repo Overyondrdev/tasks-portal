@@ -51,7 +51,7 @@ export function card(t, { canEdit = true, flash = null, select = null, mine = fa
     <div class="ct-top">${completeBtn(t, { disabled: !canEdit })}<h3 class="ct-title">${t.title}</h3>${select || ''}</div>
     ${t.tags.length || t.priority !== 'none' || t.effort != null ? html`<div class="ct-tags">${priorityPill(t.priority)}${effortPill(t)}${tagChips(t.tags, 2)}</div>` : ''}
     <div class="ct-foot">${dueChip(t)}<span class="ct-meta">${metaIcons(t)}</span>${t.assignee && !mine ? avatar(t.assignee, { size: 'sm' }) : ''}</div>
-    ${flash ? html`<p class="ct-flash" role="status">Updated by ${nameOf(flash.by).split(' ')[0]} just now</p>` : ''}
+    ${flash ? html`<p class="ct-flash" role="status">${avatar(flash.by, { size: 'xs' })}<span>Updated by ${nameOf(flash.by).split(' ')[0]} just now</span></p>` : ''}
   </article>`;
 }
 

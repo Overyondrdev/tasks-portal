@@ -64,13 +64,18 @@ export function learnNames(obj) {
   if (!obj) return;
   for (const [e, n] of obj instanceof Map ? obj : Object.entries(obj)) if (e && n) state.names.set(e, n);
 }
-export const initials = (email) => nameOf(email).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
-const AVATAR_TONES = ['t1', 't2', 't3', 't4', 't5', 't6'];
-export function avatar(email, { size = 'md', title = true } = {}) {
-  if (!email) return html`<span class="avatar ${size} empty" aria-hidden="true">${icon('user', size === 'sm' ? 12 : 14)}</span>`;
-  let h = 0;
-  for (const c of email) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return html`<span class="avatar ${size} ${AVATAR_TONES[h % AVATAR_TONES.length]}" ${title ? raw(`title="${esc(nameOf(email))}"`) : ''} aria-hidden="true">${initials(email)}</span>`;
+export const initials = (email) => (globalThis.YondrAvatar ? YondrAvatar.initials(nameOf(email), email) : nameOf(email).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?');
+const KIT_SIZE = { xs: 'xs', sm: 'sm', md: 'md', lg: 'lg' };
+/**
+ * A person's avatar: their Google photo, else first and last initials on a brand tint (the UI kit's yondr-avatar.js,
+ * handbook 13 "UI kit"). Hidden from screen readers (the name is written next to it) unless `label` is given.
+ */
+export function avatar(email, { size = 'md', title = true, label = '' } = {}) {
+  if (!email) return html`<span class="y-av y-av--${KIT_SIZE[size] || 'md'} av-empty" aria-hidden="true">${icon('user', size === 'xs' ? 11 : 13)}</span>`;
+  const name = nameOf(email);
+  const markup = globalThis.YondrAvatar ? YondrAvatar.html(email, { name, size: KIT_SIZE[size] || 'md', label })
+    : `<span class="y-av y-av--${KIT_SIZE[size] || 'md'}" aria-hidden="true"><span class="y-av-ini">${esc(initials(email))}</span></span>`;
+  return title ? raw(markup.replace('<span class="y-av', `<span title="${esc(name)}" class="y-av`)) : raw(markup);
 }
 
 // ---------- API ----------

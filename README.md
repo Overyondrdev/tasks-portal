@@ -75,13 +75,25 @@ people, the sample workspace and the role tools.
 - **People fields** use the shared directory picker (`data-people`, overyondr-website-v1 docs/PLATFORM.md §8).
   @mentions suggest only the project's people.
 - **Feedback widget** on every page (`data-project="tasks"`; the staging twin loads the feedback tool's twin).
+- **UI kit** (owner, 12 Dec 2026; overyondr-website-v1 handbook 13 "UI kit"): `public/yondr-ui.css`,
+  `public/yondr-shell.js` and `public/yondr-avatar.js` are unchanged copies of overyondr-website-v1 `scripts/shared/`
+  (CI compares them; `npm run check` lets only these three use `innerHTML`). The sidebar is the kit's: `drawShell()` in
+  `public/app.js` renders it with the escaping template (Search `Ctrl K`, New task, My tasks, My board, Inbox, Workload,
+  Calendar, Portfolio, Projects with their colour squares, New project, the workspace, saved filters; Tour, Help, you
+  (Settings and Sign out), Collapse `[`), and `YondrShell.wire()` adds the 64 px rail (remembered per person; collapsed
+  by default below 1024 px), the phone drawer (720 px and below) and the `[` shortcut. Every person (assignees,
+  collaborators, comments, activity, workload, members, presence lines, Inbox) is `avatar()` in `public/js/core.js`, a
+  wrapper over `YondrAvatar.html`: the Google photo from auth.overyondrdev.com (CSP `img-src
+  https://lh3.googleusercontent.com`, `connect-src https://auth.overyondrdev.com`), else first and last initials;
+  staging's test sign-in always shows initials. Light only for now (`<html data-theme="light">`): `app.css` maps the
+  app's components onto the kit's tokens but has no dark mode yet.
 - **Brand type** (owner, 11 Dec 2026; overyondr-website-v1 handbook 13 "Brand type"): Exposure and Milling from 205TF.
-  Page titles Exposure [-20], section, card and panel titles Milling Triplex 1.5mm, eyebrows and the sidebar tool label
-  Exposure [-50] uppercase, buttons Exposure [-50], text Milling Triplex 1mm. `public/yondr-type.css` and
+  Page titles Exposure [-20]; everything else Milling Triplex 1mm regular (soft type, UI kit), with 1.5mm only for
+  tiny counts and initials. `public/yondr-type.css` and
   `src/yondr-fonts.js` are unchanged copies of overyondr-website-v1 `scripts/shared/` (CI compares them). The font files
   are never in this repository (`npm run check` fails on any 205TF file): the Worker serves `/fonts/*` from the private
   R2 bucket `yondr-v1-licensed-fonts` (binding `YONDR_FONTS`, read only, production and staging), same-origin, only
-  after the sign-in. The service worker keeps `yondr-type.css` in the shell but leaves the fonts to the browser's private
+  after the sign-in. The service worker keeps `yondr-type.css` and the UI kit files in the shell but leaves the fonts to the browser's private
   HTTP cache. Emails keep their system fonts. Locally, put the woff2 files into the local bucket (`npx wrangler r2 object
   put yondr-v1-licensed-fonts/fonts/<name> --local --env staging --file …`), or you see the metric-matched fallbacks.
 

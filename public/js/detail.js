@@ -696,7 +696,7 @@ function startPoll() {
       if (!editing) { d = nd; draw(); }
       const who = nd.task.updated_by && nd.task.updated_by !== state.me.email ? nd.task.updated_by : null;
       const flash = pane.querySelector('[data-flash]');
-      if (flash && who) flash.textContent = `${nameOf(who).split(' ')[0]} updated this just now${editing ? '. Save your change to see theirs.' : '.'}`;
+      if (flash && who) render(flash, html`${avatar(who, { size: 'xs' })}<span>${nameOf(who).split(' ')[0]} updated this just now${editing ? '. Save your change to see theirs.' : '.'}</span>`);
       changed('task', nd.task);
     } catch { /* next time */ }
   }, 20000);

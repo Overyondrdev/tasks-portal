@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <!-- Yondr Tasks: https://tasks.overyondrdev.com. Data from /api; app code in app.js and js/. -->
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="description" content="Projects and day-to-day tasks for the Yondr marketing team." />
-    <meta name="theme-color" content="#1C300B" />
+    <meta name="theme-color" content="#FCFDF8" />
     <title>Yondr Tasks</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
@@ -15,15 +15,20 @@
     <link rel="preload" href="/fonts/205tf-milling-triplex1mm-98ffbd27.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/205tf-exposure-20-61ae5f52.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/yondr-type.css?v=__HASH__" />
+    <!-- The Yondr UI kit (warm look, collapsible sidebar, Google avatars; handbook 13 "UI kit"): unchanged copies of
+         overyondr-website-v1 scripts/shared (CI compares). Light only for now: app.css has no dark mode yet. -->
+    <link rel="stylesheet" href="/yondr-ui.css?v=__HASH__" />
     <link rel="stylesheet" href="/app.css?v=__HASH__" />
     <link rel="modulepreload" href="/app.js?v=__HASH__" />
+    <script src="/yondr-avatar.js?v=__HASH__" defer></script>
+    <script src="/yondr-shell.js?v=__HASH__" defer></script>
     <script type="module" src="/app.js?v=__HASH__"></script>
     <!-- Shared Yondr directory picker for person fields (<input data-people>; overyondr-website-v1 docs/PLATFORM.md §8). -->
     <script src="https://auth.overyondrdev.com/people-picker.js" defer></script>
     <!-- Yondr feedback tool (feedback.overyondrdev.com): the Feedback tab. -->
     <script src="https://feedback.overyondrdev.com/widget.js" data-project="tasks" defer></script>
   </head>
-  <body>
+  <body class="y-app">
     <a class="skip" href="#main">Skip to content</a>
     <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -74,18 +79,22 @@
       <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
       <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5v.3M15 9.5v.3"/></symbol>
     </svg>
-    <header class="mtop">
-      <button type="button" class="icon-btn" data-menu-btn aria-expanded="false" aria-controls="side" aria-label="Menu">
-        <svg class="i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><use href="#i-menu"/></svg><span class="mtop-count" id="mtop-unread" hidden></span>
-      </button>
-      <a class="mtop-brand" href="/my" data-link><img src="/brand/yondr-lichen.svg" alt="Yondr" width="80" height="19" /><span>Tasks</span></a>
-      <button type="button" class="icon-btn" data-search aria-label="Search"><svg class="i" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg></button>
-      <button type="button" class="icon-btn accent" data-quick-add aria-label="New task"><svg class="i" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-plus"/></svg></button>
-    </header>
-    <div class="shell">
-      <aside class="side" id="side" aria-label="Sidebar"></aside>
-      <div class="side-scrim" aria-hidden="true"></div>
-      <main id="main" tabindex="-1"><div class="boot"><div class="spinner" role="status" aria-label="Loading"></div></div></main>
+    <div class="y-shell">
+      <aside class="y-sb" id="side" aria-label="Main"></aside>
+      <div class="y-main">
+        <header class="y-mbar">
+          <button type="button" class="y-btn y-btn--icon y-btn--sm y-mbar-menu" data-menu-btn aria-controls="side" aria-expanded="false" aria-label="Menu">
+            <svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><use href="#i-menu"/></svg><span class="mtop-count" id="mtop-unread" hidden></span>
+          </button>
+          <a class="y-sb-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img src="/brand/yondr-dark-green.svg" alt="" width="72" height="17" /></a>
+          <a class="y-sb-tool" href="/my" data-link>Tasks</a>
+          <div class="y-mbar-end">
+            <button type="button" class="y-btn y-btn--icon y-btn--sm" data-search aria-label="Search"><svg class="i" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><use href="#i-search"/></svg></button>
+            <button type="button" class="y-btn y-btn--icon y-btn--sm y-btn--primary" data-quick-add aria-label="New task"><svg class="i" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          </div>
+        </header>
+        <main id="main" tabindex="-1"><div class="boot"><div class="spinner" role="status" aria-label="Loading"></div></div></main>
+      </div>
     </div>
     <div class="toasts" aria-live="polite" role="status" data-toasts></div>
     <div class="sr" aria-live="assertive" data-live></div>

@@ -6,7 +6,7 @@ import { LAYOUT_DEFAULTS, layoutProblems } from './layout.mjs';
 import { P, pageAs, projects, req, reset, settle } from './helpers.mjs';
 
 test.beforeAll(async () => { await reset(); });
-const WIDTHS = [375, 768, 1280];
+const WIDTHS = [375, 768, 1280, 1440];
 const CARDS = `${LAYOUT_DEFAULTS.cards}, .card-task, .pcard, .ib-item, .mt-row, .cal-chip, .col`;
 
 for (const width of WIDTHS) {
@@ -20,7 +20,8 @@ for (const width of WIDTHS) {
       ['My Tasks', '/my'], ['Inbox', '/inbox'], ['board', `/p/${spring.id}/board`], ['list', `/p/${spring.id}/list`],
       ['calendar', `/p/${spring.id}/calendar`], ['timeline', `/p/${spring.id}/timeline`], ['task', `/p/${spring.id}/board?task=${task.id}`],
       ['workspace', `/w/${me.workspaces[0].id}`], ['members', `/w/${me.workspaces[0].id}/members`], ['settings', '/settings'], ['help', '/help'],
-      ['due this week', '/tasks?assignee=me&due=week'],
+      ['due this week', '/tasks?assignee=me&due=week'], ['My board', '/board'], ['workload', '/workload'], ['content calendar', '/calendar'],
+      ['portfolio', '/portfolio'],
     ];
     const found = [];
     for (const [name, path] of pages) {

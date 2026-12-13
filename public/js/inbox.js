@@ -29,14 +29,14 @@ const systemOnly = (it) => it.kinds.every((k) => k === 'due_soon' || k === 'over
 export async function renderInbox(main, { openTask }) {
   const filter = new URLSearchParams(location.search).get('show') === 'unread' ? 'unread' : 'all';
   render(main, html`<header class="page-head"><p class="eyebrow">Inbox</p><h1 id="page-title" tabindex="-1">Inbox</h1>
-    <p class="lede">Only what needs you: assigned to you, mentions, replies on tasks you follow, and your due dates.</p></header>
+    <p class="lede">Only what needs you.</p></header>
     <div class="skel">${[1, 2, 3].map(() => html`<div class="skel-row tall"></div>`)}</div>`);
   const data = await api(`inbox?filter=${filter}`);
   state.unread = data.unread;
   changed('unread');
   for (const it of data.items) for (const a of it.actors) if (a.name) state.names.set(a.email, a.name);
   render(main, html`<header class="page-head"><p class="eyebrow">Inbox</p><h1 id="page-title" tabindex="-1">Inbox</h1>
-    <p class="lede">Only what needs you: assigned to you, mentions, replies on tasks you follow, and your due dates.</p></header>
+    <p class="lede">Only what needs you.</p></header>
   <div class="inbox-bar">
     <nav class="seg" aria-label="Show"><a href="/inbox" data-link class="seg-btn" ${filter === 'all' ? raw('aria-current="true"') : ''}>All</a><a href="/inbox?show=unread" data-link class="seg-btn" ${filter === 'unread' ? raw('aria-current="true"') : ''}>Unread${data.unread ? ` (${data.unread})` : ''}</a></nav>
     <span class="spacer"></span>
@@ -44,7 +44,7 @@ export async function renderInbox(main, { openTask }) {
     ${data.items.some((i) => i.read) ? html`<button type="button" class="btn sm" data-clear-read>Clear read</button>` : ''}
   </div>
   ${data.items.length ? html`<ul class="inbox-list">${data.items.map((it) => html`<li class="ib-item${it.read ? '' : ' unread'}${it.action_needed && !it.read ? ' action' : ''}" data-item="${it.id}">
-      <span class="ib-who">${it.last_actor ? avatar(it.last_actor.email) : it.actors.length ? avatar(it.actors[it.actors.length - 1].email) : html`<span class="avatar md sys" aria-hidden="true">${icon(it.kinds.includes('overdue') ? 'alert' : 'calendar', 16)}</span>`}</span>
+      <span class="ib-who">${it.last_actor ? avatar(it.last_actor.email) : it.actors.length ? avatar(it.actors[it.actors.length - 1].email) : html`<span class="y-av y-av--md av-sys" aria-hidden="true">${icon(it.kinds.includes('overdue') ? 'alert' : 'calendar', 16)}</span>`}</span>
       ${it.task_id ? html`<button type="button" class="ib-main" data-open="${it.task_id}" data-id="${it.id}">` : html`<a class="ib-main" href="/p/${it.project_id}/updates" data-link data-proj-item="${it.id}">`}
         <span class="ib-line">${it.read ? '' : html`<span class="dot" aria-hidden="true"></span><span class="sr">Unread: </span>`}<b>${describe(it, today())}</b>${it.events > 1 ? html` <span class="count-pill">${it.events} updates</span>` : ''}</span>
         <span class="ib-task${it.task_done ? ' done' : ''}">${it.task_title || it.project_name || 'A project'}</span>
