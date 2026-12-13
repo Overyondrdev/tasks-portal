@@ -697,7 +697,15 @@ html.bulk-on main { padding-bottom: 140px; }
 
 /* ---------- calendar: list mode, badges, legend ---------- */
 .cal-wrap.no-tray { grid-template-columns: minmax(0, 1fr); }
-.cc-badge { margin-left: auto; font: var(--y-w) 10px/1 var(--text); letter-spacing: .06em; text-transform: uppercase; padding: 3px 5px; border-radius: 5px; background: var(--lichen); color: var(--forest); flex: none; }
+.cc-badge { margin-left: auto; font: var(--y-w) 10px/1 var(--text); letter-spacing: .06em; text-transform: uppercase; padding: 3px 5px; border-radius: 5px; background: var(--lichen); color: var(--forest); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The chip holds its badge at every width: the title gives way first (down to 0), then the badge; in a very narrow
+   day cell the badge becomes a lichen pip, and in a tiny one it goes (the chip's aria-label still says "Goes live: ..."). */
+.cal-chip { container-type: inline-size; }
+.cal-chip .cc-title { flex: 0 1000 auto; }
+@container (max-width: 96px) {
+  .cal-chip .cc-badge { flex: none; width: 9px; height: 9px; padding: 0; border-radius: 50%; font-size: 0; letter-spacing: 0; box-shadow: inset 0 0 0 1px var(--forest); }
+}
+@container (max-width: 30px) { .cal-chip .cc-badge { display: none; } }
 .cal-list { display: grid; gap: 14px; max-width: 760px; }
 .cl-day h3 { font: var(--y-w) 14px/1.4 var(--text); color: var(--forest); margin: 0 0 6px; letter-spacing: 0; }
 .cl-day .cal-items { display: grid; gap: 6px; }
