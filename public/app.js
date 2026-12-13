@@ -116,9 +116,9 @@ function drawShell() {
   render($('#side'), html`
     <div class="y-sb-top"><a class="y-sb-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img class="y-light-only" src="/brand/yondr-dark-green.svg" alt="" width="78" height="19" /><img class="y-dark-only" src="/brand/yondr-off-white.svg" alt="" width="78" height="19" /></a>
       ${toolLink()}
-      <button type="button" class="y-sb-pin" aria-controls="side" aria-pressed="${pinned ? 'true' : 'false'}" aria-label="${pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'}" title="${pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'} ( [ )">${kit('pin', 'y-i--sm')}</button>
       <button type="button" class="y-sb-close" aria-label="Close menu">${kit('x', 'y-i--sm')}</button></div>
-    <button type="button" class="y-sb-search" data-search data-y-id="search" data-y-tip="Search (${modKey} K)">${kit('search', 'y-i--sm')}<span class="y-sb-lb">Search</span><span class="y-kbd" aria-hidden="true">${modKey} K</span></button>
+    <div class="y-sb-row"><button type="button" class="y-sb-search" data-search data-y-id="search" data-y-tip="Search (${modKey} K)">${kit('search', 'y-i--sm')}<span class="y-sb-lb">Search</span><span class="y-kbd" aria-hidden="true">${modKey} K</span></button>
+      <button type="button" class="y-sb-pin" aria-controls="side" aria-pressed="${pinned ? 'true' : 'false'}" aria-label="${pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'}" title="${pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'} ( [ )">${kit('pin', 'y-i--sm')}</button></div>
     <button type="button" class="y-sb-action" data-quick-add data-y-id="action" data-y-tip="New task (Q)">${kit('plus', 'y-i--sm')}<span class="y-sb-lb">New task</span></button>
     <nav class="y-sb-nav" aria-label="Tasks sections">
       ${item({ href: '/my', id: 'my', label: 'My tasks', ic: 'checkc', attrs: 'data-nav="my"' })}
