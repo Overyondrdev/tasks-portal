@@ -263,7 +263,7 @@ fields **go-live date** (`publish_date`) and **channel** (email, social, website
 ads, other); projects have an optional **vertical** (education, entertainment, commercial: the Asset Library's) and
 **region** (Americas, EMEA, APAC, Global). Month, week or list; filters (vertical, region, channel, project) and
 colour by project or by channel, all in the URL; a legend names the colours. A task shows on its go-live date
-("Live") and on its due date; **drag a chip** to move that date (keyboard too). The same calendar component as a
+("Live"; in a narrow day cell the badge shrinks to a lichen pip, and the chip never spills out of its cell) and on its due date; **drag a chip** to move that date (keyboard too). The same calendar component as a
 project's Calendar view (`drawCalendar` in `public/js/calendar.js`).
 
 ### Automations (project menu → Automations)
