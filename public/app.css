@@ -1142,3 +1142,5 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 @media (max-width: 720px) { :root.y-rail .y-sb .y-sb-nav { overflow-y: auto; overflow-x: hidden; } }
 .y-sb .y-sb-nav > * { flex-shrink: 0; }
 @media (max-width: 640px) { .ib-item { grid-template-columns: minmax(0, 1fr) auto; } }
+/* the filter row keeps together: beside the view switch when it fits, else on its own line (More opens a full row) */
+@media (min-width: 1101px) { .proj-head > .filterbar, .proj-head > .filterbar .chip-group { flex-wrap: nowrap; } .proj-head > .filterbar:has(.more-filters[open]) { flex-wrap: wrap; } }
