@@ -19,7 +19,6 @@ import { renderTimeline } from './js/timeline.js';
 import { renderWorkspace, newProjectDialog, newWorkspaceDialog } from './js/workspace.js';
 import { renderSettings, renderHelp, renderTaskQuery } from './js/settings.js';
 import { palette, quickAdd } from './js/palette.js';
-import { startTour, tourSeen } from './js/tour.js';
 import { canInstall, isInstalled, install, notifyNew, setBadge, setupPwa } from './js/pwa.js';
 
 let main = $('#main');
@@ -53,8 +52,39 @@ async function boot() {
   setBadge(state.unread);
   setInterval(pollUnread, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollUnread(); });
-  if (!tourSeen() && location.pathname === '/my' && state.me.workspaces.length) setTimeout(startTour, 600);
+  makeTour();
+  if (tour && state.me.workspaces.length) tour.auto();
 }
+
+// ---------------------------------------------------------------- the tour (the UI kit's yondr-tour.js; handbook 13 "Tours")
+// Once on a person's first visit, tracked by login (/api/tour); Tour in the sidebar, Settings and Help replay it. Step 4
+// opens My tasks; the tour comes back to where it started. A new feature: a step with since: TOUR_VERSION + 1, then
+// bump TOUR_VERSION (people who saw the tour get a mini tour of the new steps, once); major: false keeps it out of the
+// full tour (its text then goes in Help).
+const TOUR_VERSION = 1;
+const toMyTasks = async () => {
+  if (location.pathname !== '/my') { history.pushState(null, '', '/my'); await route(); }
+  for (let i = 0; i < 40 && !$('main [data-open]'); i++) await new Promise((r) => setTimeout(r, 50));
+  return true;
+};
+const TOUR_STEPS = [
+  { id: 'my', target: '[data-nav="my"]', title: 'Your day starts here', body: 'My tasks shows everything assigned to you, in every project.', since: 1 },
+  { id: 'board', target: '[data-nav="board"]', title: 'Your own board', body: 'Your private to-dos in To do, Doing and Done. Only you see it.', since: 1 },
+  { id: 'projects', target: '.y-sb-nav [data-y-id^="p-"], [data-nav-projects]', title: 'Drag to move work', body: 'Open a project as a board and drag cards between columns. On a phone, press and hold.', since: 1 },
+  { id: 'panel', target: 'main [data-open]', before: toMyTasks, title: 'Everything about a task', body: 'Click a task to open its panel: dates, files, comments and subtasks.', since: 1 },
+  { id: 'inbox', target: '[data-nav="inbox"]', title: 'Only what needs you', body: 'The Inbox collects mentions, replies and due dates. Workload shows who has room.', since: 1 },
+];
+let tour = null, tourFrom = null;
+function makeTour() {
+  if (tour || !globalThis.YondrTour) return;
+  tour = YondrTour.create({
+    id: 'tasks', version: TOUR_VERSION, steps: TOUR_STEPS, user: state.me.email, roles: [state.me.app_role || 'member'],
+    api: '/api/tour', headers: { 'x-yondr-tasks': '1' },
+    onOpen: () => { tourFrom = location.pathname + location.search; },
+    onClose: () => { if (tourFrom && location.pathname + location.search !== tourFrom) go(tourFrom); tourFrom = null; },
+  });
+}
+function startTour() { makeTour(); if (shell) shell.closeDrawer(); if (tour) tour.start(); }
 
 async function loadWorkspace() {
   if (!state.wsId) { state.ws = null; return; }
@@ -64,7 +94,7 @@ async function loadWorkspace() {
 // ---------------------------------------------------------------- the shell (sidebar)
 // The UI kit's collapsible sidebar (handbook 13 "UI kit"; public/yondr-shell.js, an unchanged copy): this app renders
 // the markup itself with the escaping html`` template (same classes as the kit's contract), and YondrShell.wire() adds
-// the 64 px rail, the phone drawer, the "[" shortcut and the remembered choice.
+// the 64 px rail, the peek, the pin, the phone drawer, the "[" shortcut and the remembered pin.
 
 let shell = null;
 const kit = (name, cls) => raw(globalThis.YondrShell ? YondrShell.icon(name, cls) : '');
@@ -76,7 +106,7 @@ function drawShell() {
   const path = location.pathname;
   const on = (href) => path === href || path.startsWith(`${href}/`);
   const cur = (href) => (on(href) ? 'aria-current="page"' : '');
-  const rail = document.documentElement.classList.contains('y-rail');
+  const pinned = !!(shell && shell.isPinned());
   const team = me.workspaces.length > 0;
   const unread = state.unread > 99 ? '99+' : String(state.unread || '');
   // One sidebar item: a link (data-link: the app's router), an icon or a project square, a label, a count.
@@ -86,6 +116,7 @@ function drawShell() {
   render($('#side'), html`
     <div class="y-sb-top"><a class="y-sb-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img class="y-light-only" src="/brand/yondr-dark-green.svg" alt="" width="78" height="19" /><img class="y-dark-only" src="/brand/yondr-off-white.svg" alt="" width="78" height="19" /></a>
       ${toolLink()}
+      <button type="button" class="y-sb-pin" aria-controls="side" aria-pressed="${pinned ? 'true' : 'false'}" aria-label="${pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'}" title="${pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'} ( [ )">${kit('pin', 'y-i--sm')}</button>
       <button type="button" class="y-sb-close" aria-label="Close menu">${kit('x', 'y-i--sm')}</button></div>
     <button type="button" class="y-sb-search" data-search data-y-id="search" data-y-tip="Search (${modKey} K)">${kit('search', 'y-i--sm')}<span class="y-sb-lb">Search</span><span class="y-kbd" aria-hidden="true">${modKey} K</span></button>
     <button type="button" class="y-sb-action" data-quick-add data-y-id="action" data-y-tip="New task (Q)">${kit('plus', 'y-i--sm')}<span class="y-sb-lb">New task</span></button>
@@ -110,7 +141,6 @@ function drawShell() {
       <button type="button" class="y-sb-i" data-tour data-y-id="tour" data-y-tip="Tour">${kit('help')}<span class="y-sb-lb">Tour</span></button>
       ${item({ href: '/help', id: 'help', label: 'Help', ic: 'book' })}
       <a class="y-sb-me" href="/settings" data-link data-y-tip="${me.name || me.email} · Settings" ${raw(cur('/settings'))}>${avatar(me.email, { size: 'lg' })}<span class="y-sb-lb"><span>${me.name || nameOf(me.email)}</span><small>${role ? `${role} · Settings` : 'Settings'}</small></span></a>
-      <button type="button" class="y-sb-toggle" aria-controls="side" aria-expanded="${rail ? 'false' : 'true'}" aria-label="${rail ? 'Expand sidebar' : 'Collapse sidebar'}" data-y-tip="${rail ? 'Expand sidebar' : 'Collapse sidebar'} ( [ )">${kit('chevL', 'y-i--sm')}<span class="y-sb-lb">${rail ? 'Expand' : 'Collapse'}</span><span class="y-kbd" aria-hidden="true">[</span></button>
     </div>`);
   const mtop = $('#mtop-unread');
   if (mtop) { mtop.textContent = state.unread ? unread : ''; mtop.hidden = !state.unread; }
@@ -242,6 +272,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   if (isOpen() && (!task || task !== openId())) closeTask({ silent: true });
   current = { key };
   teardown();
+  document.body.removeAttribute('data-sidebar'); // boards and timelines set it again (routeProject)
   drawShell();
   const ctx = { openTask: showTask, go };
   try {
@@ -316,6 +347,8 @@ async function routeProject(path, ctx, keepFocus, { board = false } = {}) {
   if (!viewSeg && !board) history.replaceState(null, '', `/p/${id}/${view}${location.search}`);
   current.key = withoutTask();
   P.view = view;
+  // Boards and timelines are wide canvases: the sidebar stays the rail there, even when pinned (UI kit, handbook 13).
+  if (view === 'board' || view === 'timeline') document.body.setAttribute('data-sidebar', 'rail'); else document.body.removeAttribute('data-sidebar');
   const f = readFilters();
   const focusFilter = keepFocus && document.activeElement && document.activeElement.id === 'f-q';
   const caret = focusFilter ? document.activeElement.selectionStart : 0;

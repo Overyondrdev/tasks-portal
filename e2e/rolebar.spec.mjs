@@ -16,7 +16,7 @@ test.beforeAll(async () => { await reset(); });
 /** A page as the owner of the role bar (Olive Owner: DEV_EMAIL locally, the CI-key stand-in on staging). */
 async function ownerPage(browser, width) {
   const context = await browser.newContext({ baseURL: BASE, viewport: { width, height: width < 700 ? 820 : 900 }, deviceScaleFactor: 2, serviceWorkers: 'block', ...proxy });
-  await context.addInitScript((emails) => { try { for (const e of emails) localStorage.setItem(`tour.done.${e}`, 'true'); } catch { /* ignore */ } }, Object.values(TEST_PEOPLE).map((p) => p.email));
+  await context.addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* ignore */ } });
   await context.route(/https:\/\/(staging-)?feedback\.overyondrdev\.com\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   await context.route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   if (STAGING) {

@@ -50,7 +50,7 @@ export async function signInAs(context, email, { demo = false } = {}) {
  */
 export async function pageAs(browser, email, { viewport = { width: 1280, height: 900 }, tour = false, ...opts } = {}) {
   const context = await browser.newContext({ baseURL: BASE, viewport, serviceWorkers: 'block', ...proxy, ...opts });
-  if (!tour) await context.addInitScript((e) => { try { localStorage.setItem(`tour.done.${e}`, 'true'); } catch { /* ignore */ } }, email);
+  if (!tour) await context.addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* ignore */ } });
   await context.route(/https:\/\/(staging-)?feedback\.overyondrdev\.com\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   await context.route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   // The avatars' photos and directory names (yondr-avatar.js) answer signed-out here, as on staging: initials for all.

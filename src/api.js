@@ -33,6 +33,7 @@ import { bad as badReq } from './http.js';
 import { firstRun } from './firstrun.js';
 import { boardData, ensureBoard } from './myboard.js';
 import { quietly } from './util.js';
+import { tourGet, tourSave } from './tour.js';
 
 const ROUTES = [];
 const route = (method, pattern, fn) => ROUTES.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), fn });
@@ -47,6 +48,9 @@ route('GET', 'me', async ({ env, user }) => {
   return { email: user.email, board_id: board ? board.project_id : null, name: user.name || (await namesFor(env, [user.email])).get(user.email), app_role: user.app, workspaces, prefs, unread, reactions: REACTIONS, test: !!user.test, dev: !!user.dev, features: feats, server_time: nowIso() };
 });
 route('GET', 'prefs', ({ env, user }) => getPrefs(env, user.email));
+// ---- the tour (src/tour.js): which version this person has seen (CSRF is checked before the router)
+route('GET', 'tour', async ({ env, user, url }) => { const r = await tourGet(env.DB, user.email, url); return [r.body, r.status]; });
+route('POST', 'tour', async ({ env, user, request }) => { const r = await tourSave(env.DB, user.email, await request.json().catch(() => null)); return [r.body, r.status]; });
 route('PUT', 'prefs', async ({ env, user, request }) => ({ prefs: await savePrefs(env, user.email, await readJson(request)) }));
 
 // ---- My board: the person's own private board (made on the first visit)
