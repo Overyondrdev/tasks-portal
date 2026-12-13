@@ -31,6 +31,8 @@ import { features, getAppSettings, putAppSettings } from './appsettings.js';
 import { moveTaskToProject } from './tasks.js';
 import { bad as badReq } from './http.js';
 import { firstRun } from './firstrun.js';
+import { boardData, ensureBoard } from './myboard.js';
+import { quietly } from './util.js';
 
 const ROUTES = [];
 const route = (method, pattern, fn) => ROUTES.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), fn });
@@ -39,11 +41,16 @@ const route = (method, pattern, fn) => ROUTES.push({ method, re: new RegExp(`^${
 route('GET', 'me', async ({ env, user }) => {
   await touchPerson(env, user);
   await firstRun(env, user);
+  // Everyone has their own board from their first visit (one row read once it exists; src/myboard.js).
+  const board = await quietly('board', () => ensureBoard(env, user), null);
   const [workspaces, prefs, unread, feats] = await Promise.all([myWorkspaces(env, user), getPrefs(env, user.email), unreadCount(env, user.email), features(env)]);
-  return { email: user.email, name: user.name || (await namesFor(env, [user.email])).get(user.email), app_role: user.app, workspaces, prefs, unread, reactions: REACTIONS, test: !!user.test, dev: !!user.dev, features: feats, server_time: nowIso() };
+  return { email: user.email, board_id: board ? board.project_id : null, name: user.name || (await namesFor(env, [user.email])).get(user.email), app_role: user.app, workspaces, prefs, unread, reactions: REACTIONS, test: !!user.test, dev: !!user.dev, features: feats, server_time: nowIso() };
 });
 route('GET', 'prefs', ({ env, user }) => getPrefs(env, user.email));
 route('PUT', 'prefs', async ({ env, user, request }) => ({ prefs: await savePrefs(env, user.email, await readJson(request)) }));
+
+// ---- My board: the person's own private board (made on the first visit)
+route('GET', 'board', ({ env, user }) => boardData(env, user));
 
 // ---- workspaces
 route('GET', 'workspaces', async ({ env, user }) => ({ workspaces: await myWorkspaces(env, user) }));

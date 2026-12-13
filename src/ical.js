@@ -95,7 +95,7 @@ export async function serveFeed(env, token) {
     .bind(row.email, addDays(today, -60), addDays(today, 400), addDays(today, -60), addDays(today, 400)).all();
   const tasks = results.filter((t) => projects.has(t.project_id)).map((t) => {
     const p = projects.get(t.project_id);
-    return { ...t, project: p.is_personal ? 'My own tasks' : p.name };
+    return { ...t, project: p.is_personal ? 'My board' : p.name };
   });
   return new Response(buildIcs(env, tasks), {
     headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=900', 'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff' },

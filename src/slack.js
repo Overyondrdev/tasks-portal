@@ -6,7 +6,7 @@
 // Every request from Slack is checked with its signing secret (v0 HMAC-SHA256 of "v0:<timestamp>:<body>", timestamp
 // within 5 minutes, constant-time compare) before anything is read. The Slack user is matched to Yondr Tasks by the
 // email on their Slack profile (users:read.email), which must be an allowed Yondr address of someone who already has a
-// workspace here. Tasks go to that person's own list ("My own tasks"), assigned to them, so nobody can add work to
+// workspace here. Tasks go to that person's own board ("My board"), assigned to them, so nobody can add work to
 // projects through Slack that they couldn't add in the app.
 import { appSettings, slackReady } from './appsettings.js';
 import { appRoleOf } from './access.js';

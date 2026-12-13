@@ -30,7 +30,7 @@ test('comment with an @mention → it lands in their Inbox, bundled; opening it 
   await expect(item).toHaveClass(/unread/);
   await expect(item).toContainText('Mo mentioned you');
   await expect(item).toContainText('can you check the mobile hero?');
-  await expect(mae.locator('.side-nav [data-nav="inbox"] .count')).toBeVisible();
+  await expect(mae.locator('#side [data-nav="inbox"] .y-sb-cnt')).toBeVisible();
   await item.locator('.ib-main').click();
   await expect(mae.locator('#task-pane')).toBeVisible();
   await expect(item).not.toHaveClass(/unread/);

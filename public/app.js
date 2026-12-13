@@ -1,13 +1,13 @@
 // Yondr Tasks: the app shell. Sign-in is checked by the Worker on every request; this page only ever shows what the
 // API gives the signed-in person. One page: the sidebar, a router, keyboard shortcuts, the task panel and polling.
-//   /my  /inbox  /p/:id/(board|list|calendar|timeline)  /t/:id  /w/:id(/members|/trash)  /tasks?…  /filters/:id
+//   /my  /board  /inbox  /p/:id/(board|list|calendar|timeline)  /t/:id  /w/:id(/members|/trash)  /tasks?…  /filters/:id
 //   /search?q=  /settings  /help  /workload  /calendar  /portfolio  /p/:id/updates
 //   ?task=<id> on any of them opens that task in the panel.
-import { $, api, changed, html, icon, local, modKey, nameOf, onChange, raw, render, state, toast, typing } from './js/core.js';
+import { $, api, avatar, changed, html, icon, local, modKey, nameOf, onChange, raw, render, state, toast, typing } from './js/core.js';
 import { openTask, closeTask, isOpen, openId } from './js/detail.js';
 import { refreshMyTasks, renderMyTasks, syncTask } from './js/mytasks.js';
 import { renderInbox } from './js/inbox.js';
-import { P, TABS, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
+import { P, TABS, loadBoard, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
 import { destroyBulk } from './js/bulkbar.js';
 import { renderUpdates, renderPortfolio } from './js/updates.js';
 import { renderWorkload, destroyWorkload } from './js/workloadview.js';
@@ -21,7 +21,6 @@ import { renderSettings, renderHelp, renderTaskQuery } from './js/settings.js';
 import { palette, quickAdd } from './js/palette.js';
 import { startTour, tourSeen } from './js/tour.js';
 import { canInstall, isInstalled, install, notifyNew, setBadge, setupPwa } from './js/pwa.js';
-import { projectDot } from './js/taskui.js';
 
 let main = $('#main');
 let current = { key: null };
@@ -48,6 +47,8 @@ async function boot() {
   await Promise.all([loadWorkspace(), api('filters').then((r) => { state.filters = r.filters; }).catch(() => {})]);
   drawShell();
   wireShell();
+  // Google photos and directory names for every avatar (yondr-avatar.js); without them everyone keeps their initials.
+  if (globalThis.YondrAvatar) YondrAvatar.load().catch(() => {});
   await route();
   setBadge(state.unread);
   setInterval(pollUnread, 60000);
@@ -61,49 +62,75 @@ async function loadWorkspace() {
 }
 
 // ---------------------------------------------------------------- the shell (sidebar)
+// The UI kit's collapsible sidebar (handbook 13 "UI kit"; public/yondr-shell.js, an unchanged copy): this app renders
+// the markup itself with the escaping html`` template (same classes as the kit's contract), and YondrShell.wire() adds
+// the 64 px rail, the phone drawer, the "[" shortcut and the remembered choice.
+
+let shell = null;
+const kit = (name, cls) => raw(globalThis.YondrShell ? YondrShell.icon(name, cls) : '');
+const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', member: 'Member', guest: 'Guest' };
 
 function drawShell() {
   const me = state.me;
   const projects = state.ws ? state.ws.projects.filter((p) => !p.archived_at) : [];
   const path = location.pathname;
-  const cur = (href) => (path === href || path.startsWith(`${href}/`) ? 'aria-current="page"' : '');
+  const on = (href) => path === href || path.startsWith(`${href}/`);
+  const cur = (href) => (on(href) ? 'aria-current="page"' : '');
+  const rail = document.documentElement.classList.contains('y-rail');
+  const team = me.workspaces.length > 0;
+  const unread = state.unread > 99 ? '99+' : String(state.unread || '');
+  // One sidebar item: a link (data-link: the app's router), an icon or a project square, a label, a count.
+  const item = ({ href, id, label, ic, sq, count, countLabel, extra = '', attrs = '', quiet = false }) => html`<a class="y-sb-i${quiet ? ' y-sb-quiet' : ''}" href="${href}" data-link data-y-id="${id}" data-y-tip="${label}${count ? ` · ${countLabel}` : ''}" ${raw(attrs)} ${raw(cur(href))}>${sq || kit(ic)}<span class="y-sb-lb">${label}</span>${extra}${count ? html`<span class="y-sb-cnt" aria-hidden="true">${count}</span><span class="y-vh">, ${countLabel}</span>` : ''}</a>`;
+  const ws = state.ws && me.workspaces.find((w) => w.id === state.wsId);
+  const role = ws && ROLE_LABEL[ws.role] ? ROLE_LABEL[ws.role] : me.app_role === 'owner' ? 'Owner' : '';
   render($('#side'), html`
-    <div class="side-brand"><a class="brand-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img src="/brand/yondr-lichen.svg" alt="" width="104" height="25" /></a>
-      <a class="brand-app" href="/my" data-link>Tasks</a>
-      <button type="button" class="icon-btn on-dark close-side" data-close-side aria-label="Close menu">${icon('x')}</button></div>
-    <button type="button" class="btn lichen block" data-quick-add>${icon('plus')}<span>New task</span><kbd>Q</kbd></button>
-    <button type="button" class="side-search" data-search>${icon('search', 16)}<span>Search</span><kbd>${modKey} K</kbd></button>
-    <nav aria-label="Main"><ul class="side-nav">
-      <li><a href="/my" data-link data-nav="my" ${raw(cur('/my'))}>${icon('home')}<span>My Tasks</span></a></li>
-      <li><a href="/inbox" data-link data-nav="inbox" ${raw(cur('/inbox'))}>${icon('inbox')}<span>Inbox</span>${state.unread ? html`<span class="count" aria-label="${state.unread} unread">${state.unread > 99 ? '99+' : state.unread}</span>` : ''}</a></li>
-    </ul>
-    ${me.workspaces.length ? html`<h2 class="side-h" data-nav-team>Team</h2><ul class="side-nav team">
-      <li><a href="/calendar" data-link data-nav="calendar" ${raw(cur('/calendar'))}>${icon('calendar')}<span>Content calendar</span></a></li>
-      <li><a href="/workload" data-link data-nav="workload" ${raw(cur('/workload'))}>${icon('team')}<span>Workload</span></a></li>
-      <li><a href="/portfolio" data-link data-nav="portfolio" ${raw(cur('/portfolio'))}>${icon('grid')}<span>Portfolio</span></a></li>
-    </ul>` : ''}
-    ${me.workspaces.length ? html`<div class="side-ws">
-      ${me.workspaces.length > 1 ? html`<label class="sr" for="ws-pick">Workspace</label><select id="ws-pick" class="ws-pick" data-ws>${me.workspaces.map((w) => html`<option value="${w.id}" ${w.id === state.wsId ? raw('selected') : ''}>${w.name}</option>`)}</select>`
-        : html`<a href="/w/${state.wsId}" data-link class="ws-name" ${raw(cur(`/w/${state.wsId}`))}>${state.ws ? state.ws.workspace.name : ''}</a>`}
-      ${me.workspaces.length > 1 ? html`<a href="/w/${state.wsId}" data-link class="ws-all">All projects and members</a>` : ''}</div>
-      <h2 class="side-h" data-nav-projects>Projects</h2>
-      <ul class="side-projects">${projects.filter((p) => !p.is_personal).map((p) => html`<li><a href="/p/${p.id}" data-link ${raw(cur(`/p/${p.id}`))}>${projectDot(p.color)}<span class="sp-name">${p.name}</span>${p.privacy === 'private' ? icon('lock', 12) : ''}</a></li>`)}
-        ${state.ws && state.ws.can_create ? html`<li><button type="button" class="side-add" data-new-project>${icon('plus', 16)}<span>New project</span></button></li>` : ''}</ul>
-      ${state.filters.length ? html`<h2 class="side-h">Saved filters</h2><ul class="side-projects">${state.filters.map((f) => html`<li><a href="/filters/${f.id}" data-link ${raw(cur(`/filters/${f.id}`))}>${icon('filter', 14)}<span class="sp-name">${f.name}</span></a></li>`)}</ul>` : ''}`
-    : html`<h2 class="side-h" data-nav-projects>Projects</h2><button type="button" class="side-add" data-new-ws>${icon('plus', 16)}<span>Create a workspace</span></button>`}
+    <div class="y-sb-top"><a class="y-sb-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img class="y-light-only" src="/brand/yondr-dark-green.svg" alt="" width="78" height="19" /><img class="y-dark-only" src="/brand/yondr-off-white.svg" alt="" width="78" height="19" /></a>
+      <a class="y-sb-tool" href="/my" data-link>Tasks</a>
+      <button type="button" class="y-sb-close" aria-label="Close menu">${kit('x', 'y-i--sm')}</button></div>
+    <button type="button" class="y-sb-search" data-search data-y-id="search" data-y-tip="Search (${modKey} K)">${kit('search', 'y-i--sm')}<span class="y-sb-lb">Search</span><span class="y-kbd" aria-hidden="true">${modKey} K</span></button>
+    <button type="button" class="y-sb-action" data-quick-add data-y-id="action" data-y-tip="New task (Q)">${kit('plus', 'y-i--sm')}<span class="y-sb-lb">New task</span></button>
+    <nav class="y-sb-nav" aria-label="Tasks sections">
+      ${item({ href: '/my', id: 'my', label: 'My tasks', ic: 'checkc', attrs: 'data-nav="my"' })}
+      ${item({ href: '/board', id: 'board', label: 'My board', ic: 'board', attrs: 'data-nav="board"', extra: html`<span class="y-vh"> (only you)</span>` })}
+      ${item({ href: '/inbox', id: 'inbox', label: 'Inbox', ic: 'inbox', count: unread, countLabel: `${unread} unread`, attrs: 'data-nav="inbox"' })}
+      ${team ? html`
+      ${item({ href: '/workload', id: 'workload', label: 'Workload', ic: 'users', attrs: 'data-nav="workload" data-nav-team' })}
+      ${item({ href: '/calendar', id: 'calendar', label: 'Calendar', ic: 'cal', attrs: 'data-nav="calendar"' })}
+      ${item({ href: '/portfolio', id: 'portfolio', label: 'Portfolio', ic: 'grid', attrs: 'data-nav="portfolio"' })}
+      <p class="y-sb-h" data-nav-projects>Projects</p>
+      ${me.workspaces.length > 1 ? html`<label class="y-vh" for="ws-pick">Workspace</label><select id="ws-pick" class="ws-pick" data-ws>${me.workspaces.map((w) => html`<option value="${w.id}" ${w.id === state.wsId ? raw('selected') : ''}>${w.name}</option>`)}</select>` : ''}
+      ${projects.filter((p) => !p.is_personal).map((p) => item({ href: `/p/${p.id}`, id: `p-${p.id}`, label: p.name, sq: html`<span class="y-sb-sq pc-${p.color || 'forest'}"></span>`, extra: p.privacy === 'private' ? html`${kit('lock', 'y-i--sm sb-lock')}<span class="y-vh"> (private)</span>` : '' }))}
+      ${state.ws && state.ws.can_create ? html`<button type="button" class="y-sb-i y-sb-quiet" data-new-project data-y-id="new-project" data-y-tip="New project">${kit('plus')}<span class="y-sb-lb">New project</span></button>` : ''}
+      ${state.wsId ? item({ href: `/w/${state.wsId}`, id: 'ws', label: state.ws ? state.ws.workspace.name : 'Workspace', ic: 'home', attrs: 'data-nav="workspace"', quiet: true }) : ''}
+      ${state.filters.length ? html`<p class="y-sb-h">Saved filters</p>${state.filters.map((f) => item({ href: `/filters/${f.id}`, id: `f-${f.id}`, label: f.name, ic: 'filter' }))}` : ''}`
+      : html`<p class="y-sb-h" data-nav-projects>Projects</p><button type="button" class="y-sb-i y-sb-quiet" data-new-ws data-y-id="new-ws" data-y-tip="Create a workspace">${kit('plus')}<span class="y-sb-lb">Create a workspace</span></button>`}
     </nav>
-    <div class="side-foot">
-      ${canInstall() && !isInstalled() && !local.get('pwa.tip.dismissed', false) ? html`<div class="side-tip"><p>Use Tasks as a desktop app.</p><button type="button" class="btn sm lichen" data-install>Install</button><button type="button" class="linkish on-dark" data-install-later>Not now</button></div>` : ''}
-      <a href="/help" data-link ${raw(cur('/help'))}>${icon('help', 16)}<span>Help</span></a>
-      <a href="/settings" data-link ${raw(cur('/settings'))}>${icon('settings', 16)}<span>Settings</span></a>
-      <div class="who"><span class="who-email" title="${me.email}">${me.email}</span>
-        <a class="btn sm ghost-dark" href="https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin)}">Sign out</a></div>
+    <div class="y-sb-foot">
+      ${canInstall() && !isInstalled() && !local.get('pwa.tip.dismissed', false) ? html`<div class="side-tip"><p>Use Tasks as a desktop app.</p><button type="button" class="y-btn y-btn--sm y-btn--primary" data-install>Install</button><button type="button" class="y-btn y-btn--sm y-btn--quiet" data-install-later>Not now</button></div>` : ''}
+      <button type="button" class="y-sb-i" data-tour data-y-id="tour" data-y-tip="Tour">${kit('help')}<span class="y-sb-lb">Tour</span></button>
+      ${item({ href: '/help', id: 'help', label: 'Help', ic: 'book' })}
+      <a class="y-sb-me" href="/settings" data-link data-y-tip="${me.name || me.email} · Settings" ${raw(cur('/settings'))}>${avatar(me.email, { size: 'lg' })}<span class="y-sb-lb"><span>${me.name || nameOf(me.email)}</span><small>${role ? `${role} · Settings` : 'Settings'}</small></span></a>
+      <button type="button" class="y-sb-toggle" aria-controls="side" aria-expanded="${rail ? 'false' : 'true'}" aria-label="${rail ? 'Expand sidebar' : 'Collapse sidebar'}" data-y-tip="${rail ? 'Expand sidebar' : 'Collapse sidebar'} ( [ )">${kit('chevL', 'y-i--sm')}<span class="y-sb-lb">${rail ? 'Expand' : 'Collapse'}</span><span class="y-kbd" aria-hidden="true">[</span></button>
     </div>`);
   const mtop = $('#mtop-unread');
-  if (mtop) { mtop.textContent = state.unread ? String(state.unread) : ''; mtop.hidden = !state.unread; }
+  if (mtop) { mtop.textContent = state.unread ? unread : ''; mtop.hidden = !state.unread; }
+  const menu = $('[data-menu-btn]');
+  if (menu) menu.setAttribute('aria-label', state.unread ? `Menu, ${unread} unread in the Inbox` : 'Menu');
+  fitNav();
+}
+/** The 64 px rail keeps its tooltips outside the sidebar; with more projects than fit, its list scrolls instead. */
+function fitNav() {
+  const nav = $('#side .y-sb-nav');
+  if (!nav) return;
+  nav.classList.remove('sb-scroll');
+  if (nav.scrollHeight > nav.clientHeight + 1) nav.classList.add('sb-scroll');
 }
 
 function wireShell() {
+  // The rail, the phone drawer and "[" (the kit). Choosing anything in the drawer closes it.
+  if (globalThis.YondrShell) shell = YondrShell.wire({ sidebar: $('#side'), user: state.me.email, onSelect: () => {}, onToggle: () => requestAnimationFrame(fitNav) });
+  window.addEventListener('resize', fitNav);
+  fitNav();
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[data-link]');
     if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0 && a.origin === location.origin) {
@@ -116,8 +143,7 @@ function wireShell() {
     else if (e.target.closest('[data-search]')) { closeSide(); palette({ go }); }
     else if (e.target.closest('[data-new-project]')) { closeSide(); newProjectDialog(go); }
     else if (e.target.closest('[data-new-ws]')) { closeSide(); newWorkspaceDialog(go); }
-    else if (e.target.closest('[data-menu-btn]')) openSide();
-    else if (e.target.closest('[data-close-side]') || e.target.matches('.side-scrim')) closeSide();
+    else if (e.target.closest('[data-tour]')) { closeSide(); startTour(); }
     else if (e.target.closest('[data-install]')) install().then(drawShell);
     else if (e.target.closest('[data-install-later]')) { local.set('pwa.tip.dismissed', true); drawShell(); }
   });
@@ -143,21 +169,11 @@ function wireShell() {
     else if (e.key === '/') { const f = $('#f-q'); e.preventDefault(); if (f) f.focus(); else palette({ go }); }
     else if (e.key === '?') { e.preventDefault(); go('/help'); }
     else if (e.key === 'g') gPending = Date.now();
-    else if (Date.now() - gPending < 1200 && (e.key === 'i' || e.key === 'm')) { gPending = 0; go(e.key === 'i' ? '/inbox' : '/my'); }
+    else if (Date.now() - gPending < 1200 && (e.key === 'i' || e.key === 'm' || e.key === 'b')) { gPending = 0; go({ i: '/inbox', m: '/my', b: '/board' }[e.key]); }
   });
 }
-function openSide() {
-  document.documentElement.classList.add('side-open');
-  $('[data-menu-btn]').setAttribute('aria-expanded', 'true');
-  const first = $('#side a, #side button');
-  if (first) first.focus();
-}
-function closeSide() {
-  if (!document.documentElement.classList.contains('side-open')) return;
-  document.documentElement.classList.remove('side-open');
-  $('[data-menu-btn]').setAttribute('aria-expanded', 'false');
-}
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.documentElement.classList.contains('side-open')) { closeSide(); $('[data-menu-btn]').focus(); } });
+/** Close the phone drawer if it is open (the kit returns focus to the Menu button). */
+function closeSide() { if (shell && document.documentElement.classList.contains('y-drawer-open')) shell.closeDrawer(); }
 
 // ---------------------------------------------------------------- router
 
@@ -214,6 +230,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   const ctx = { openTask: showTask, go };
   try {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });
+    else if (path === '/board') await routeProject(path, ctx, keepFocus, { board: true });
     else if (path === '/inbox') await renderInbox(main, ctx);
     else if (path === '/settings') renderSettings(main);
     else if (path === '/help') renderHelp(main);
@@ -262,12 +279,16 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   document.title = `${h1 ? h1.textContent.trim() : 'Yondr Tasks'} · Yondr Tasks`;
 }
 
-async function routeProject(path, ctx, keepFocus) {
-  const [, , id, viewSeg] = path.split('/');
-  const same = P.data && P.data.project.id === id;
+/** A project's page, or My board (`board`: /board, the person's own board; the same views code, its own header). */
+async function routeProject(path, ctx, keepFocus, { board = false } = {}) {
+  let [, , id, viewSeg] = path.split('/');
+  // My board lives at /board, never at /p/<its id>.
+  if (!board && state.me.board_id && id === state.me.board_id) { history.replaceState(null, '', `/board${location.search}`); return routeProject('/board', ctx, keepFocus, { board: true }); }
+  if (board) { id = state.me.board_id || (P.data && P.data.project.is_personal ? P.data.project.id : null); viewSeg = 'board'; }
+  const same = id && P.data && P.data.project.id === id;
   if (!same) {
-    render(main, html`<div class="boot"><div class="spinner" role="status" aria-label="Loading the project"></div></div>`);
-    await loadProject(id);
+    render(main, html`<div class="boot"><div class="spinner" role="status" aria-label="${board ? 'Loading your board' : 'Loading the project'}"></div></div>`);
+    if (board) { await loadBoard(); state.me.board_id = P.data.project.id; id = P.data.project.id; } else await loadProject(id);
     if (P.data.project.workspace_id !== state.wsId && state.me.workspaces.some((w) => w.id === P.data.project.workspace_id)) {
       state.wsId = P.data.project.workspace_id;
       local.set(`ws.${state.me.email}`, state.wsId);
@@ -276,7 +297,7 @@ async function routeProject(path, ctx, keepFocus) {
     }
   }
   const view = TABS.some((v) => v.id === viewSeg) && !(viewSeg === 'updates' && P.data.project.is_personal) ? viewSeg : P.data.project.default_view;
-  if (!viewSeg) history.replaceState(null, '', `/p/${id}/${view}${location.search}`);
+  if (!viewSeg && !board) history.replaceState(null, '', `/p/${id}/${view}${location.search}`);
   current.key = withoutTask();
   P.view = view;
   const f = readFilters();
@@ -305,6 +326,7 @@ function teardown() {
   stopPolling();
   destroyBoard(); destroyList(); destroyCalendar(); destroyWorkload();
   if (!location.pathname.startsWith('/p/') || !P.data || !location.pathname.startsWith(`/p/${P.data.project.id}`)) { destroyBulk(); P.selecting = false; }
+  if (location.pathname !== '/board' && P.data && P.data.project.is_personal) P.data = null; // the board reloads fresh each visit
   P.rerender = () => {};
   // A fresh element each page, so listeners of the last page never pile up.
   const fresh = main.cloneNode(false);
@@ -316,7 +338,7 @@ async function openFromLink(id) {
   // /t/<id>: open the task over its project (or My Tasks for your own list).
   try {
     const d = await api(`tasks/${id}`);
-    const dest = d.project.is_personal ? `/my?task=${id}` : `/p/${d.project.id}/${d.project.default_view}?task=${id}`;
+    const dest = d.project.is_personal ? (d.project.id === state.me.board_id ? `/board?task=${id}` : `/my?task=${id}`) : `/p/${d.project.id}/${d.project.default_view}?task=${id}`;
     history.replaceState(null, '', dest);
   } catch {
     history.replaceState(null, '', '/my');
@@ -332,7 +354,7 @@ function notFoundPage() {
 // ---------------------------------------------------------------- changes from anywhere
 
 onChange(async (what, data) => {
-  if (what === 'quick-add') quickAdd({ projectId: P.data && location.pathname.startsWith('/p/') && P.canEdit ? P.data.project.id : null, title: (data && data.title) || '', go });
+  if (what === 'quick-add') quickAdd({ projectId: P.data && (location.pathname.startsWith('/p/') || location.pathname === '/board') && P.canEdit ? P.data.project.id : null, title: (data && data.title) || '', go });
   else if (what === 'new-project') newProjectDialog(go);
   else if (what === 'new-workspace') newWorkspaceDialog(go);
   else if (what === 'workspace' || what === 'workspace-new') {
@@ -345,15 +367,16 @@ onChange(async (what, data) => {
   else if (what === 'tour') startTour();
   else if (what === 'task' || what === 'task-detail' || what === 'task-created') {
     if (!data) return;
-    if (P.data && P.data.project.id === data.project_id && location.pathname.startsWith('/p/')) {
+    if (P.data && P.data.project.id === data.project_id && (location.pathname.startsWith('/p/') || location.pathname === '/board')) {
       const i = P.data.tasks.findIndex((x) => x.id === data.id);
       if (i >= 0) P.data.tasks[i] = { ...P.data.tasks[i], ...data }; else P.data.tasks.push(data);
       P.rerender();
     }
     if (location.pathname === '/my' && (syncTask(data) || what === 'task-created')) refreshMyTasks().catch(() => {});
     resetContentCalendar();
-  } else if (what === 'task-trashed' || what === 'task-restored') {
-    if (P.data && location.pathname.startsWith('/p/')) { await loadProject(P.data.project.id); P.rerender(); }
+  } else if (what === 'task-trashed' || what === 'task-restored' || what === 'task-moved') {
+    if (P.data && location.pathname === '/board') { await loadBoard(); P.rerender(); }
+    else if (P.data && location.pathname.startsWith('/p/')) { await loadProject(P.data.project.id); P.rerender(); }
     if (location.pathname === '/my') route({ keepFocus: true });
   }
 });

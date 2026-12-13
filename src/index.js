@@ -31,6 +31,8 @@ export { RequestsLink } from './integrations/entrypoint.js';
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+|icons\/[\w.-]+|manifest\.webmanifest|sw\.js)$/;
 // auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).
 const PEOPLE = 'https://auth.overyondrdev.com';
+// Google profile photos for the avatars (yondr-avatar.js; handbook 13 "UI kit"): images only, never scripts.
+const PHOTOS = 'https://lh3.googleusercontent.com';
 // feedback.overyondrdev.com: the Yondr feedback widget (script, its API, screenshots and fonts). The widget styles its
 // Shadow DOM with <style> elements, hence 'unsafe-inline' for styles only; this app's own markup has no inline styles
 // or scripts (scripts/check.mjs), and scripts stay limited to this site, the picker and the widget.
@@ -38,11 +40,11 @@ const FEEDBACK = 'https://feedback.overyondrdev.com';
 const STAGING_FEEDBACK = 'https://staging-feedback.overyondrdev.com';
 export function csp(staging = false) {
   const fb = staging ? STAGING_FEEDBACK : FEEDBACK;
-  return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb}; ` +
+  return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb} ${PHOTOS}; ` +
     `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; ` +
     `base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
-const APP_FILE = /^\/(app\.(js|css)|yondr-type\.css|js\/[a-z-]+\.js)$/;
+const APP_FILE = /^\/(app\.(js|css)|yondr-(type|ui)\.css|yondr-(shell|avatar)\.js|js\/[a-z-]+\.js)$/;
 
 function cacheControl(path, versioned) {
   if (path.startsWith('/brand/') || path.startsWith('/icons/')) return 'public, max-age=2592000';

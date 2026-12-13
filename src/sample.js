@@ -18,6 +18,7 @@ import { rememberAsset } from './integrations/assets.js';
 import { projectState } from './projects.js';
 import { setCapacity } from './planning.js';
 import { SAMPLE_ASSET, SAMPLE_REQUEST } from './staging-roles.js';
+import { ensureBoard } from './myboard.js';
 
 const ctx = { waitUntil() {} };
 const as = (p) => ({ email: p.email, name: p.name, app: p.app });
@@ -117,10 +118,12 @@ export async function loadSample(env) {
   await postUpdate(env, olive, spring, { status: 'at_risk', note: 'Copy and creative are in progress. Legal and brand check is overdue; launch date holds if it clears this week.' });
   await postUpdate(env, as(P.member), content, { status: 'on_track', note: 'Newsletter and the weekly round-up are on schedule.' });
 
-  // Personal to-dos for Mo (My Tasks quick add).
+  // Personal to-dos for Mo (My Tasks quick add: they go to his board).
   await createTask(env, ctx, as(P.member), { title: 'Expense the photo shoot', due_date: d(1), assign_to_me: true });
   await createTask(env, ctx, as(P.member), { title: 'Read the brand guidelines again', assign_to_me: true });
   await loadRoleDemo(env, ws, { d, olive, spring, content });
+  // Everyone's own board, with a few of their own to-dos (src/board-demo.js).
+  for (const p of Object.values(P)) await ensureBoard(env, as(p));
   return { workspace: ws, projects: 7 };
 }
 

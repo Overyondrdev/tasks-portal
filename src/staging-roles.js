@@ -108,7 +108,7 @@ export function crossToolFlow() {
 }
 
 /** The role bar's styles (added to the staging stylesheet). */
-export const ROLEBAR_CSS = `.stg-rolebar{position:relative;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 56px 8px 16px;background:#F4F9D1;border-bottom:2px solid #1C300B;color:#1C300B;font:600 14px/1.3 'Inter Tight',Arial,sans-serif;box-sizing:border-box;width:100%}
+export const ROLEBAR_CSS = `.stg-rolebar{position:relative;z-index:31;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 56px 8px 16px;background:#F4F9D1;border-bottom:2px solid #1C300B;color:#1C300B;font:600 14px/1.3 'Inter Tight',Arial,sans-serif;box-sizing:border-box;width:100%}
 .stg-rolebar .rb-tag{font:700 11px/1 'Inter Tight',Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;background:#B3261E;color:#fff;border-radius:999px;padding:5px 9px}
 .stg-rolebar .rb-btns,.stg-rolebar .rb-end{display:flex;flex-wrap:wrap;gap:6px}
 .stg-rolebar button,.stg-rolebar a.rb-link{font:700 14px/1 'Inter Tight',Arial,sans-serif;height:36px;padding:0 14px;border-radius:999px;border:1.5px solid #1C300B;background:#fff;color:#1C300B;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
@@ -119,6 +119,7 @@ export const ROLEBAR_CSS = `.stg-rolebar{position:relative;z-index:30;display:fl
 .stg-rolebar .rb-pick{display:none}.stg-rolebar .rb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .stg-rolebar select{font:700 14px/1 'Inter Tight',Arial,sans-serif;height:34px;border-radius:999px;border:1.5px solid #1C300B;background:#fff;color:#1C300B;padding:0 10px;max-width:100%}
 .stg-rolebar select:focus-visible{outline:3px solid #1C300B;outline-offset:2px}
+@media (min-width:721px){.stg-rolebar{position:sticky;top:0}body:has(>.stg-rolebar) .y-sb{top:var(--stg-rb,54px);height:calc(100dvh - var(--stg-rb,54px))}}
 @media (max-width:640px){.stg-rolebar{padding:6px 56px 6px 12px;gap:6px;flex-wrap:nowrap;font-size:13px}.stg-rolebar .rb-now{display:none}.stg-rolebar .rb-btns{display:none}.stg-rolebar .rb-pick{display:block;flex:1;min-width:0}.stg-rolebar select{width:100%}.stg-rolebar button,.stg-rolebar a.rb-link{height:34px;padding:0 11px;font-size:13px}.stg-rolebar .rb-tag{display:none}}
 .stg-flows .card h2,.stg-cross h2{margin-top:0}
 .stg-flows{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
@@ -164,6 +165,10 @@ export const ROLEBAR_JS = `// Staging only (src/staging-roles.js): the owner's r
   end.append(el('a', { class: 'rb-link', href: '/__staging/flows' }, 'Walkthrough'));
   bar.append(end);
   document.body.prepend(bar);
+  // The app's sidebar (UI kit) sits below the bar: tell it how tall the bar is.
+  const size = () => document.documentElement.style.setProperty('--stg-rb', bar.offsetHeight + 'px');
+  size();
+  addEventListener('resize', size);
   const switchTo = async (role) => {
     bar.querySelectorAll('button, select').forEach((x) => (x.disabled = true));
     const res = await fetch('/__staging/act', {

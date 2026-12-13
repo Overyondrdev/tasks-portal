@@ -54,7 +54,7 @@ function draw(main, q) {
   };
   render(main, html`<header class="page-head"><p class="eyebrow">Team</p><div class="ph-row"><h1 id="page-title" tabindex="-1">Workload</h1>
       <div class="ph-actions">${data.can_manage ? html`<button type="button" class="btn sm" data-capacity>Capacity</button>` : ''}</div></div>
-    <p class="lede">${data.scope === 'team' ? 'Everyone’s open work by week: effort points against their weekly capacity.' : 'Your open work, and the people in your projects, by week.'} Drag a task to someone with room.</p>
+    <p class="lede">${data.scope === 'team' ? 'Open work by week, against capacity.' : 'Your work and your projects’ people, by week.'} Drag a task to someone with room.</p>
     <form class="filterbar" data-wlf aria-label="Filter the workload">
       ${sel('project', 'Project', data.projects.map((p) => p.id), Object.fromEntries(data.projects.map((p) => [p.id, p.name])))}
       ${sel('vertical', 'Vertical', VERTICALS, VERTICAL_LABEL)}

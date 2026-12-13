@@ -13,6 +13,10 @@ import { fieldStatements, fieldValues, projectFields } from './fields.js';
 import { linkCounts, linksFor } from './links.js';
 import { afterChecklist, afterCreate, afterUpdate, ruleOn } from './automations.js';
 import { CHANNELS, cleanEffort } from '../public/js/fields.js';
+import { boardOfProject, ensureBoard, firstOpenColumn } from './myboard.js';
+import { getPrefs } from './prefs.js';
+
+const MINE_ONLY = 'Tasks on your board are always yours. Move it into a project to give it to someone.';
 
 export const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'];
 export const STATUSES = ['todo', 'doing', 'review', 'done'];
@@ -225,7 +229,7 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
     if (parent.parent_id) throw bad('Subtasks can’t have subtasks of their own. Use a checklist instead.');
     projectId = parent.project_id;
   }
-  if (!projectId) projectId = await personalProjectId(env, user, b.workspace_id);
+  if (!projectId) projectId = await personalProjectId(env, user);
   const { project } = await projectAccess(env, user, projectId, 'edit');
   if (project.archived_at || project.trashed_at) throw bad('This project is archived. Restore it to add tasks.');
 
@@ -235,6 +239,17 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
   if (parent) sectionId = parent.section_id;
   else if (sectionId && !secs.some((s) => s.id === sectionId)) throw bad('That section is not in this project.');
   else if (!sectionId) sectionId = secs.length ? secs[0].id : await addSection(env, projectId, 'Tasks', null);
+
+  // My board: always its owner's; a card added to the Done column is done (and a done one goes there).
+  const board = !parent && (await boardOfProject(env, project));
+  if (project.is_personal) {
+    if (b.assignee && cleanEmails(b.assignee, env)[0] !== user.email) throw bad(MINE_ONLY);
+    b = { ...b, assignee: user.email };
+  }
+  if (board && board.done_section_id) {
+    if (sectionId === board.done_section_id) b = { ...b, status: 'done' };
+    else if (b.status === 'done' && !b.section_id) sectionId = board.done_section_id;
+  }
 
   const assignee = b.assignee ? cleanEmails(b.assignee, env)[0] || null : (b.assign_to_me ? user.email : null);
   if (b.assignee && !assignee) throw bad('Pick a Yondr colleague as the assignee.');
@@ -295,24 +310,9 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
   return (await hydrate(env, [row]))[0];
 }
 
-/** The person's personal project (their own list), in a workspace they belong to. Made on first use. */
-export async function personalProjectId(env, user, workspaceId = null) {
-  const own = await env.DB.prepare(`SELECT p.id FROM projects p JOIN project_members pm ON pm.project_id = p.id AND pm.email = ? AND pm.role = 'admin'
-    WHERE p.is_personal = 1 AND p.created_by = ? AND p.trashed_at IS NULL ${workspaceId ? 'AND p.workspace_id = ?' : ''} ORDER BY p.created_at LIMIT 1`)
-    .bind(...[user.email, user.email, ...(workspaceId ? [workspaceId] : [])]).first();
-  if (own) return own.id;
-  const ws = await env.DB.prepare(`SELECT workspace_id FROM workspace_members WHERE email = ? ${workspaceId ? 'AND workspace_id = ?' : ''} ORDER BY added_at LIMIT 1`)
-    .bind(...[user.email, ...(workspaceId ? [workspaceId] : [])]).first();
-  if (!ws) throw bad('Join or create a workspace first.', { code: 'no_workspace' });
-  const id = newId();
-  const ts = nowIso();
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO projects (id, workspace_id, name, privacy, default_view, owner_email, is_personal, created_by, created_at, updated_at)
-      VALUES (?, ?, 'My own tasks', 'private', 'list', ?, 1, ?, ?, ?)`).bind(id, ws.workspace_id, user.email, user.email, ts, ts),
-    env.DB.prepare("INSERT INTO project_members (project_id, email, role, added_by, added_at) VALUES (?, ?, 'admin', ?, ?)").bind(id, user.email, user.email, ts),
-  ]);
-  await addSection(env, id, 'Tasks', null);
-  return id;
+/** The person's own board (My board, src/myboard.js), made on first use: where a task with no project goes. */
+export async function personalProjectId(env, user) {
+  return (await ensureBoard(env, user)).project_id;
 }
 
 export async function addSection(env, projectId, name, afterRank) {
@@ -339,6 +339,7 @@ const FIELD_COLUMNS = { title: 'title', description: 'description', assignee: 'a
 export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   const { task, project } = await taskAccess(env, user, id, 'edit');
   if (task.trashed_at) throw bad('This task is in the trash. Restore it first.');
+  if (project.is_personal) b = await boardRules(env, user, project, task, b);
   const set = {};
   const changes = [];
   if ('title' in b) { const t = str(b.title, MAX_TITLE); if (!t) throw bad('Give the task a name.'); set.title = t; }
@@ -446,6 +447,31 @@ export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null };
 }
 
+/**
+ * My board's rules for a change (the Worker enforces them; the page only follows): the assignee is always its owner,
+ * and the Done column and "done" are one fact. Moving a card into Done completes it, out of Done reopens it; completing
+ * it elsewhere (My Tasks, the panel) moves it to Done, reopening it moves it back to the first column.
+ */
+async function boardRules(env, user, project, task, b) {
+  if ('assignee' in b && b.assignee !== user.email) throw bad(MINE_ONLY);
+  const board = task.parent_id ? null : await boardOfProject(env, project);
+  const done = board && board.done_section_id;
+  if (!done) return b;
+  const out = { ...b };
+  const toSection = 'section_id' in b && b.section_id !== task.section_id ? b.section_id : null;
+  if (toSection) {
+    if (toSection === done && !('status' in b)) out.status = 'done';
+    else if (toSection !== done && task.section_id === done && task.completed_at && !('status' in b)) out.status = 'todo';
+  } else if ('status' in b) {
+    if (b.status === 'done' && task.section_id !== done) { out.section_id = done; delete out.rank; }
+    else if (b.status !== 'done' && task.section_id === done) {
+      const first = await firstOpenColumn(env, task.project_id, done);
+      if (first) { out.section_id = first; delete out.rank; }
+    }
+  }
+  return out;
+}
+
 async function nextOf(env, row) {
   const fresh = await env.DB.prepare('SELECT recur_next_id FROM tasks WHERE id = ?').bind(row.id).first();
   if (!fresh || !fresh.recur_next_id) return null;
@@ -497,6 +523,9 @@ export async function createNext(env, user, row) {
   const claim = await env.DB.prepare('UPDATE tasks SET recur_next_id = ? WHERE id = ? AND recur_next_id IS NULL').bind(id, row.id).run();
   if (!claim.meta || claim.meta.changes !== 1) return null;
   const ts = nowIso();
+  // On My board the next one waits in the first column, not in Done.
+  const doneCol = row.parent_id ? null : await env.DB.prepare('SELECT 1 AS x FROM personal_boards WHERE done_section_id = ?').bind(row.section_id || '').first();
+  if (doneCol) row = { ...row, section_id: (await firstOpenColumn(env, row.project_id, row.section_id)) || row.section_id };
   const { results: siblings } = await env.DB.prepare('SELECT id, rank FROM tasks WHERE project_id = ? AND section_id IS ? AND parent_id IS ? AND trashed_at IS NULL')
     .bind(row.project_id, row.section_id, row.parent_id).all();
   siblings.sort(byRank);
@@ -553,6 +582,7 @@ export async function setFollowers(env, ctx, user, id, b) {
   }
   const { project } = await taskAccess(env, user, id, 'edit');
   const add = cleanEmails(b.add || [], env);
+  if (project.is_personal && add.some((e) => e !== user.email)) throw bad('Your board is just for you: it has no collaborators.');
   const remove = cleanEmails(b.remove || [], env);
   const refused = [];
   for (const e of add) {
@@ -571,11 +601,14 @@ export async function setFollowers(env, ctx, user, id, b) {
 
 /** "Blocked by": add or remove a dependency. No cycles. */
 export async function setDependency(env, user, id, blockedBy, on) {
-  const { task } = await taskAccess(env, user, id, 'edit');
+  const { task, project } = await taskAccess(env, user, id, 'edit');
   const other = str(blockedBy, 40);
   if (other === id) throw bad('A task can’t wait for itself.');
+  const boardRule = 'Tasks on your board don’t wait for other tasks.';
+  if (on && project.is_personal) throw bad(boardRule);
   if (on) {
-    await taskAccess(env, user, other, 'view');
+    const { project: otherProject } = await taskAccess(env, user, other, 'view');
+    if (otherProject.is_personal) throw bad(boardRule);
     // Refuse a cycle: walk what `other` waits for; if we reach `id`, adding it would loop.
     const seen = new Set();
     let frontier = [other];
@@ -636,17 +669,20 @@ export async function updateChecklistItem(env, user, itemId, b) {
 /** Open tasks assigned to me in every project I can see, plus the ones I completed in the last 7 days. */
 export async function myTasks(env, user) {
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const [projects, { results }] = await Promise.all([
+  const [projects, { results }, prefs] = await Promise.all([
     visibleProjects(env, user),
     env.DB.prepare(`SELECT * FROM tasks WHERE assignee_email = ? AND trashed_at IS NULL AND (completed_at IS NULL OR completed_at > ?)
       ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date, rank LIMIT 1000`).bind(user.email, since).all(),
+    getPrefs(env, user.email),
   ]);
-  const ok = new Map(projects.map((p) => [p.id, p]));
+  // My board's tasks are listed too ("My board" tag), unless the person turned that off in Settings.
+  const ok = new Map(projects.filter((p) => prefs.board_in_my_tasks !== false || !p.is_personal).map((p) => [p.id, p]));
   const rows = results.filter((t) => ok.has(t.project_id) && !ok.get(t.project_id).archived_at);
   const tasks = await hydrate(env, rows);
   return {
     tasks,
     projects: projects.filter((p) => tasks.some((t) => t.project_id === p.id)).map((p) => ({ id: p.id, name: p.name, color: p.color, is_personal: !!p.is_personal, level: p.level })),
+    board_in_my_tasks: prefs.board_in_my_tasks !== false,
     server_time: nowIso(),
   };
 }
@@ -720,6 +756,7 @@ export async function moveTaskToProject(env, ctx, user, id, projectId, { section
   const to = str(projectId, 40);
   if (to === task.project_id) return { task: (await hydrate(env, [task]))[0], changed: false };
   const { project } = await projectAccess(env, user, to, 'edit');
+  if (project.is_personal) throw bad('Project tasks stay in their projects: nothing is moved onto a personal board.');
   if (project.archived_at || project.trashed_at || project.is_template) throw bad('That project is archived. Restore it to add tasks.');
   if (task.assignee_email && task.assignee_email !== user.email && !(await assigneeOk(env, project, task.assignee_email))) {
     throw bad('The assignee can’t see that project. Add them to it first, or change the assignee.', { code: 'assignee_no_access' });
