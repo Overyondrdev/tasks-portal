@@ -160,7 +160,7 @@ test('request → project → progress; asset approved in the library → task D
     await rp.context().close();
 
     const op = await (await browser.newContext({ baseURL: BASE, ...proxy, viewport: vp, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
-    await op.context().addInitScript((e) => { try { localStorage.setItem(`tour.done.${e}`, 'true'); } catch { /* */ } }, P.owner);
+    await op.context().addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* */ } });
     await signInAs(op.context(), P.owner, { demo: true });
     await op.goto(`/p/${pid}/board`);
     await op.locator('.int-brief summary').click();
@@ -175,7 +175,7 @@ test('request → project → progress; asset approved in the library → task D
     await op.context().close();
 
     const vctx = await browser.newContext({ baseURL: BASE, ...proxy, viewport: vp, deviceScaleFactor: 2, serviceWorkers: 'block' });
-    await vctx.addInitScript((e) => { try { localStorage.setItem(`tour.done.${e}`, 'true'); } catch { /* */ } }, VAL);
+    await vctx.addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* */ } });
     await vctx.addCookies([{ name: 'yondr_test_session', value: fbTok[VAL], url: BASE }]);
     const vp2 = await vctx.newPage();
     await vp2.goto(`/p/${pid}/list?task=${design.id}`);

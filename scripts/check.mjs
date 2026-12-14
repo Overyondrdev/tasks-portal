@@ -71,7 +71,7 @@ for (const f of files.filter((f) => f.startsWith('src/') && f.endsWith('.js') &&
 
 // The UI kit copies (handbook 13 "UI kit") are unchanged copies of overyondr-website-v1 scripts/shared: they escape
 // everything themselves, so the innerHTML rule is theirs to keep (CI compares them byte for byte).
-const UI_KIT = ['public/yondr-ui.css', 'public/yondr-shell.js', 'public/yondr-avatar.js'];
+const UI_KIT = ['public/yondr-ui.css', 'public/yondr-shell.js', 'public/yondr-avatar.js', 'public/yondr-tour.js', 'public/yondr-tour.css'];
 // 5. Browser code: no inline scripts or style attributes (CSP); the people picker and the feedback widget are loaded.
 const html = readFileSync(join(ROOT, 'public/index.html'), 'utf8');
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) problems.push('public/index.html: no inline <script> (CSP)');
@@ -124,7 +124,7 @@ for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml
 // no 205TF font file anywhere in the repository or public/ (the repository may be public). Both shared copies must be
 // unchanged copies of overyondr-website-v1 scripts/shared (CI also compares them byte for byte).
 for (const f of files) if (/(milling|205tf|exposure)[^/]*\.(otf|ttf|woff2?|eot)$/i.test(f)) problems.push(`${f}: licensed 205TF font files must never be in the repository (they are served from R2)`);
-for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-ui.css', 'yondr-ui.css'], ['public/yondr-shell.js', 'yondr-shell.js'], ['public/yondr-avatar.js', 'yondr-avatar.js'], ['public/yondr-icons.js', 'yondr-icons.js'], ['public/yondr-icons.css', 'yondr-icons.css']]) {
+for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-ui.css', 'yondr-ui.css'], ['public/yondr-shell.js', 'yondr-shell.js'], ['public/yondr-avatar.js', 'yondr-avatar.js'], ['public/yondr-icons.js', 'yondr-icons.js'], ['public/yondr-icons.css', 'yondr-icons.css'], ['public/yondr-tour.js', 'yondr-tour.js'], ['public/yondr-tour.css', 'yondr-tour.css']]) {
   if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 

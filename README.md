@@ -255,3 +255,21 @@ Phase 2: `POST tasks/bulk` · `POST bulk/:id/undo` · `POST tasks/:id/move` · `
 `GET|POST calendar-feed` · `POST calendar-feed/revoke` · `POST ai/(checklist|thread|catch-up)` · `GET|PUT app-settings` ·
 `POST people/seen`. Task fields added: `effort`, `publish_date`, `channel`, `fields` ({ field id: value }), `links`
 (count; the list on `GET tasks/:id`). `POST tasks/:id/checklist` also takes `{ items: [...] }`.
+
+## Tour
+
+The Tasks tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): the UI kit's `public/yondr-tour.js` and `yondr-tour.css` (unchanged copies, CI compares), replacing the seven-step `public/js/tour.js`. Shown **once, on a person's first visit**, tracked by login in D1 (`tour_progress`, SCHEMA_VERSION 6; `GET`/`POST /api/tour`, `src/tour.js`); Skip and Escape count as seen; **Tour** in the sidebar, Settings and Help replay it. Step 4 opens My tasks; the tour returns to where it started. Boards and timelines set `data-sidebar="rail"`: the kit's sidebar stays the rail there, even when pinned.
+
+| # | Who | Title | Text |
+| --- | --- | --- | --- |
+| 1 | everyone | Your day starts here | My tasks shows everything assigned to you, in every project. |
+| 2 | everyone | Your own board | Your private to-dos in To do, Doing and Done. Only you see it. |
+| 3 | everyone | Drag to move work | Open a project as a board and drag cards between columns. On a phone, press and hold. |
+| 4 | everyone | Everything about a task | Click a task to open its panel: dates, files, comments and subtasks. |
+| 5 | everyone | Only what needs you | The Inbox collects mentions, replies and due dates. Workload shows who has room. |
+
+A new feature: a step with `since: TOUR_VERSION + 1` and a bumped `TOUR_VERSION` (people who saw the tour get a mini
+tour of only the new steps, once); `major: false` keeps it out of the full tour (put its text in Help). Staging resets
+empty `tour_progress`, so test people start fresh; the tour's end-to-end spec covers the first visit, Skip, replay, the
+mini tour after a version bump, a role step and the phone bottom card; other specs switch it off
+(`localStorage['yondr-tour.off'] = '1'`).

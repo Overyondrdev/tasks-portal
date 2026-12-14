@@ -556,14 +556,6 @@ dialog.dlg::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3p
 .toast-btn { background: none; border: 0; color: var(--lichen); font-weight: var(--y-w); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
 .toast-x { background: none; border: 0; color: inherit; opacity: .8; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 999px; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
-.tour { position: fixed; z-index: 1500; background: var(--forest); color: var(--offwhite); border-radius: 16px; padding: 16px 18px 14px; box-shadow: var(--shadow-lift); }
-.tour h2 { color: var(--offwhite); font-size: 21px; margin: 0 0 6px; }
-.tour p { font-size: 15px; }
-.tour-step { font: var(--weight-eyebrow) 13px/1.4 var(--font-display); letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--sage); margin: 0 0 4px; }
-.tour-foot { display: flex; align-items: center; gap: 8px; }
-.tour .linkish { color: var(--sage); }
-.tour .btn:not(.lichen) { background: transparent; color: var(--offwhite); border-color: rgb(157 174 126 / .6); }
-.tour-ring { position: fixed; z-index: 1400; border-radius: 14px; box-shadow: 0 0 0 3px var(--lichen), 0 0 0 7px rgb(218 255 107 / .35); pointer-events: none; transition: all .2s var(--ease); }
 
 /* ---------- settings, help ---------- */
 .settings, .help { display: grid; gap: 14px; max-width: 760px; }
@@ -1130,11 +1122,6 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 .dlg-head h2 { font: var(--y-w) 21px/1.3 var(--y-font); color: var(--y-head); }
 .pal-item[aria-selected="true"] { background: var(--y-select); color: var(--y-on-select); }
 .pal-group { font: var(--y-w) 11px/1.3 var(--y-font); letter-spacing: .12em; color: var(--y-sub); }
-.tour { background: var(--y-forest); border-radius: 16px; box-shadow: var(--y-shadow); font: var(--y-w) 14px/1.5 var(--y-font); }
-.tour h2 { font: var(--y-w) 16px/1.3 var(--y-font); color: var(--y-lichen); margin: 0 0 4px; }
-.tour p { font-size: 14px; }
-.tour-step { font: var(--y-w) 12.5px/1.3 var(--y-font); letter-spacing: 0; text-transform: none; color: #C9D3B5; }
-.tour .btn:not(.lichen) { border-color: rgb(244 249 209 / .35); }
 .toast { font-weight: var(--y-w); border-radius: var(--y-r-control); }
 .toast-btn { font-weight: var(--y-w); }
 .bulk-bar { border-radius: var(--y-r-card); }
