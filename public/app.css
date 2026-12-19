@@ -720,6 +720,10 @@ html.bulk-on main { padding-bottom: 140px; }
 .legend-fold { margin: 10px 0 0; font-size: 13px; }
 .legend-fold summary { cursor: pointer; width: fit-content; color: var(--y-head); min-height: 32px; display: flex; align-items: center; gap: 4px; }
 .legend-fold .legend { margin-top: 6px; }
+.legend-fold summary::-webkit-details-marker { display: none; }
+.legend-fold summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin-right: 6px; transition: transform 120ms ease-out; }
+.legend-fold[open] summary::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .legend-fold summary::before { transition: none; } }
 /* A task's summary on hover or focus (public/js/hovercard.js) */
 .hovercard { position: fixed; z-index: 60; width: min(320px, calc(100vw - 16px)); padding: 12px 14px; border-radius: 12px; background: var(--y-surface);
   color: var(--y-head); box-shadow: var(--y-shadow), inset 0 0 0 1px var(--y-rule); pointer-events: none; font-size: 13px; line-height: 1.4;

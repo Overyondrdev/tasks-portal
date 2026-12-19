@@ -303,7 +303,10 @@ Everything due or going live across every project the person can see (their own 
 fields **go-live date** (`publish_date`) and **channel** (email, social, website, blog, print, event, PR, video, paid
 ads, other); projects have an optional **vertical** (education, entertainment, commercial: the Asset Library's) and
 **region** (Americas, EMEA, APAC, Global). Month, week or list; filters (vertical, region, channel, project) and
-colour by project or by channel, all in the URL; a legend names the colours. A task shows on its go-live date
+colour by project or by channel, all in the URL; the colour key stays folded under "Colour key · N projects"
+(owner, 19 Dec 2026: labels were too much on screen). **Point at a task** (or focus it) for a summary card: project,
+channel, due and go-live dates, who, status, a line of the description and its counts (`public/js/hovercard.js`, both
+calendars; not on touch screens); a click opens it in the task panel on the right to read and edit. A task shows on its go-live date
 ("Live"; in a narrow day cell the badge shrinks to a lichen pip, and the chip never spills out of its cell) and on its due date; **drag a chip** to move that date (keyboard too). The same calendar component as a
 project's Calendar view (`drawCalendar` in `public/js/calendar.js`).
 
