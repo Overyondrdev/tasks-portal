@@ -379,6 +379,7 @@ function teardown() {
   P.rerender = () => {};
   // A fresh element each page, so listeners of the last page never pile up.
   const fresh = main.cloneNode(false);
+  delete fresh.dataset.wired; // the copy must not inherit "already wired": the next page wires its own clicks
   main.replaceWith(fresh);
   main = fresh;
 }

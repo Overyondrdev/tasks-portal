@@ -90,3 +90,17 @@ test('every New project button opens one dialog, and Cancel closes it (no stacke
     }
   }
 });
+
+test('after another page, Inbox and Content calendar items still open the task panel', async ({ browser }) => {
+  // Regression (owner, 19 Dec 2026): the page element copied between pages kept "already wired", so the next page's
+  // clicks did nothing.
+  const page = await pageAs(browser, P.designer, { viewport: { width: 1440, height: 900 } });
+  for (const [path, item] of [['/inbox', 'button.ib-main[data-open]'], ['/calendar', '[data-calbody] [data-open]']]) {
+    await page.goto('/my'); // My Tasks wires the page element first
+    await settle(page);
+    await page.evaluate((to) => { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }, path);
+    await page.locator(item).first().click();
+    await expect(page.locator('#task-pane')).toBeVisible();
+  }
+  await page.context().close();
+});
