@@ -212,7 +212,7 @@ export function applyFilters(tasks, f, { keepDone = false } = {}) {
     if (f.due === 'none' && t.due_date) return false;
     if (f.priority && t.priority !== f.priority) return false;
     if (f.tag && !t.tags.includes(f.tag)) return false;
-    if (q && !t.title.toLowerCase().includes(q) && !(t.description || '').toLowerCase().includes(q)) return false;
+    if (q && !t.title.toLowerCase().includes(q) && !(t.description || '').toLowerCase().includes(q) && !t.tags.some((g) => g.includes(q.replace(/^#/, '')))) return false;
     for (const [fid, flt] of Object.entries(f.cf || {})) {
       const field = (P.data.fields || []).find((x) => x.id === fid);
       if (field && !matchFilter(field, (t.fields || {})[fid], flt, { me: state.me.email })) return false;

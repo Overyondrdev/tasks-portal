@@ -2,7 +2,7 @@
 // (next 7 days) / Later, with quick add at the top (natural dates: "Send the deck fri #sales !high").
 import { $, api, changed, html, icon, local, nameOf, optimistic, raw, render, state, toast, today } from './core.js';
 import { dueGroup, dueLabel, parseQuickAdd } from './dates.js';
-import { completeBtn, dueChip, metaIcons, priorityPill, projectDot, tagChips } from './taskui.js';
+import { completeBtn, dueChip, metaIcons, priorityPill, projectDot } from './taskui.js';
 
 let data = null;
 const GROUPS = [
@@ -133,7 +133,7 @@ function row(t, p, td) {
   return html`<li class="mt-row${t.completed_at ? ' done' : ''}" data-row="${t.id}">
     ${completeBtn(t, { disabled: p && p.level === 'view' })}
     <button type="button" class="mt-title" data-open="${t.id}">${t.title}</button>
-    <span class="mt-meta">${tagChips(t.tags, 2)}${metaIcons(t)}${priorityPill(t.priority)}
+    <span class="mt-meta">${metaIcons(t)}${priorityPill(t.priority)}
       ${p ? (p.is_personal ? html`<a class="proj-chip mine" href="/board" data-link>${icon('lock', 11)}<span>My board</span></a>` : html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.name}</span></a>`) : ''}
       ${dueChip(t)}</span>
   </li>`;

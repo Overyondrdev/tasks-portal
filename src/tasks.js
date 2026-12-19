@@ -712,9 +712,11 @@ export async function queryTasks(env, user, q = {}, today = todayIn('UTC')) {
   if (q.status && STATUSES.includes(q.status)) { where.push('t.status = ?'); args.push(q.status); }
   if (q.tag) { where.push('EXISTS (SELECT 1 FROM task_tags g WHERE g.task_id = t.id AND g.tag = ?)'); args.push(String(q.tag).toLowerCase()); }
   if (q.text) {
+    // Tags don't show on cards or rows, so the search box finds them too ("#launch" or "launch").
     const like = `%${String(q.text).slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    where.push("(t.title LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\')");
-    args.push(like, like);
+    const tagLike = `%${String(q.text).slice(0, 100).replace(/^#/, '').toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    where.push("(t.title LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM task_tags g WHERE g.task_id = t.id AND g.tag LIKE ? ESCAPE '\\'))");
+    args.push(like, like, tagLike);
   }
   const out = [];
   for (let i = 0; i < ids.length; i += 80) {
@@ -728,7 +730,7 @@ export async function queryTasks(env, user, q = {}, today = todayIn('UTC')) {
   return { tasks, projects: projects.filter((p) => used.has(p.id)).map((p) => ({ id: p.id, name: p.name, color: p.color, is_personal: !!p.is_personal, level: p.level })) };
 }
 
-/** Search: tasks (title/description) and projects by name. */
+/** Search: tasks (title, description or tag) and projects by name. */
 export async function search(env, user, text) {
   const t = String(text || '').trim();
   if (t.length < 2) return { tasks: [], projects: [] };

@@ -295,6 +295,8 @@ test('My Tasks, filters and search only show what you can see', async () => {
   assert.equal((await call(env, `/api/tasks/${own.id}`, { as: OWNER })).status, 404, 'a personal list is private, even to owners');
   assert.equal((await call(env, '/api/search?q=banana', { as: STAFF })).data.tasks.length, 0);
   assert.equal((await call(env, '/api/search?q=banana', { as: OWNER })).data.tasks.length, 1);
+  await task(env, STAFF, { project_id: project, title: 'Flyer', tags: ['launch-week'] });
+  assert.deepEqual((await call(env, '/api/search?q=%23launch', { as: STAFF })).data.tasks.map((t) => t.title), ['Flyer'], 'tags are hidden on cards, so search finds them');
   const q = (await call(env, '/api/tasks?assignee=me&due=overdue&today=2026-12-11', { as: STAFF })).data;
   assert.deepEqual(q.tasks.map((t) => t.title), ['Mine in project']);
   const f = await call(env, '/api/filters', { method: 'POST', as: STAFF, body: { name: 'Overdue', query: { due: 'overdue', evil: 'x' } } });
