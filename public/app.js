@@ -274,6 +274,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   teardown();
   document.body.removeAttribute('data-sidebar'); // boards and timelines set it again (routeProject)
   drawShell();
+  P.go = go;
   const ctx = { openTask: showTask, go };
   try {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });

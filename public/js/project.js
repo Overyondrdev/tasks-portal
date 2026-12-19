@@ -21,6 +21,7 @@ export const TABS = [...VIEWS, { id: 'updates', label: 'Updates', icon: 'pulse' 
 
 /** The open project's data and helpers. One at a time. */
 export const P = {
+  go: null, // the app's router (app.js sets it; importing app.js here would start a second copy of the app)
   data: null,          // GET /api/projects/:id
   since: null,
   flashes: new Map(),  // task id → { by, until }
@@ -311,7 +312,7 @@ export function renderHeader(main, view, f, go) {
   mountRequestBrief($('.proj-head', main), p); // a project from Marketing Requests: its brief (js/integrations.js)
   // A template: its kind, and "Use this template" (the New project dialog, preselected).
   const useTpl = $('[data-use-tpl]', main);
-  if (useTpl) useTpl.addEventListener('click', async () => { const [{ newProjectDialog }, { go }] = await Promise.all([import('./workspace.js'), import('../app.js')]); newProjectDialog(go, { template: p.id }); });
+  if (useTpl) useTpl.addEventListener('click', async () => { const { newProjectDialog } = await import('./workspace.js'); newProjectDialog(P.go, { template: p.id }); });
   const kindSel = $('[data-tpl-kind]', main);
   if (kindSel) kindSel.addEventListener('change', async () => { try { await api(`projects/${p.id}`, { method: 'PATCH', body: { template_kind: kindSel.value } }); p.template_kind = kindSel.value; toast('Saved.'); } catch (e) { toast(e.message, { error: true }); } });
 
