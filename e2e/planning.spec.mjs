@@ -113,3 +113,20 @@ test('reporting lines: app admins see and edit them in Settings', async ({ brows
   await settle(mo);
   await expect(mo.locator('[data-lines]')).toHaveCount(0);
 });
+
+test('content calendar: the colour key is folded; pointing at a task shows its summary; a click opens the panel', async ({ browser }) => {
+  const page = await pageAs(browser, P.designer, { viewport: { width: 1440, height: 900 } });
+  await page.goto('/calendar');
+  await expect(page.locator('details.legend-fold')).not.toHaveAttribute('open', /.*/);
+  await expect(page.locator('details.legend-fold .legend')).toBeHidden();
+  const chip = page.locator('[data-calbody] .cal-chip[data-open]').first();
+  await chip.hover();
+  const card = page.locator('#hovercard');
+  await expect(card).toBeVisible();
+  await expect(card.locator('.hc-title')).not.toBeEmpty();
+  await expect(card).toContainText('Click to open');
+  await chip.click();
+  await expect(card).toBeHidden();
+  await expect(page.locator('#task-pane')).toBeVisible();
+  await page.context().close();
+});
