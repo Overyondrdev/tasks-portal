@@ -6,14 +6,15 @@ import { archive, inboxList, markRead, markUnread, unreadCount } from './inbox.j
 import { fromRequest } from './integrations.js';
 import { registerIntegrationRoutes } from './integrations/routes.js';
 import { opsRoles } from './ops.js';
+import { chainOf, listReportingLines, reportingLines, reportsOf, setReportingLine } from './scheduling.js';
 import { getPrefs, savePrefs } from './prefs.js';
 import {
-  createProject, createSection, createWorkspace, myWorkspaces, projectState, saveAsTemplate, setProjectMember, setWorkspaceMember,
+  createProject, createSection, createTemplate, createWorkspace, myWorkspaces, projectState, saveAsTemplate, setProjectMember, setWorkspaceMember,
   templates, trashList, updateProject, updateSection, updateWorkspace, workspaceDetail,
 } from './projects.js';
 import {
   addChecklistItem, completeTask, createTask, myTasks, projectChanges, projectData, queryTasks, search, setDependency, setFollowers,
-  taskDetail, trashTask, updateChecklistItem, updateTask,
+  taskDetail, trashTask, updateChecklistItem, updateTask, askManager,
 } from './tasks.js';
 import { namesFor, rememberPeople, touchPerson } from './people.js';
 import { newId, nowIso, parseJson, str } from './util.js';
@@ -44,10 +45,15 @@ route('GET', 'me', async ({ env, user }) => {
   await firstRun(env, user);
   // Everyone has their own board from their first visit (one row read once it exists; src/myboard.js).
   const board = await quietly('board', () => ensureBoard(env, user), null);
-  const [workspaces, prefs, unread, feats] = await Promise.all([myWorkspaces(env, user), getPrefs(env, user.email), unreadCount(env, user.email), features(env)]);
-  return { email: user.email, board_id: board ? board.project_id : null, name: user.name || (await namesFor(env, [user.email])).get(user.email), app_role: user.app, workspaces, prefs, unread, reactions: REACTIONS, test: !!user.test, dev: !!user.dev, features: feats, server_time: nowIso() };
+  const [workspaces, prefs, unread, feats, lines] = await Promise.all([myWorkspaces(env, user), getPrefs(env, user.email), unreadCount(env, user.email), features(env), reportingLines(env)]);
+  // Who this person may give work to and schedule (src/scheduling.js); the page only uses it to explain, the Worker decides.
+  const reports = reportsOf(lines, user.email);
+  return { email: user.email, reports, my_managers: chainOf(lines, user.email), manager_of: Object.fromEntries(lines), board_id: board ? board.project_id : null, name: user.name || (await namesFor(env, [user.email])).get(user.email), app_role: user.app, workspaces, prefs, unread, reactions: REACTIONS, test: !!user.test, dev: !!user.dev, features: feats, server_time: nowIso() };
 });
 route('GET', 'prefs', ({ env, user }) => getPrefs(env, user.email));
+// Reporting lines (src/scheduling.js): who may give work to whom. App owners and admins.
+route('GET', 'reporting-lines', ({ env, user }) => listReportingLines(env, user));
+route('PUT', 'reporting-lines', async ({ env, user, request }) => setReportingLine(env, user, await readJson(request)));
 // ---- the tour (src/tour.js): which version this person has seen (CSRF is checked before the router)
 route('GET', 'tour', async ({ env, user, url }) => { const r = await tourGet(env.DB, user.email, url); return [r.body, r.status]; });
 route('POST', 'tour', async ({ env, user, request }) => { const r = await tourSave(env.DB, user.email, await request.json().catch(() => null)); return [r.body, r.status]; });
@@ -64,6 +70,7 @@ route('PATCH', 'workspaces/:id', async ({ env, user, p, request }) => updateWork
 route('PUT', 'workspaces/:id/members', async ({ env, user, p, request }) => setWorkspaceMember(env, user, p.id, await readJson(request)));
 route('GET', 'workspaces/:id/trash', ({ env, user, p }) => trashList(env, user, p.id));
 route('GET', 'templates', ({ env, user, url }) => templates(env, user, url.searchParams.get('workspace')));
+route('POST', 'templates', async ({ env, user, request }) => [await createTemplate(env, user, await readJson(request)), 201]);
 
 // ---- projects
 route('POST', 'projects', async ({ env, user, request }) => [await createProject(env, user, await readJson(request)), 201]);
@@ -94,6 +101,7 @@ route('POST', 'tasks/:id/complete', async ({ env, ctx, user, p, request }) => co
 route('POST', 'tasks/:id/trash', ({ env, user, p }) => trashTask(env, user, p.id, true));
 route('POST', 'tasks/:id/restore', ({ env, user, p }) => trashTask(env, user, p.id, false));
 route('POST', 'tasks/:id/followers', async ({ env, ctx, user, p, request }) => setFollowers(env, ctx, user, p.id, await readJson(request)));
+route('POST', 'tasks/:id/ask-manager', async ({ env, ctx, user, p, request }) => askManager(env, ctx, user, p.id, await readJson(request)));
 route('POST', 'tasks/:id/deps', async ({ env, user, p, request }) => { const b = await readJson(request); return setDependency(env, user, p.id, b.blocked_by, b.on !== false); });
 route('POST', 'tasks/:id/checklist', async ({ env, user, p, request }) => {
   const b = await readJson(request);

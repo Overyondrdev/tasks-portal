@@ -4,8 +4,9 @@ import { mouseDrag, P, pageAs, projects, req, reset, settle } from './helpers.mj
 
 test.beforeAll(async () => { await reset(); });
 
+// Dates and assignees are for the person and their managers (src/scheduling.js): each test acts as the manager.
 test('list: rename, set a due date and a priority in place; drag the grip to another section', async ({ browser }) => {
-  const page = await pageAs(browser, P.member, { viewport: { width: 1280, height: 1500 } });
+  const page = await pageAs(browser, P.designer, { viewport: { width: 1280, height: 1500 } });
   const spring = (await projects(page))['Spring campaign'];
   await page.goto(`/p/${spring.id}/list`);
   await settle(page);
@@ -33,7 +34,7 @@ test('list: rename, set a due date and a priority in place; drag the grip to ano
 });
 
 test('calendar: drag a task to another day; the keyboard moves it a day at a time', async ({ browser }) => {
-  const page = await pageAs(browser, P.member);
+  const page = await pageAs(browser, P.manager);
   const spring = (await projects(page))['Spring campaign'];
   const d0 = (await req(page).get(`/api/projects/${spring.id}`)).tasks.find((t) => t.title === 'Review copy and creative').due_date;
   await page.goto(`/p/${spring.id}/calendar?cal=month&d=${d0}`);
@@ -54,7 +55,7 @@ test('calendar: drag a task to another day; the keyboard moves it a day at a tim
 });
 
 test('timeline: drag a bar to move the task; arrow keys move it too', async ({ browser }) => {
-  const page = await pageAs(browser, P.member);
+  const page = await pageAs(browser, P.designer);
   const spring = (await projects(page))['Spring campaign'];
   const before = (await req(page).get(`/api/projects/${spring.id}`)).tasks.find((t) => t.title === 'Design the creative');
   await page.goto(`/p/${spring.id}/timeline`);

@@ -247,6 +247,12 @@ workspace and the Settings → Integrations defaults (`src/firstrun.js`). The st
 `POST inbox/:id/unread` · `POST inbox/archive` · `GET|POST filters` · `POST filters/:id/archive` ·
 `POST integrations/requests` · `GET ops/health` (token) · `GET|PUT ops/roles` (app owners, from Ops).
 
+Planning (19 Dec 2026; docs/SPEC.md "Who plans whose work", "Dependent dates", "Templates"): `POST templates`
+({ workspace_id, name, kind, from? }) · `POST tasks/:id/ask-manager` ({ email, note? }) · `GET|PUT reporting-lines`
+(app owners and admins; { email, manager | null }) · `PATCH tasks/:id` answers `shifted: { days, moved, held }` and
+takes `shift: false` · `POST projects` takes `plan: 'end'` with `end_date` · `GET me` adds `reports`, `my_managers` and
+`manager_of` · a refused assignment or date change is 403 `{ code: 'not_your_report', person, manager }`.
+
 Phase 2: `POST tasks/bulk` · `POST bulk/:id/undo` · `POST tasks/:id/move` · `POST tasks/:id/links` · `PATCH links/:id` ·
 `POST links/:id/remove` · `POST projects/:id/fields` · `PATCH fields/:id` · `GET projects/:id/automations` ·
 `PUT projects/:id/automations/:preset` · `GET|POST projects/:id/updates` · `POST projects/:id/updates/draft` ·

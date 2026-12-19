@@ -5,9 +5,9 @@ import { bad } from './http.js';
 import { hourIn } from '../public/js/dates.js';
 import { nowIso, parseJson } from './util.js';
 
-export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due', 'request_delivered'];
+export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due', 'request_delivered', 'assign_request', 'dates_moved', 'blocker_moved'];
 /** Kinds that need the person to act: they may be emailed (after the delay, outside quiet hours). */
-export const ACTION_KINDS = ['assigned', 'mentioned'];
+export const ACTION_KINDS = ['assigned', 'mentioned', 'assign_request'];
 
 export const DEFAULTS = {
   email_action: true,       // email "action needed" items I haven't seen in the app

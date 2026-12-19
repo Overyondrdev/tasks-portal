@@ -111,7 +111,7 @@ export async function optimistic({ apply, undo, request, error }) {
   apply();
   try { return await request(); } catch (e) {
     undo();
-    toast(error || e.message, { error: true });
+    if (!e.handled) toast(error || e.message, { error: true });
     throw e;
   }
 }
@@ -191,6 +191,52 @@ export function fmtAgo(iso) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------- who may give work to whom (owner, 19 Dec 2026; the Worker decides: src/scheduling.js) ----------
+/** May I assign `email` a task or set their dates? Myself, nobody, people who report to me, or I'm an app owner. */
+export const mayDirect = (email) => !email || !state.me || email === state.me.email || state.me.app_role === 'owner' || (state.me.reports || []).includes(email);
+/** `email`'s manager on record (or null). */
+export const managerOf = (email) => (state.me && state.me.manager_of && state.me.manager_of[email]) || null;
+/**
+ * A change refused because the person isn't yours to direct (code not_your_report): say so, and offer to ask their
+ * manager to do it (an Inbox item). Returns true when it handled the error.
+ */
+export function explainRefusal(err, taskId) {
+  const data = err && err.data;
+  if (!data || data.code !== 'not_your_report') return false;
+  const who = firstName(data.person) || 'they';
+  if (!data.manager || !taskId) { toast(`${nameOf(data.person)} doesn’t report to you, so you can’t set their work or dates.${data.manager ? '' : ' No manager is on record for them yet.'}`, { error: true }); return true; }
+  toast(`${nameOf(data.person)} doesn’t report to you. ${firstName(data.manager)} can assign or schedule ${who === 'they' ? 'them' : who}.`, {
+    error: true, ms: 12000,
+    action: { label: `Ask ${firstName(data.manager)}`, run: async () => {
+      try { await api(`tasks/${taskId}/ask-manager`, { method: 'POST', body: { email: data.person } }); toast(`Asked ${nameOf(data.manager)} to assign it to ${nameOf(data.person)}.`); }
+      catch (e) { toast(e.message, { error: true }); }
+    } },
+  });
+  return true;
+}
+/**
+ * After a date change moved the tasks that wait for it (src/tasks.js shiftDependents): say how many, with Undo (puts
+ * them back, without moving anything else), and which were left for their owners. `onUndone(moved)` refreshes views.
+ */
+export function afterShift(shifted, onUndone = () => {}) {
+  if (!shifted || (!shifted.moved.length && !shifted.held.length)) return;
+  const n = shifted.moved.length;
+  const held = shifted.held.length ? ` ${plural(shifted.held.length, 'task')} of people who don’t report to you stayed put; their owners were told.` : '';
+  const days = Math.abs(shifted.days);
+  const moved = n ? `Also moved ${plural(n, 'task')} that wait${n === 1 ? 's' : ''} for it, ${plural(days, 'day')} ${shifted.days > 0 ? 'later' : 'earlier'}.` : '';
+  toast(`${moved}${held}`.trim(), {
+    ms: 9000,
+    action: n ? { label: 'Undo', run: async () => {
+      try {
+        for (const m of shifted.moved) await api(`tasks/${m.id}`, { method: 'PATCH', body: { start_date: m.from.start_date, due_date: m.from.due_date, shift: false } });
+        toast(`Put ${plural(n, 'task')} back.`);
+        onUndone(shifted.moved);
+        changed('task');
+      } catch (e) { toast(e.message, { error: true }); }
+    } } : null,
+  });
+}
 export const PRIORITY_LABEL = { none: 'No priority', low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
 export const STATUS_LABEL = { todo: 'To do', doing: 'Doing', review: 'Review', done: 'Done' };
 export const STATUSES = ['todo', 'doing', 'review', 'done'];

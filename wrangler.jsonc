@@ -21,6 +21,12 @@
     // (src/yondr-fonts.js serves /fonts/* after the sign-in). Never in the repository (public); handbook 13 "Brand type".
     { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
   ],
+  // The Yondr people directory (owned by yondr-auth), READ ONLY: its manager column is where reporting lines come from
+  // (src/scheduling.js; Tasks' own reporting_lines table goes on top). Only `get` is ever called. Not on staging, which
+  // uses fictional people and their seeded lines.
+  "kv_namespaces": [
+    { "binding": "DIRECTORY", "id": "5339d6576e0f40ca83134966a8d50536" }
+  ],
   // Background jobs (src/jobs.js): due-soon/overdue alerts, delayed "action needed" emails, daily digests.
   "triggers": { "crons": ["*/15 * * * *"] },
   "ai": { "binding": "AI" },

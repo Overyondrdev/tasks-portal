@@ -2,7 +2,7 @@
 import { appRoleOf, atLeastLevel, PROJECT_ROLES, projectAccess, visibleProjects, workspaceAccess, WS_ROLES } from './access.js';
 import { bad, forbidden, HttpError, notFound } from './http.js';
 import { addSection, logActivity, shapeProject } from './tasks.js';
-import { BUILT_IN, builtIn } from './templates.js';
+import { BUILT_IN, KINDS, builtIn, spanOf } from './templates.js';
 import { addDays, isIsoDate, todayIn } from '../public/js/dates.js';
 import { byRank, isRank, rankAfter } from '../public/js/rank.js';
 import { cleanRule } from '../public/js/recur.js';
@@ -121,11 +121,19 @@ export async function createProject(env, user, b) {
   if (!name) throw bad('Name the project.');
   const privacy = b.privacy === 'private' ? 'private' : 'workspace';
   const color = COLORS.includes(b.color) ? b.color : 'forest';
-  const start = cleanDate(b.start_date, 'Start date') || todayIn('UTC');
   const tpl = b.template ? await loadTemplate(env, user, str(b.template, 40), workspaceId) : null;
+  // Planned forward from a start date, or back from a launch date: the template's last day lands on it.
+  let start = cleanDate(b.start_date, 'Start date') || todayIn('UTC');
+  if (tpl && b.plan === 'end') {
+    const end = cleanDate(b.end_date, 'Launch date');
+    if (!end) throw bad('Pick the launch date.');
+    start = addDays(end, -spanOf(tpl));
+  }
   const id = newId();
   const ts = nowIso();
-  const view = VIEWS.includes(b.default_view) ? b.default_view : 'board';
+  // A project from a timed template opens on the Timeline, where the project manager adjusts it.
+  const timed = tpl && tpl.sections.some((s) => s.tasks.some((t) => t.s != null));
+  const view = VIEWS.includes(b.default_view) ? b.default_view : timed ? 'timeline' : 'board';
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO projects (id, workspace_id, name, description, color, privacy, default_view, board_by, owner_email, start_date, source, source_ref, created_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -145,16 +153,22 @@ async function loadTemplate(env, user, id, workspaceId) {
   if (b) return b;
   const { project } = await projectAccess(env, user, id);
   if (!project.is_template || project.workspace_id !== workspaceId) throw bad('That template is not in this workspace.');
-  return { id: project.id, about: project.description, board_by: project.board_by || 'status', ...(await structure(env, project)) };
+  if (project.archived_at || project.trashed_at) throw bad('That template is archived.');
+  return { id: project.id, about: project.description, board_by: project.board_by || 'status', kind: project.template_kind || 'other', ...(await structure(env, project)) };
 }
 
 /** A project's sections, top-level tasks and checklists, with dates as days from its start date. */
 async function structure(env, project) {
-  const [secs, tasks, checks] = await env.DB.batch([
+  const [secs, tasks, checks, deps] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, rank FROM sections WHERE project_id = ? AND archived_at IS NULL').bind(project.id),
     env.DB.prepare('SELECT * FROM tasks WHERE project_id = ? AND trashed_at IS NULL AND parent_id IS NULL').bind(project.id),
     env.DB.prepare('SELECT k.task_id, k.text, k.rank FROM checklist_items k JOIN tasks t ON t.id = k.task_id WHERE t.project_id = ? AND k.archived_at IS NULL').bind(project.id),
+    // Dependencies between the project's own top-level tasks go with it (as `after`, by key).
+    env.DB.prepare(`SELECT d.task_id, d.blocked_by FROM task_deps d JOIN tasks a ON a.id = d.task_id JOIN tasks b ON b.id = d.blocked_by
+      WHERE a.project_id = ?1 AND b.project_id = ?1 AND a.parent_id IS NULL AND b.parent_id IS NULL AND a.trashed_at IS NULL AND b.trashed_at IS NULL`).bind(project.id),
   ]);
+  const keyOfTask = new Map(tasks.results.map((t, i) => [t.id, `t${i}`]));
+  const afterOf = (id) => deps.results.filter((d) => d.task_id === id).map((d) => keyOfTask.get(d.blocked_by)).filter(Boolean);
   const start = project.start_date || todayIn('UTC');
   const off = (d) => (d ? Math.round((Date.parse(d) - Date.parse(start)) / 86400000) : null);
   // Custom fields go with the template (by position, as `f0`, `f1`…); date values are kept relative, like due dates.
@@ -172,6 +186,7 @@ async function structure(env, project) {
     sections: secs.results.sort(byRank).map((s) => ({
       name: s.name,
       tasks: tasks.results.filter((t) => t.section_id === s.id).sort(byRank).map((t) => ({
+        k: keyOfTask.get(t.id), after: afterOf(t.id),
         title: t.title, description: t.description, d: off(t.due_date), s: off(t.start_date), priority: t.priority,
         recurrence: parseJson(t.recurrence, null), effort: t.effort == null ? null : t.effort, channel: t.channel || null, p: off(t.publish_date), values: tplValues(t),
         checklist: checks.results.filter((c) => c.task_id === t.id).sort(byRank).map((c) => c.text),
@@ -196,6 +211,8 @@ async function instantiate(env, user, projectId, tpl, start) {
       .bind(fid, projectId, def.name, def.type, JSON.stringify(def.options), fRank, user.email, ts));
   }
   let sRank = null;
+  const idOfKey = new Map();
+  const waits = []; // [task id, [keys it waits for]]
   for (const s of tpl.sections) {
     sRank = rankAfter(sRank);
     const sid = newId();
@@ -204,6 +221,8 @@ async function instantiate(env, user, projectId, tpl, start) {
     for (const t of s.tasks) {
       tRank = rankAfter(tRank);
       const tid = newId();
+      if (t.k) idOfKey.set(t.k, tid);
+      if (Array.isArray(t.after) && t.after.length) waits.push([tid, t.after]);
       const rule = t.recurrence ? cleanRule(t.recurrence) : null;
       stmts.push(env.DB.prepare(`INSERT INTO tasks (id, project_id, section_id, title, description, start_date, due_date, priority, status, rank, recurrence, series_id,
         created_by, created_at, updated_at, updated_by, effort, channel, publish_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -223,7 +242,40 @@ async function instantiate(env, user, projectId, tpl, start) {
       }
     }
   }
+  // "Waits for" links (by key), once every task exists. Unknown keys are skipped.
+  for (const [tid, keys] of waits) {
+    for (const k of keys) {
+      const other = idOfKey.get(k);
+      if (other && other !== tid) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO task_deps (task_id, blocked_by, created_by, created_at) VALUES (?, ?, ?, ?)').bind(tid, other, user.email, ts));
+    }
+  }
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+
+/**
+ * A new template in a workspace (anyone who may create projects there): blank, or a copy of a built-in or saved
+ * template to customize. b = { workspace_id, name, kind?, from? }. It opens like a project; its Day 0 is today.
+ */
+export async function createTemplate(env, user, b) {
+  const workspaceId = str(b.workspace_id, 40);
+  const { create } = await workspaceAccess(env, user, workspaceId);
+  if (!create) throw forbidden('Guests can’t make templates. Ask a workspace admin.');
+  const src = b.from ? await loadTemplate(env, user, str(b.from, 40), workspaceId) : null;
+  const name = str(b.name, 120) || (src ? `${src.name || 'Template'} (our version)` : '');
+  if (!name) throw bad('Name the template.');
+  const kind = KINDS.includes(b.kind) ? b.kind : (src && src.kind) || 'other';
+  const id = newId();
+  const ts = nowIso();
+  const start = todayIn('UTC');
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO projects (id, workspace_id, name, description, color, privacy, default_view, board_by, start_date, is_template, template_kind, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'forest', 'workspace', 'timeline', ?, ?, 1, ?, ?, ?, ?)`).bind(id, workspaceId, name, str(b.about, 4000) || (src ? src.about || '' : ''), src ? src.board_by || 'section' : 'section', start, kind, user.email, ts, ts),
+    env.DB.prepare("INSERT INTO project_members (project_id, email, role, added_by, added_at) VALUES (?, ?, 'admin', ?, ?)").bind(id, user.email, user.email, ts),
+  ]);
+  if (src) await instantiate(env, user, id, src, start);
+  else for (const n of ['Plan', 'Create', 'Review', 'Launch']) await addSection(env, id, n, null);
+  await audit(env.DB, user.email, 'project.template', id, { from: b.from || null, kind });
+  return { id, name };
 }
 
 /** Change a project: name, description, color, privacy, default view, board columns, dates, owner. */
@@ -244,6 +296,7 @@ export async function updateProject(env, user, id, b) {
   if ('owner' in b) set.owner_email = b.owner ? cleanEmails(b.owner, env)[0] || null : null;
   if ('vertical' in b) { if (b.vertical && !VERTICALS.includes(b.vertical)) throw bad('Pick a vertical.'); set.vertical = b.vertical || null; }
   if ('region' in b) { if (b.region && !REGIONS.includes(b.region)) throw bad('Pick a region.'); set.region = b.region || null; }
+  if ('template_kind' in b) { if (!project.is_template) throw bad('Only templates have a kind.'); set.template_kind = KINDS.includes(b.template_kind) ? b.template_kind : 'other'; }
   if ('status_day' in b) {
     const d = b.status_day === '' || b.status_day === null ? null : Number(b.status_day);
     if (d !== null && !(Number.isInteger(d) && d >= 0 && d <= 6)) throw bad('Pick a day of the week.');
@@ -281,10 +334,11 @@ export async function saveAsTemplate(env, user, id, b) {
   const tplId = newId();
   const ts = nowIso();
   const name = str(b.name, 120) || `${project.name} (template)`;
+  const kind = KINDS.includes(b.kind) ? b.kind : 'other';
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO projects (id, workspace_id, name, description, color, privacy, default_view, board_by, start_date, is_template, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'workspace', ?, ?, ?, 1, ?, ?, ?)`).bind(tplId, project.workspace_id, name, project.description, project.color, project.default_view, project.board_by || 'status',
-      project.start_date || todayIn('UTC'), user.email, ts, ts),
+    env.DB.prepare(`INSERT INTO projects (id, workspace_id, name, description, color, privacy, default_view, board_by, start_date, is_template, template_kind, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'workspace', ?, ?, ?, 1, ?, ?, ?, ?)`).bind(tplId, project.workspace_id, name, project.description, project.color, project.default_view, project.board_by || 'status',
+      project.start_date || todayIn('UTC'), kind, user.email, ts, ts),
     env.DB.prepare("INSERT INTO project_members (project_id, email, role, added_by, added_at) VALUES (?, ?, 'admin', ?, ?)").bind(tplId, user.email, user.email, ts),
   ]);
   const tpl = await structure(env, project);
@@ -295,8 +349,19 @@ export async function saveAsTemplate(env, user, id, b) {
 
 /** Built-in templates and the workspace's saved ones. */
 export async function templates(env, user, workspaceId) {
-  const saved = workspaceId ? (await visibleProjects(env, user, { workspaceId, templates: true })).map((p) => ({ id: p.id, name: p.name, about: p.description, saved: true })) : [];
-  return { templates: [...BUILT_IN.map((t) => ({ id: t.id, name: t.name, about: t.about, sections: t.sections.map((s) => s.name), built_in: true })), ...saved] };
+  const live = workspaceId ? (await visibleProjects(env, user, { workspaceId, templates: true })).filter((p) => !p.archived_at && !p.trashed_at) : [];
+  const saved = [];
+  for (const p of live) {
+    const st = await structure(env, p);
+    saved.push({ id: p.id, name: p.name, about: p.description, kind: p.template_kind || 'other', saved: true, can_edit: atLeastLevel(p.level, 'edit'), can_manage: p.level === 'manage', created_by: p.created_by, ...outline(st) });
+  }
+  return { templates: [...BUILT_IN.map((t) => ({ id: t.id, name: t.name, about: t.about, kind: t.kind, built_in: true, ...outline(t) })), ...saved] };
+}
+/** What the New project picker shows of a template: its stages, length and a small timeline of its steps. */
+function outline(t) {
+  const steps = [];
+  for (const s of t.sections) for (const x of s.tasks) if (x.d != null || x.s != null) steps.push({ stage: s.name, title: x.title, s: x.s ?? x.d, d: x.d ?? x.s });
+  return { sections: t.sections.map((s) => s.name), tasks: t.sections.reduce((n, s) => n + s.tasks.length, 0), span: spanOf(t), steps: steps.slice(0, 40) };
 }
 
 // ---------------------------------------------------------------- project members

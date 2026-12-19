@@ -15,6 +15,7 @@
 import { appRoleOf, projectAccess } from './access.js';
 import { bad } from './http.js';
 import { createTask, updateTask } from './tasks.js';
+import { mustDirect } from './scheduling.js';
 import { canFire, cleanConfig, PRESET_IDS, PRESETS } from '../public/js/rules.js';
 import { cleanEmails, nowIso, parseJson, quietly } from './util.js';
 import { prefsFor } from './prefs.js';
@@ -62,6 +63,11 @@ export async function setAutomation(env, user, projectId, id, b) {
   const enabled = 'enabled' in b ? !!b.enabled : cur.enabled;
   const config = 'config' in b ? cleanConfig(id, b.config, (e) => cleanEmails(e, env)[0] || null) : cur.config;
   if (enabled && id === 'review_assign' && !config.approver) throw bad('Pick the approver first.');
+  // A rule that gives work to people may only name people the person setting it up may assign (src/scheduling.js):
+  // the rule runs as Automation later, so this is where the reporting-line rule is checked.
+  const named = new Set();
+  (function walk(v) { if (typeof v === 'string' && v.includes('@')) named.add(v.toLowerCase()); else if (v && typeof v === 'object') Object.values(v).forEach(walk); })(config);
+  for (const e of named) await mustDirect(env, user, e, 'This rule would give them work.');
   if (id === 'section_assignee' && config.rules) {
     const { results } = await env.DB.prepare('SELECT id FROM sections WHERE project_id = ? AND archived_at IS NULL').bind(projectId).all();
     const ok = new Set(results.map((r) => r.id));

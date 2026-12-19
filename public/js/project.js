@@ -3,7 +3,7 @@
 // the page is visible, it asks for tasks changed since the last look, so other people's changes appear with
 // "Updated by Mae just now" (presence-lite; no WebSockets).
 import { mountRequestBrief } from './integrations.js';
-import { $, $$, api, askText, avatar, changed, confirmDialog, dialog, html, icon, local, nameOf, optimistic, raw, render, state, toast, today, learnNames, PRIORITY_LABEL, STATUS_LABEL, PRIORITIES, STATUSES } from './core.js';
+import { $, $$, api, askText, avatar, changed, confirmDialog, dialog, html, icon, local, nameOf, optimistic, raw, render, state, toast, today, learnNames, PRIORITY_LABEL, STATUS_LABEL, PRIORITIES, STATUSES, explainRefusal, afterShift, mayDirect } from './core.js';
 import { byRank, rankAt } from './rank.js';
 import { addDays, startOfWeek } from './dates.js';
 import { projectDot } from './taskui.js';
@@ -121,9 +121,16 @@ export function patchTask(id, patch, { quiet = false } = {}) {
     apply: () => { Object.assign(t, local); P.rerender(); },
     undo: () => { Object.assign(t, before); P.rerender(); },
     request: async () => {
-      const r = await api(`tasks/${id}`, { method: 'PATCH', body: patch });
+      let r;
+      try { r = await api(`tasks/${id}`, { method: 'PATCH', body: patch }); } catch (e) { if (explainRefusal(e, id)) e.handled = true; throw e; }
       Object.assign(t, r.task);
       if (r.next) { P.data.tasks.push(r.next); toast(`Next one added for ${r.next.due_date || 'later'}.`); }
+      // What waits for it moved too (src/tasks.js shiftDependents): show it here at once, with Undo.
+      if (r.shifted) {
+        for (const m of r.shifted.moved) { const x = P.task(m.id); if (x) Object.assign(x, m.to); }
+        afterShift(r.shifted, (moved) => { for (const m of moved) { const x = P.task(m.id); if (x) Object.assign(x, m.from); } P.rerender(); });
+        if (quiet && r.shifted.moved.length) P.rerender();
+      }
       if (!quiet) P.rerender();
       changed('task');
       return r;
@@ -265,6 +272,9 @@ export function renderHeader(main, view, f, go) {
       </div>
     </div>
     ${p.archived_at ? html`<p class="banner warn">This project is archived. ${P.canManage ? html`<button type="button" class="linkish" data-unarchive>Restore it</button>` : 'Ask a project admin to restore it.'}</p>` : ''}
+    ${p.is_template ? html`<div class="banner tpl-banner" role="note">${icon('timeline', 16)}<p><b>Template${p.template_kind ? ` · ${({ marketing: 'Marketing', product: 'Product', other: 'Other' })[p.template_kind] || ''}` : ''}.</b> Edit it like a project: stages, steps, how long each takes and what waits for what. Day 0 is ${p.start_date}; a project made from it shifts every date to its own start or launch date.</p>
+      <div class="tpl-banner-actions">${P.canManage ? html`<label class="sr" for="tpl-kind">Kind</label><select id="tpl-kind" class="input sel sm" data-tpl-kind>${['marketing', 'product', 'other'].map((k) => html`<option value="${k}" ${p.template_kind === k ? raw('selected') : ''}>${({ marketing: 'Marketing', product: 'Product', other: 'Other' })[k]}</option>`)}</select>` : ''}
+      <button type="button" class="btn sm primary" data-use-tpl>Use this template</button></div></div>` : ''}
     <nav class="tabs" aria-label="Views">
       ${(p.is_personal ? VIEWS : TABS).map((v) => html`<a href="/p/${p.id}/${v.id}${v.id === 'updates' ? '' : location.search.replace(/[?&]task=[^&]+/, '')}" data-link class="tab" ${v.id === view ? raw('aria-current="page"') : ''}>${icon(v.icon, 16)}<span>${v.label}</span></a>`)}
     </nav>
@@ -299,6 +309,11 @@ export function renderHeader(main, view, f, go) {
   </header>
   <div class="view-body" data-view></div>`);
   mountRequestBrief($('.proj-head', main), p); // a project from Marketing Requests: its brief (js/integrations.js)
+  // A template: its kind, and "Use this template" (the New project dialog, preselected).
+  const useTpl = $('[data-use-tpl]', main);
+  if (useTpl) useTpl.addEventListener('click', async () => { const [{ newProjectDialog }, { go }] = await Promise.all([import('./workspace.js'), import('../app.js')]); newProjectDialog(go, { template: p.id }); });
+  const kindSel = $('[data-tpl-kind]', main);
+  if (kindSel) kindSel.addEventListener('change', async () => { try { await api(`projects/${p.id}`, { method: 'PATCH', body: { template_kind: kindSel.value } }); p.template_kind = kindSel.value; toast('Saved.'); } catch (e) { toast(e.message, { error: true }); } });
 
   const form = $('[data-filters]', main);
   let timer;

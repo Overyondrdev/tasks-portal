@@ -294,6 +294,11 @@ html.dragging, html.dragging * { cursor: grabbing !important; }
 .tl-bar { grid-row: 1; height: 26px; border-radius: 8px; background: var(--pc-moss); color: var(--white); font-size: 12px; font-weight: var(--y-w); display: flex; align-items: center; position: relative; cursor: grab; touch-action: none; min-width: 0; margin: 0 2px; user-select: none; }
 .tl-bar.pc-forest { background: var(--pc-forest); } .tl-bar.pc-sky { background: var(--pc-sky); } .tl-bar.pc-plum { background: var(--pc-plum); } .tl-bar.pc-clay { background: var(--pc-clay); } .tl-bar.pc-sun { background: var(--pc-sun); } .tl-bar.pc-stone { background: var(--pc-stone); } .tl-bar.pc-lichen { background: #5F7A12; }
 .tl-bar.done { opacity: .5; }
+/* Someone else's task (src/scheduling.js): no drag; a lock and a dashed inner line (stripes already mean "blocked"). */
+.tl-bar.locked { cursor: pointer; touch-action: auto; outline: 1.5px dashed rgb(255 255 255 / .7); outline-offset: -4px; }
+.tl-lock { display: inline-flex; margin-left: 6px; opacity: .9; }
+.lock-note { display: flex; gap: 6px; align-items: flex-start; margin: -2px 0 4px; grid-column: 1 / -1; }
+.lock-ico { display: inline-flex; margin-left: 6px; color: var(--y-sub, #6b6f63); }
 .tl-bar.blocked { background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(255 255 255 / .18) 6px 12px); }
 .tl-bar.moving { box-shadow: var(--shadow-lift); cursor: grabbing; }
 .tl-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; min-width: 0; }
@@ -1134,3 +1139,39 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 @media (max-width: 640px) { .ib-item { grid-template-columns: minmax(0, 1fr) auto; } }
 /* the filter row keeps together: beside the view switch when it fits, else on its own line (More opens a full row) */
 @media (min-width: 1101px) { .proj-head > .filterbar, .proj-head > .filterbar .chip-group { flex-wrap: nowrap; } .proj-head > .filterbar:has(.more-filters[open]) { flex-wrap: wrap; } }
+
+/* ---------- Templates (owner, 19 Dec 2026): the workspace's Templates tab, the New project picker, a template's banner ---------- */
+.tpl-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
+.tpl-head .hint { max-width: 62ch; margin: 0; }
+.tpl-group + .tpl-group { margin-top: 26px; }
+.tpl-gh { font: var(--weight-h2, 700) 13px/1.3 var(--font-h2, inherit); letter-spacing: .06em; text-transform: uppercase; color: var(--sub); margin: 0 0 10px; }
+.tgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.tcard { background: var(--white); border: 1px solid var(--mist); border-radius: var(--y-r-card, 14px); box-shadow: var(--y-lift, none); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tcard-top { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.tcard-name { font-size: 16px; color: var(--head); }
+.tcard-about { margin: 0; color: var(--sub); font-size: 14px; }
+.tcard .hint { margin: 0; font-size: 12.5px; }
+.tcard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--wash); color: var(--sub); white-space: nowrap; }
+.badge.ours { background: var(--offwhite); color: var(--forest); }
+/* A small timeline of a template's steps. */
+.tpl-prev { display: grid; gap: 3px; margin: 4px 0; }
+.tpl-prev-row { display: grid; grid-template-columns: minmax(0, 38%) 1fr; gap: 8px; align-items: center; font-size: 11.5px; color: var(--sub); }
+.tpl-prev-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-prev-track { position: relative; height: 8px; background: var(--wash); border-radius: 4px; }
+.tpl-prev-bar { position: absolute; top: 0; bottom: 0; background: var(--forest); border-radius: 4px; min-width: 4px; }
+/* The New project picker: kinds, the list, the preview, and "When". */
+.tpl-pick { display: block; }
+.tpl-kinds { margin-bottom: 10px; flex-wrap: wrap; }
+.tpl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; }
+.tpl-list { display: grid; gap: 8px; align-content: start; max-height: 340px; overflow: auto; padding-right: 2px; }
+.tpl-preview { border: 1px solid var(--mist); border-radius: 12px; padding: 12px; background: var(--paper); min-width: 0; }
+.tpl-preview .hint { margin: 2px 0 8px; }
+.tpl-prev-title { margin: 0; }
+.when-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0; }
+.when-row .check { min-width: 110px; }
+.when-row[hidden] { display: none; }
+@media (max-width: 640px) { .tpl-cols { grid-template-columns: minmax(0, 1fr); } .tpl-list { max-height: none; } }
+.tpl-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--offwhite); border: 1px solid var(--y-rule, var(--stone)); }
+.tpl-banner p { margin: 0; flex: 1 1 320px; }
+.tpl-banner-actions { display: flex; gap: 8px; align-items: center; }
