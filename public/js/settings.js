@@ -3,7 +3,7 @@
 import { $, api, avatar, changed, html, icon, modKey, raw, render, state, toast, today } from './core.js';
 import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
 import { integrationsCard } from './integrations.js';
-import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
+import { completeBtn, dueChip, priorityPill, projectDot } from './taskui.js';
 
 const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates', request_delivered: 'A marketing request was delivered while my project still has open tasks' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -189,7 +189,7 @@ export async function renderTaskQuery(main, { title, query, openTask, filterId =
     <div class="ph-actions">${filterId ? html`<button type="button" class="btn danger sm" data-remove-filter>Remove filter</button>` : ''}</div></div>
     <p class="lede">${r.tasks.length} ${r.tasks.length === 1 ? 'task' : 'tasks'}</p></header>
   ${r.tasks.length ? html`<ul class="mt-list">${r.tasks.map((t) => { const p = proj.get(t.project_id); return html`<li class="mt-row${t.completed_at ? ' done' : ''}">${completeBtn(t, { disabled: true })}
-    <button type="button" class="mt-title" data-open="${t.id}">${t.title}</button><span class="mt-meta">${tagChips(t.tags, 2)}${priorityPill(t.priority)}
+    <button type="button" class="mt-title" data-open="${t.id}">${t.title}</button><span class="mt-meta">${priorityPill(t.priority)}
     ${p ? (p.is_personal ? html`<a class="proj-chip mine" href="/board" data-link>${icon('lock', 11)}<span>My board</span></a>` : html`<a class="proj-chip" href="/p/${p.id}" data-link>${projectDot(p.color)}<span>${p.name}</span></a>`) : ''}${dueChip(t)}</span></li>`; })}</ul>`
     : html`<div class="empty"><h2>Nothing matches</h2><p>Try another filter, or clear it.</p></div>`}`);
   main.onclick = async (e) => {

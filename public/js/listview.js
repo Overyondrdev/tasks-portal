@@ -4,7 +4,7 @@ import { $, api, askText, avatar, confirmDialog, html, icon, nameOf, PRIORITIES,
 import { byRank } from './rank.js';
 import { sortable } from './dnd.js';
 import { P, addSectionHere, applyFilters, createTaskHere, flashFor, moveTask, patchTask, popMenu, toggleDone } from './project.js';
-import { completeBtn, dueChip, metaIcons, tagChips } from './taskui.js';
+import { completeBtn, dueChip, metaIcons } from './taskui.js';
 import { selectBox, sync as syncSelection, wireSelection } from './bulkbar.js';
 import { fieldText } from './fields.js';
 
@@ -63,7 +63,7 @@ function row(t, editable) {
     <div class="lcell title">${completeBtn(t, { disabled: !editable })}
       ${editable ? html`<label class="sr" for="lt-${t.id}">Task name</label><input id="lt-${t.id}" class="cell-input" data-title="${t.id}" value="${t.title}" maxlength="300" />`
         : html`<span class="cell-text">${t.title}</span>`}
-      <span class="lmeta">${tagChips(t.tags, 2)}${metaIcons(t)}${flash ? html`<span class="flash-note">Updated by ${nameOf(flash.by).split(' ')[0]}</span>` : ''}</span>
+      <span class="lmeta">${metaIcons(t)}${flash ? html`<span class="flash-note">Updated by ${nameOf(flash.by).split(' ')[0]}</span>` : ''}</span>
       <button type="button" class="icon-btn sm open" data-open="${t.id}" aria-label="Open “${t.title}”">${icon('chevron-right', 16)}</button></div>
     <div class="lcell who">${editable ? html`<button type="button" class="cell-btn" data-assign="${t.id}" aria-label="Assignee: ${t.assignee ? nameOf(t.assignee) : 'no one'}. Change">${avatar(t.assignee, { size: 'sm' })}<span>${t.assignee ? nameOf(t.assignee) : 'Assign'}</span></button>`
       : html`${avatar(t.assignee, { size: 'sm' })}<span>${t.assignee ? nameOf(t.assignee) : ''}</span>`}</div>
