@@ -8,13 +8,14 @@ import { addDays, isIsoDate, todayIn } from '../public/js/dates.js';
 import { byRank, isRank, rankAfter, rankBefore, rankBetween } from '../public/js/rank.js';
 import { cleanRule, nextDue } from '../public/js/recur.js';
 import { cleanEmails, newId, nowIso, parseJson, quietly, str } from './util.js';
-import { rememberPeople } from './people.js';
+import { namesFor, rememberPeople } from './people.js';
 import { fieldStatements, fieldValues, projectFields } from './fields.js';
 import { linkCounts, linksFor } from './links.js';
 import { afterChecklist, afterCreate, afterUpdate, ruleOn } from './automations.js';
 import { CHANNELS, cleanEffort } from '../public/js/fields.js';
 import { boardOfProject, ensureBoard, firstOpenColumn } from './myboard.js';
 import { getPrefs } from './prefs.js';
+import { canDirect, mustDirect, reportingLines } from './scheduling.js';
 
 const MINE_ONLY = 'Tasks on your board are always yours. Move it into a project to give it to someone.';
 
@@ -116,7 +117,7 @@ export function shapeProject(p, level) {
   return {
     id: p.id, workspace_id: p.workspace_id, name: p.name, description: p.description, color: p.color, privacy: p.privacy,
     default_view: p.default_view, board_by: p.board_by || 'status', owner: p.owner_email, start_date: p.start_date, due_date: p.due_date,
-    is_template: !!p.is_template, is_personal: !!p.is_personal, source: p.source, source_ref: p.source_ref,
+    is_template: !!p.is_template, template_kind: p.template_kind || null, is_personal: !!p.is_personal, source: p.source, source_ref: p.source_ref,
     created_by: p.created_by, created_at: p.created_at, updated_at: p.updated_at, archived_at: p.archived_at, trashed_at: p.trashed_at, level,
     vertical: p.vertical || null, region: p.region || null, status_day: p.status_day == null ? null : p.status_day,
   };
@@ -253,6 +254,8 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
 
   const assignee = b.assignee ? cleanEmails(b.assignee, env)[0] || null : (b.assign_to_me ? user.email : null);
   if (b.assignee && !assignee) throw bad('Pick a Yondr colleague as the assignee.');
+  // Only yourself, or someone who reports to you (src/scheduling.js).
+  if (assignee && assignee !== user.email) await mustDirect(env, user, assignee, 'You can’t give this task to them.');
   if (assignee && assignee !== user.email && !(await assigneeOk(env, project, assignee))) {
     throw bad('That person can’t see this project yet. Add them to the project first.', { code: 'assignee_no_access' });
   }
@@ -347,6 +350,12 @@ export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   if ('assignee' in b) {
     const a = b.assignee ? cleanEmails(b.assignee, env)[0] || null : null;
     if (b.assignee && !a) throw bad('Pick a Yondr colleague as the assignee.');
+    // Taking a task away from someone, or giving it to someone, is for them, their managers or app owners
+    // (src/scheduling.js). Unassigning yourself is always fine.
+    if (a !== task.assignee_email) {
+      if (task.assignee_email && task.assignee_email !== user.email) await mustDirect(env, user, task.assignee_email, 'This task is theirs.');
+      if (a && a !== user.email) await mustDirect(env, user, a, 'You can’t give this task to them.');
+    }
     if (a && a !== user.email && a !== task.assignee_email && !(await assigneeOk(env, project, a))) {
       throw bad('That person can’t see this project yet. Add them to the project first.', { code: 'assignee_no_access' });
     }
@@ -355,6 +364,12 @@ export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   }
   if ('due_date' in b) set.due_date = dateOrNull(b.due_date, 'Due date');
   if ('start_date' in b) set.start_date = dateOrNull(b.start_date, 'Start date');
+  // Someone else's dates are for them and their managers (src/scheduling.js); unassigned tasks are open to editors.
+  const datesMove = ('due_date' in set && set.due_date !== task.due_date) || ('start_date' in set && set.start_date !== task.start_date);
+  if (datesMove) {
+    const owner = 'assignee_email' in set ? set.assignee_email : task.assignee_email;
+    if (owner && owner !== user.email) await mustDirect(env, user, owner, 'These are their dates.');
+  }
   const start = 'start_date' in set ? set.start_date : task.start_date;
   const due = 'due_date' in set ? set.due_date : task.due_date;
   if (start && due && start > due) throw bad('The start date must be on or before the due date.');
@@ -443,8 +458,96 @@ export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   }
   // Automations (moved to Review → approver; subtasks done → parent to Review). Never fails the change.
   await quietly('automation', () => afterUpdate(env, ctx, user, task, row, via));
+  // Moving a task's dates moves what waits for it, and its subtasks, by the same number of days (owner, 19 Dec 2026).
+  let shifted = null;
+  if (datesMove && b.shift !== false && !via.length) {
+    const delta = dayDelta(task, row);
+    if (delta) shifted = await shiftDependents(env, ctx, user, row, delta);
+  }
   const fresh = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
-  return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null };
+  return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null, ...(shifted ? { shifted } : {}) };
+}
+
+// ---------------------------------------------------------------- dependent dates
+
+const dayMs = 86400000;
+/** By how many days a task moved: its due date (or, with none, its start date). 0 when it gained or lost dates. */
+export function dayDelta(before, after) {
+  const pick = (t) => t.due_date || t.start_date;
+  const a = pick(before); const b = pick(after);
+  if (!a || !b || (before.due_date ? !after.due_date : !!after.due_date)) return 0;
+  return Math.round((Date.parse(b) - Date.parse(a)) / dayMs);
+}
+
+/**
+ * Move everything that waits for `row` ("blocked by", across projects) and its subtasks by `delta` days, then what
+ * waits for those, and so on: start and due dates together, so gaps and durations are kept. Done and trashed tasks stay.
+ * A task the person can't change (no edit access, or someone else's who doesn't report to them: src/scheduling.js) is
+ * held: it keeps its dates, its assignee is told, and the chain stops there. Returns { days, moved: [...], held: [...] }.
+ */
+export async function shiftDependents(env, ctx, user, row, delta) {
+  const moved = []; const held = [];
+  const seen = new Set([row.id]);
+  let frontier = [row.id];
+  const ts = nowIso();
+  const stmts = [];
+  const access = new Map();
+  const canEdit = async (pid) => {
+    if (!access.has(pid)) { try { await projectAccess(env, user, pid, 'edit'); access.set(pid, true); } catch { access.set(pid, false); } }
+    return access.get(pid);
+  };
+  while (frontier.length && seen.size < 400) {
+    const q = frontier.map(() => '?').join(',');
+    const { results } = await env.DB.prepare(`SELECT * FROM tasks WHERE trashed_at IS NULL AND completed_at IS NULL
+      AND (id IN (SELECT task_id FROM task_deps WHERE blocked_by IN (${q})) OR parent_id IN (${q}))`).bind(...frontier, ...frontier).all();
+    const next = [];
+    for (const t of results) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      const dated = t.start_date || t.due_date;
+      const ok = (await canEdit(t.project_id)) && (!t.assignee_email || (await canDirect(env, user, t.assignee_email)));
+      if (!ok) { if (dated) held.push(t); continue; }
+      if (dated) {
+        const to = { start_date: t.start_date ? addDays(t.start_date, delta) : null, due_date: t.due_date ? addDays(t.due_date, delta) : null };
+        stmts.push(env.DB.prepare('UPDATE tasks SET start_date = ?, due_date = ?, updated_at = ?, updated_by = ? WHERE id = ?').bind(to.start_date, to.due_date, ts, user.email, t.id));
+        moved.push({ id: t.id, title: t.title, project_id: t.project_id, assignee: t.assignee_email || null, from: { start_date: t.start_date, due_date: t.due_date }, to });
+      }
+      next.push(t.id);
+    }
+    frontier = next;
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  const days = Math.abs(delta);
+  const word = `${days} day${days === 1 ? '' : 's'} ${delta > 0 ? 'later' : 'earlier'}`;
+  for (const m of moved) {
+    await logActivity(env, user.email, { id: m.id, project_id: m.project_id }, 'dates_shifted', { with: row.id, days: delta, from: m.from, to: m.to });
+    if (m.assignee && m.assignee !== user.email) await notifyTask(env, ctx, { task: { id: m.id, project_id: m.project_id }, kind: 'dates_moved', actor: user.email, recipients: [m.assignee], snippet: `Moved ${word} with “${row.title}”` });
+  }
+  for (const t of held) {
+    await notifyTask(env, ctx, { task: t, kind: 'blocker_moved', actor: user.email, recipients: [t.assignee_email], snippet: `“${row.title}”, which this waits for, moved ${word}. Check its dates.` });
+  }
+  return { days: delta, moved: moved.map(({ id, title, from, to }) => ({ id, title, from, to })), held: held.map((t) => ({ id: t.id, title: t.title, assignee: t.assignee_email })) };
+}
+
+/**
+ * "Ask their manager" (src/scheduling.js): someone who may not give `email` this task asks that person's manager to.
+ * An Inbox item ("action needed") to the manager, if they can see the project.
+ */
+export async function askManager(env, ctx, user, id, b) {
+  const { task, project } = await taskAccess(env, user, id, 'edit');
+  if (project.is_personal) throw bad(MINE_ONLY);
+  const person = cleanEmails(b.email || '', env)[0];
+  if (!person) throw bad('Pick the person you need.');
+  const map = await reportingLines(env);
+  const manager = map.get(person);
+  if (!manager) throw bad('No manager is on record for them yet. Ask an app admin to add their reporting line in Settings.');
+  if (manager === user.email) throw bad('They report to you: you can assign it yourself.');
+  if (!(await assigneeOk(env, project, manager))) throw bad('Their manager can’t see this project yet. Add them to the project first, then ask again.', { code: 'assignee_no_access' });
+  const who = (await namesFor(env, [person])).get(person) || person;
+  const note = str(b.note, 300);
+  await notifyTask(env, ctx, { task, kind: 'assign_request', actor: user.email, recipients: [manager], snippet: `Asks you to assign this to ${who}${task.due_date ? ` (needed by ${task.due_date})` : ''}${note ? `: ${note}` : ''}` });
+  await logActivity(env, user.email, task, 'assign_requested', { person, manager });
+  return { ok: true, manager };
 }
 
 /**

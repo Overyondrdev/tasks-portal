@@ -1,6 +1,6 @@
 // Install as a desktop app (Chrome, Edge), the service worker, the unread badge on the app icon, and browser
 // notifications (only if the person turns them on in Settings, and only while the app is open).
-import { changed, html, icon, local, render, state } from './core.js';
+import { changed, html, icon, local, render, state, toast } from './core.js';
 
 let installEvent = null;
 export const canInstall = () => !!installEvent;
@@ -15,7 +15,15 @@ export function setupPwa() {
   });
   window.addEventListener('appinstalled', () => { installEvent = null; local.set('pwa.installed', true); changed('install'); });
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+      // A new version took over this open page: its code is still the old one, so offer a reload rather than let the
+      // two mix (a click that does nothing, a panel that won't open).
+      const had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (had) toast('Yondr Tasks has been updated.', { action: { label: 'Reload', run: () => location.reload() }, ms: 60000 });
+      });
+    }
   }
 }
 

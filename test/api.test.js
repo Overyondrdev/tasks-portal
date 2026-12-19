@@ -101,7 +101,8 @@ test('workspaces, projects and roles are enforced in the Worker', async () => {
   // Only owners make owners; the last owner stays.
   assert.equal((await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: ADMIN, body: { email: STAFF, role: 'owner' } })).status, 403);
   assert.equal((await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: OWNER, body: { email: OWNER, role: 'member' } })).status, 409);
-  // An assignee must be able to see the project.
+  // An assignee must be able to see the project (checked after the reporting-line rule: OUTSIDER reports to STAFF).
+  assert.equal((await call(env, '/api/reporting-lines', { method: 'PUT', as: OWNER, body: { email: OUTSIDER, manager: STAFF } })).status, 200);
   const r = await call(env, `/api/tasks/${t.id}`, { method: 'PATCH', as: STAFF, body: { assignee: OUTSIDER } });
   assert.equal(r.status, 400);
   assert.equal(r.data.code, 'assignee_no_access');

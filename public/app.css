@@ -30,11 +30,11 @@ a { color: var(--forest); }
 img { max-width: 100%; }
 :focus-visible { outline: 3px solid var(--forest); outline-offset: 2px; border-radius: 6px; }
 .toast :focus-visible, .tour :focus-visible { outline-color: var(--lichen); }
-.sr, .sprite { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.sr, .sprite { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .skip { position: absolute; left: -9999px; top: 8px; background: var(--forest); color: var(--offwhite); padding: 8px 14px; border-radius: 8px; font-weight: var(--y-w); z-index: 100; }
 .skip:focus { left: 16px; }
 .i { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-[hidden] { display: none !important; }
+[hidden] { display: none; }
 .muted { color: var(--moss); }
 .small { font-size: 13px; }
 .hint { font-size: 13px; color: var(--moss); margin: 4px 0 0; }
@@ -196,12 +196,12 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .ct-foot { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .ct-meta { display: inline-flex; gap: 8px; flex: 1; flex-wrap: wrap; }
 .ct-flash { margin: 0; font-size: 12px; color: var(--ok); font-weight: var(--y-w); }
-.flash { border-color: var(--lichen) !important; box-shadow: 0 0 0 3px rgb(218 255 107 / .6) !important; }
+.flash { border-color: var(--lichen); box-shadow: 0 0 0 3px rgb(218 255 107 / .6); }
 .drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; box-shadow: var(--shadow-lift); opacity: .96; cursor: grabbing; margin: 0; transition: none; }
-.drag-source { display: none !important; }
+.drag-source { display: none; }
 .drag-placeholder { border: 2px dashed var(--sage); border-radius: var(--r-card); background: rgb(218 255 107 / .18); list-style: none; }
-.lifted { outline: 3px solid var(--forest) !important; outline-offset: 2px; box-shadow: var(--shadow-lift); transform: scale(1.02); position: relative; z-index: 2; }
-html.dragging, html.dragging * { cursor: grabbing !important; }
+.lifted { outline: 3px solid var(--forest); outline-offset: 2px; box-shadow: var(--shadow-lift); transform: scale(1.02); position: relative; z-index: 2; }
+html.dragging, html.dragging * { cursor: grabbing; }
 
 /* ---------- list ---------- */
 .list { display: grid; gap: 18px; }
@@ -294,6 +294,11 @@ html.dragging, html.dragging * { cursor: grabbing !important; }
 .tl-bar { grid-row: 1; height: 26px; border-radius: 8px; background: var(--pc-moss); color: var(--white); font-size: 12px; font-weight: var(--y-w); display: flex; align-items: center; position: relative; cursor: grab; touch-action: none; min-width: 0; margin: 0 2px; user-select: none; }
 .tl-bar.pc-forest { background: var(--pc-forest); } .tl-bar.pc-sky { background: var(--pc-sky); } .tl-bar.pc-plum { background: var(--pc-plum); } .tl-bar.pc-clay { background: var(--pc-clay); } .tl-bar.pc-sun { background: var(--pc-sun); } .tl-bar.pc-stone { background: var(--pc-stone); } .tl-bar.pc-lichen { background: #5F7A12; }
 .tl-bar.done { opacity: .5; }
+/* Someone else's task (src/scheduling.js): no drag; a lock and a dashed inner line (stripes already mean "blocked"). */
+.tl-bar.locked { cursor: pointer; touch-action: auto; outline: 1.5px dashed rgb(255 255 255 / .7); outline-offset: -4px; }
+.tl-lock { display: inline-flex; margin-left: 6px; opacity: .9; }
+.lock-note { display: flex; gap: 6px; align-items: flex-start; margin: -2px 0 4px; grid-column: 1 / -1; }
+.lock-ico { display: inline-flex; margin-left: 6px; color: var(--y-sub, #6b6f63); }
 .tl-bar.blocked { background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(255 255 255 / .18) 6px 12px); }
 .tl-bar.moving { box-shadow: var(--shadow-lift); cursor: grabbing; }
 .tl-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; min-width: 0; }
@@ -617,7 +622,7 @@ dialog.dlg::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3p
   :root { --tab-room: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none; transition: none; scroll-behavior: auto; }
   .lifted { transform: none; }
 }
 
@@ -711,6 +716,33 @@ html.bulk-on main { padding-bottom: 140px; }
 .cl-day .cal-items { display: grid; gap: 6px; }
 .cl-day .cal-chip { font-size: 14px; min-height: 36px; padding: 6px 10px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--moss); margin: 10px 0 0; }
+/* The content calendar's colour key: folded until asked for (owner, 19 Dec 2026) */
+.legend-fold { margin: 10px 0 0; font-size: 13px; }
+.legend-fold summary { cursor: pointer; width: fit-content; color: var(--y-head); min-height: 32px; display: flex; align-items: center; gap: 4px; }
+.legend-fold .legend { margin-top: 6px; }
+.legend-fold summary::-webkit-details-marker { display: none; }
+.legend-fold summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin-right: 6px; transition: transform 120ms ease-out; }
+.legend-fold[open] summary::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .legend-fold summary::before { transition: none; } }
+/* A task's summary on hover or focus (public/js/hovercard.js) */
+.hovercard { position: fixed; z-index: 60; width: min(320px, calc(100vw - 16px)); padding: 12px 14px; border-radius: 12px; background: var(--y-surface);
+  color: var(--y-head); box-shadow: var(--y-shadow), inset 0 0 0 1px var(--y-rule); pointer-events: none; font-size: 13px; line-height: 1.4;
+  animation: hc-in 120ms ease-out; }
+.hovercard.still { animation: none; }
+.hovercard[hidden] { display: none; }
+@keyframes hc-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+.hovercard p { margin: 0; }
+.hovercard .hc-title { font-size: 15px; font-weight: var(--y-w-strong, 600); margin-bottom: 4px; overflow-wrap: anywhere; }
+.hovercard .hc-where { display: flex; align-items: center; gap: 6px; color: var(--y-sub); margin-bottom: 8px; }
+.hc-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+.hc-facts dt { color: var(--y-sub); }
+.hc-facts dd { margin: 0; }
+.hc-facts dd.late { color: var(--danger, #A3311F); }
+.hc-who { display: flex; align-items: center; gap: 6px; }
+.hovercard .hc-desc { margin-top: 8px; color: var(--y-sub); }
+.hovercard .hc-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; color: var(--y-sub); }
+.hovercard .hc-hint { margin-top: 8px; font-size: 12px; color: var(--y-sub); }
+@media (prefers-reduced-motion: reduce) { .hovercard { animation: none; } }
 .lg { display: inline-flex; align-items: center; gap: 6px; }
 .lg-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sage); }
 .filterbar .seg { flex: none; }
@@ -1028,7 +1060,7 @@ kbd { font: var(--y-w-strong) 11px/1 var(--y-font); border-color: var(--y-rule);
 .ct-foot { gap: 10px; }
 .ct-tags { gap: 6px; }
 .card-task.is-selected, .lrow.is-selected { background: var(--y-tint-lichen); border-color: var(--y-moss); }
-.lifted { outline-color: var(--y-forest) !important; }
+.lifted { outline-color: var(--y-forest); }
 .drag-placeholder { border-color: var(--y-sage); border-radius: var(--y-r-card); }
 
 /* ---------- lists: white cards on hairlines ---------- */
@@ -1134,3 +1166,39 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 @media (max-width: 640px) { .ib-item { grid-template-columns: minmax(0, 1fr) auto; } }
 /* the filter row keeps together: beside the view switch when it fits, else on its own line (More opens a full row) */
 @media (min-width: 1101px) { .proj-head > .filterbar, .proj-head > .filterbar .chip-group { flex-wrap: nowrap; } .proj-head > .filterbar:has(.more-filters[open]) { flex-wrap: wrap; } }
+
+/* ---------- Templates (owner, 19 Dec 2026): the workspace's Templates tab, the New project picker, a template's banner ---------- */
+.tpl-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
+.tpl-head .hint { max-width: 62ch; margin: 0; }
+.tpl-group + .tpl-group { margin-top: 26px; }
+.tpl-gh { font: var(--weight-h2, 700) 13px/1.3 var(--font-h2, inherit); letter-spacing: .06em; text-transform: uppercase; color: var(--sub); margin: 0 0 10px; }
+.tgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.tcard { background: var(--white); border: 1px solid var(--mist); border-radius: var(--y-r-card, 14px); box-shadow: var(--y-lift, none); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tcard-top { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.tcard-name { font-size: 16px; color: var(--head); }
+.tcard-about { margin: 0; color: var(--sub); font-size: 14px; }
+.tcard .hint { margin: 0; font-size: 12.5px; }
+.tcard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--wash); color: var(--sub); white-space: nowrap; }
+.badge.ours { background: var(--offwhite); color: var(--forest); }
+/* A small timeline of a template's steps. */
+.tpl-prev { display: grid; gap: 3px; margin: 4px 0; }
+.tpl-prev-row { display: grid; grid-template-columns: minmax(0, 38%) 1fr; gap: 8px; align-items: center; font-size: 11.5px; color: var(--sub); }
+.tpl-prev-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-prev-track { position: relative; height: 8px; background: var(--wash); border-radius: 4px; }
+.tpl-prev-bar { position: absolute; top: 0; bottom: 0; background: var(--forest); border-radius: 4px; min-width: 4px; }
+/* The New project picker: kinds, the list, the preview, and "When". */
+.tpl-pick { display: block; }
+.tpl-kinds { margin-bottom: 10px; flex-wrap: wrap; }
+.tpl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; }
+.tpl-list { display: grid; gap: 8px; align-content: start; max-height: 340px; overflow: auto; padding-right: 2px; }
+.tpl-preview { border: 1px solid var(--mist); border-radius: 12px; padding: 12px; background: var(--paper); min-width: 0; }
+.tpl-preview .hint { margin: 2px 0 8px; }
+.tpl-prev-title { margin: 0; }
+.when-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0; }
+.when-row .check { min-width: 110px; }
+.when-row[hidden] { display: none; }
+@media (max-width: 640px) { .tpl-cols { grid-template-columns: minmax(0, 1fr); } .tpl-list { max-height: none; } }
+.tpl-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--offwhite); border: 1px solid var(--y-rule, var(--stone)); }
+.tpl-banner p { margin: 0; flex: 1 1 320px; }
+.tpl-banner-actions { display: flex; gap: 8px; align-items: center; }

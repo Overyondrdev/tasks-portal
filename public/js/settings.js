@@ -1,11 +1,11 @@
 // Settings (alerts, quiet hours, digest, browser notifications, the desktop app), Help (how it works, shortcuts, the
 // tour) and the cross-project task lists (saved filters, "due this week", search results).
-import { $, api, avatar, changed, html, icon, modKey, raw, render, state, toast, today } from './core.js';
+import { $, api, avatar, changed, html, icon, modKey, raw, render, state, toast, today, nameOf } from './core.js';
 import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
 import { integrationsCard } from './integrations.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
 
-const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates', request_delivered: 'A marketing request was delivered while my project still has open tasks' };
+const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates', request_delivered: 'A marketing request was delivered while my project still has open tasks', dates_moved: 'My tasks’ dates moved with what they wait for', blocker_moved: 'Something my task waits for moved (my task wasn’t moved)' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h) => new Date(Date.UTC(2026, 0, 1, h)).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'UTC' });
 const ZONES = ['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'Europe/London', 'Europe/Paris', 'Australia/Sydney', 'UTC'];
@@ -51,6 +51,8 @@ export function renderSettings(main) {
   </form>
   <div data-integrations></div>
   ${feats.ical ? html`<section class="card-sec" aria-labelledby="s-cal"><h2 id="s-cal">Your calendar</h2><div data-feed></div></section>` : ''}
+  ${state.me.app_role === 'owner' || state.me.app_role === 'admin' ? html`<section class="card-sec" aria-labelledby="s-lines"><h2 id="s-lines">Reporting lines</h2>
+    <p class="hint">Who reports to whom. People assign tasks and set dates only for themselves and the people who report to them (directly or further down); anyone else’s manager is asked instead.</p><div data-lines></div></section>` : ''}
   ${state.me.app_role === 'owner' ? html`<section class="card-sec" aria-labelledby="s-owner"><h2 id="s-owner">For app owners</h2><div data-owner></div></section>` : ''}
   <section class="card-sec" aria-labelledby="s-app"><h2 id="s-app">Desktop app</h2><div data-install-slot></div></section>
   <section class="card-sec" aria-labelledby="s-tour"><h2 id="s-tour">Getting started</h2><p>See the short tour again.</p><button type="button" class="btn" data-tour>Take the tour</button></section>`);
@@ -61,6 +63,8 @@ export function renderSettings(main) {
   if (feed) feedCard(feed);
   const own = $('[data-owner]', main);
   if (own) ownerCard(own);
+  const lines = $('[data-lines]', main);
+  if (lines) linesCard(lines);
   const test = $('[data-push-test]', main);
   if (test) test.addEventListener('click', async () => { try { const r = await api('push/test', { method: 'POST' }); toast(r.sent ? 'Sent. It should appear in a moment.' : 'Nothing was sent: turn notifications off and on again.', { error: !r.sent }); } catch (err) { toast(err.message, { error: true }); } });
   const form = $('[data-prefs]', main);
@@ -114,6 +118,32 @@ async function feedCard(el) {
 }
 
 /** App owners: AI help, calendar links and Slack on or off (Slack and email also need their secrets). */
+/** Reporting lines (src/scheduling.js): the directory's, plus our own changes. App owners and admins. */
+async function linesCard(el) {
+  const draw = (r) => {
+    render(el, html`${r.lines.length ? html`<ul class="people-list wide lines-list">${r.lines.map((l) => html`<li>${avatar(l.email, { size: 'sm' })}<span class="pl-name"><b>${nameOf(l.email)}</b><small>reports to ${nameOf(l.manager)}${l.source === 'directory' ? ' · from the directory' : ''}</small></span>
+        <button type="button" class="btn sm ghost" data-line-clear="${l.email}" aria-label="Remove ${nameOf(l.email)}’s reporting line">Remove</button></li>`)}</ul>` : html`<p class="hint">No reporting lines yet${r.directory ? '' : ' (the directory isn’t connected here)'}. Until there are, people can only assign themselves and unassigned tasks.</p>`}
+      <form class="line-add" data-line-add><div class="row2">
+        <div class="field"><label for="ln-who">Person</label><input id="ln-who" class="input" type="email" data-people name="email" placeholder="Start typing a name" autocomplete="off" required /></div>
+        <div class="field"><label for="ln-mgr">Reports to</label><input id="ln-mgr" class="input" type="email" data-people name="manager" placeholder="Their manager" autocomplete="off" required /></div></div>
+        <button class="btn sm">Save</button></form>`);
+  };
+  const load = async () => { try { draw(await api('reporting-lines')); } catch (e) { render(el, html`<p class="hint">${e.message}</p>`); } };
+  await load();
+  el.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try { await api('reporting-lines', { method: 'PUT', body: { email: fd.get('email'), manager: fd.get('manager') } }); toast('Saved.'); state.me = await api('me'); await load(); }
+    catch (err) { toast(err.message, { error: true }); }
+  });
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-line-clear]');
+    if (!b) return;
+    try { await api('reporting-lines', { method: 'PUT', body: { email: b.dataset.lineClear, manager: null } }); toast('Removed.'); state.me = await api('me'); await load(); }
+    catch (err) { toast(err.message, { error: true }); }
+  });
+}
+
 async function ownerCard(el) {
   const draw = (r) => {
     const s = r.settings;

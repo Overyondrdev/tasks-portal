@@ -4,7 +4,7 @@
 // Dependencies ("waits for") are drawn as arrows from the end of the task it waits for to the start of the waiting
 // task; an arrow turns red and dashed when the waiting task starts before the other is due (a clash). The same facts
 // are in each bar's label for screen readers.
-import { $, announce, html, icon, render, today } from './core.js';
+import { $, announce, html, icon, mayDirect, nameOf, render, today } from './core.js';
 import { addDays, daysBetween, fromIso, startOfWeek } from './dates.js';
 import { byRank } from './rank.js';
 import { P, applyFilters, patchTask, toggleDone } from './project.js';
@@ -56,10 +56,14 @@ export function renderTimeline(el, f, { openTask }) {
       if (c1 >= 1 && c0 <= days.length && c1 >= c0) {
         const len = daysBetween(s, due) + 1;
         const waits = (P.data.deps || []).filter((x) => x.task_id === t.id).map((x) => (P.task(x.blocked_by) || {}).title).filter(Boolean);
-        inner = html`<div class="tl-bar pc-${P.data.project.color}${t.completed_at ? ' done' : ''}${t.blocked ? ' blocked' : ''}${c1 - c0 < 3 ? ' short' : ''}" data-bar="${t.id}" data-col="${c0} / ${c1 + 1}"
+        // Someone else's task (who doesn't report to me): it can't be dragged here (src/scheduling.js).
+        const locked = editable && !mayDirect(t.assignee);
+        const can = editable && !locked;
+        inner = html`<div class="tl-bar pc-${P.data.project.color}${t.completed_at ? ' done' : ''}${t.blocked ? ' blocked' : ''}${c1 - c0 < 3 ? ' short' : ''}${locked ? ' locked' : ''}" data-bar="${t.id}" data-col="${c0} / ${c1 + 1}"
           tabindex="0" role="button" aria-describedby="tl-help"
-          aria-label="${t.title}: ${fmt(s, { month: 'short', day: 'numeric' })} to ${fmt(due, { month: 'short', day: 'numeric' })}, ${len} ${len === 1 ? 'day' : 'days'}${t.completed_at ? ', done' : ''}${waits.length ? `, waits for ${waits.join(', ')}` : ''}">
-          ${editable ? html`<span class="tl-h start" data-edge="start" aria-hidden="true"></span>` : ''}<span class="tl-label">${t.title}</span>${editable ? html`<span class="tl-h end" data-edge="end" aria-hidden="true"></span>` : ''}</div>`;
+          aria-label="${t.title}: ${fmt(s, { month: 'short', day: 'numeric' })} to ${fmt(due, { month: 'short', day: 'numeric' })}, ${len} ${len === 1 ? 'day' : 'days'}${t.completed_at ? ', done' : ''}${waits.length ? `, waits for ${waits.join(', ')}` : ''}${locked ? `, ${nameOf(t.assignee)}’s: only they or their manager can move it` : ''}"
+          ${locked ? html`title="${nameOf(t.assignee)}’s task: only they or their manager can move it"` : ''}>
+          ${can ? html`<span class="tl-h start" data-edge="start" aria-hidden="true"></span>` : ''}${locked ? html`<span class="tl-lock" aria-hidden="true">${icon('lock', 11)}</span>` : ''}<span class="tl-label">${t.title}</span>${can ? html`<span class="tl-h end" data-edge="end" aria-hidden="true"></span>` : ''}</div>`;
       } else inner = html`<span class="tl-none">${due < start ? `Ends ${fmt(due, { month: 'short', day: 'numeric' })} (earlier)` : `Starts ${fmt(s, { month: 'short', day: 'numeric' })} (later)`}</span>`;
     }
     return html`<div class="tl-row${t.completed_at ? ' done' : ''}"><div class="tl-name">${completeBtn(t, { disabled: !editable })}<button type="button" class="linkish tl-open" data-open="${t.id}">${t.title}</button></div>
@@ -80,6 +84,7 @@ export function renderTimeline(el, f, { openTask }) {
     const b = e.target.closest('[data-bar]');
     if (!b) return;
     const t = P.task(b.dataset.bar);
+    if (b.classList.contains('locked')) { b.addEventListener('pointerup', () => openTask(t.id), { once: true }); return; }
     const edge = e.target.dataset.edge || 'move';
     const s0 = t.start_date || t.due_date;
     const d0 = t.due_date;
@@ -123,6 +128,7 @@ export function renderTimeline(el, f, { openTask }) {
     if (!b) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTask(b.dataset.bar); return; }
     if (!editable || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    if (b.classList.contains('locked')) { e.preventDefault(); announce('Only they or their manager can move this task.'); return; }
     e.preventDefault();
     const t = P.task(b.dataset.bar);
     const n = e.key === 'ArrowLeft' ? -1 : 1;

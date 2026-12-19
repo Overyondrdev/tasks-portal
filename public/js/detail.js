@@ -3,7 +3,7 @@
 // While open it checks for other people's changes every 20 seconds ("Updated by Mae just now").
 import {
   $, $$, api, askText, avatar, changed, confirmDialog, dialog, html, icon, learnNames, nameOf, onChange, PRIORITIES, PRIORITY_LABEL, raw, render, state,
-  STATUS_LABEL, STATUSES, toast, fmtAgo, today,
+  STATUS_LABEL, STATUSES, toast, fmtAgo, today, mayDirect, managerOf, explainRefusal, afterShift,
 } from './core.js';
 import { addDays } from './dates.js';
 import { renderRich } from './text.js';
@@ -38,6 +38,8 @@ const ACTIVITY = {
   attached: (a) => `attached ${a.detail.name}`,
   removed_file: (a) => `removed ${a.detail.name}`,
   blocked_by: () => 'added a task it waits for',
+  dates_shifted: (a) => `moved its dates ${Math.abs(a.detail.days)} day${Math.abs(a.detail.days) === 1 ? '' : 's'} ${a.detail.days > 0 ? 'later' : 'earlier'}, with a task it waits for`,
+  assign_requested: (a) => `asked ${nameOf(a.detail.manager)} to assign it to ${nameOf(a.detail.person)}`,
   unblocked_by: () => 'removed a task it waited for',
   collaborators: (a) => [a.detail.added && a.detail.added.length ? `added ${a.detail.added.map(nameOf).join(', ')}` : '', a.detail.removed && a.detail.removed.length ? `removed ${a.detail.removed.map(nameOf).join(', ')}` : ''].filter(Boolean).join(' and ') + ' as collaborators',
   auto: (a) => {
@@ -154,6 +156,10 @@ function draw({ focusTitle = false, keep = true } = {}) {
   const t = d.task;
   if (shownFor !== t.id) { shown = new Set(); shownFor = t.id; }
   const edit = canEdit();
+  // Someone else's task (who doesn't report to me): its assignee and dates are theirs and their manager's (src/scheduling.js).
+  const theirs = !!t.assignee && !mayDirect(t.assignee);
+  const planEdit = edit && !theirs;
+  const theirsNote = theirs ? html`<p class="hint lock-note">${icon('lock', 12)} ${nameOf(t.assignee)} doesn’t report to you: only they${managerOf(t.assignee) ? ` or ${nameOf(managerOf(t.assignee))}` : ' or their manager'} can change who does it and when.</p>` : '';
   const active = keep && document.activeElement && pane.contains(document.activeElement) ? document.activeElement.id : null;
   const scroll = pane.querySelector('.pane-body') ? pane.querySelector('.pane-body').scrollTop : 0;
   const td = today();
@@ -190,15 +196,16 @@ function draw({ focusTitle = false, keep = true } = {}) {
 
     <div class="props" role="group" aria-label="Task details">
       ${mine ? '' : prop('Status', 'd-status', edit ? html`<span class="st-dot st-${t.status}" aria-hidden="true"></span><select id="d-status" class="input sel bare" data-field="status">${STATUSES.map((s) => html`<option value="${s}" ${t.status === s ? raw('selected') : ''}>${STATUS_LABEL[s]}</option>`)}</select>` : html`<span class="st-dot st-${t.status}" aria-hidden="true"></span>${STATUS_LABEL[t.status]}`)}
-      ${mine ? '' : prop('Assignee', 'd-assignee', edit ? html`<div class="assignee">${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}
+      ${mine ? '' : prop('Assignee', 'd-assignee', planEdit ? html`<div class="assignee">${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}
         <input id="d-assignee" class="input bare" type="email" data-people data-pick="assignee" placeholder="${t.assignee ? nameOf(t.assignee) : 'No one'}" value="" autocomplete="off" aria-describedby="d-assignee-now" />
         <span id="d-assignee-now" class="sr">${t.assignee ? `Assigned to ${nameOf(t.assignee)}` : 'No one'}</span>
-        ${!t.assignee ? html`<button type="button" class="chip-btn" data-assign-me>Me</button>` : html`<button type="button" class="icon-btn xs" data-unassign aria-label="Remove the assignee">${icon('x', 14)}</button>`}</div>` : html`${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}<span>${t.assignee ? nameOf(t.assignee) : 'No one'}</span>`)}
-      ${prop('Due date', 'd-due', edit ? html`<input id="d-due" class="input date bare${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}${t.due_date ? '' : ' no-date'}" type="date" data-field="due_date" value="${t.due_date || ''}" />
+        ${!t.assignee ? html`<button type="button" class="chip-btn" data-assign-me>Me</button>` : html`<button type="button" class="icon-btn xs" data-unassign aria-label="Remove the assignee">${icon('x', 14)}</button>`}</div>` : html`${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}<span>${t.assignee ? nameOf(t.assignee) : 'No one'}</span>${theirs ? html`<span class="lock-ico" title="Theirs: they or their manager change this">${icon('lock', 12)}</span>` : ''}`)}
+      ${mine ? '' : theirsNote}
+      ${prop('Due date', 'd-due', planEdit ? html`<input id="d-due" class="input date bare${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}${t.due_date ? '' : ' no-date'}" type="date" data-field="due_date" value="${t.due_date || ''}" />
         ${t.due_date ? '' : html`<button type="button" class="chip-btn" data-due="0">Today</button><button type="button" class="chip-btn" data-due="1">Tomorrow</button>`}` : dueChip(t, { empty: true }))}
       ${prop('Priority', 'd-priority', edit ? html`<select id="d-priority" class="input sel bare pr-${t.priority}" data-field="priority">${PRIORITIES.map((p) => html`<option value="${p}" ${t.priority === p ? raw('selected') : ''}>${PRIORITY_LABEL[p]}</option>`)}</select>` : PRIORITY_LABEL[t.priority])}
       ${!t.parent_id && (ctxProject.sections.length > 1 || (mine && ctxProject.sections.length)) ? prop(mine ? 'Column' : 'Section', 'd-section', edit ? html`<select id="d-section" class="input sel bare" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : (ctxProject.sections.find((s) => s.id === t.section_id) || {}).name || '—') : ''}
-      ${opt.start ? prop('Start date', 'd-start', edit ? html`<input id="d-start" class="input date bare" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—') : ''}
+      ${opt.start ? prop('Start date', 'd-start', planEdit ? html`<input id="d-start" class="input date bare" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—') : ''}
       ${opt.effort ? prop('Effort', 'd-effort', edit ? html`<select id="d-effort" class="input sel bare" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized')) : ''}
       ${opt.live ? prop('Go-live', 'd-live', edit ? html`<input id="d-live" class="input date bare" type="date" data-field="publish_date" value="${t.publish_date || ''}" />` : t.publish_date || '—') : ''}
       ${opt.channel ? prop('Channel', 'd-channel', edit ? html`<select id="d-channel" class="input sel bare" data-field="channel"><option value="">None</option>${CHANNELS.map((c) => html`<option value="${c}" ${t.channel === c ? raw('selected') : ''}>${CHANNEL_LABEL[c]}</option>`)}</select>` : (t.channel ? CHANNEL_LABEL[t.channel] : '—')) : ''}
@@ -356,13 +363,15 @@ async function save(patch, { reload = false } = {}) {
     const r = await api(`tasks/${t.id}`, { method: 'PATCH', body: patch });
     if (d && d.task.id === r.task.id) Object.assign(d.task, r.task);
     changed('task', r.task);
+    // Dates moved what waits for it: say so (with Undo); the views reload those tasks.
+    if (r.shifted) { afterShift(r.shifted, () => refresh()); changed('task-shifted', r.shifted); }
     if (r.next) { changed('task', r.next); toast(`Next one added for ${r.next.due_date || 'later'}.`); }
     if (reload || 'status' in patch || 'assignee' in patch) await refresh();
     else draw();
     return r;
   } catch (e) {
     if (d && d.task.id === before.id) { Object.assign(d.task, before); draw(); }
-    toast(e.message, { error: true });
+    if (!explainRefusal(e, t.id)) toast(e.message, { error: true });
     return null;
   }
 }

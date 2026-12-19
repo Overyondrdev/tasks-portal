@@ -81,6 +81,9 @@ phase 2: task_links · custom_fields → task_field_values · automations → au
 | completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |
 | status_due | a project's owner, on the weekly day they chose, when there's no status update that week (a project item, no task) | no |
 | request_delivered | a project's admins, when its Marketing Request was delivered while tasks are still open: close them or archive the project (a project item, once per delivery) | no |
+| assign_request | a person's manager, when someone who may not assign that person a task asks the manager to (src/scheduling.js) | yes, if unread after 10 min |
+| dates_moved | the assignee, when their task's dates moved with a task it waits for (src/tasks.js shiftDependents) | no |
+| blocker_moved | the assignee, when a task theirs waits for moved but theirs was not (the mover doesn't manage them) | no |
 
 The project's automations switch three of these per project (on by default): `done_notify` (completed),
 `unblocked_notify` (unblocked) and `overdue_alert` (overdue; option: also the project owner).
@@ -98,6 +101,44 @@ same items, same timing.
   hours to end (default 7 pm–8 am, own time zone) and are off until `RESEND_API_KEY` is set. Daily digest opt-in.
 - Per-person settings: email on/off, digest and its hour, quiet hours, time zone, kinds to leave out (never assigned or
   mentions), browser notifications (opt-in, only while the app is open). App badge shows the unread count.
+
+## Who plans whose work (owner, 19 Dec 2026)
+
+"People can start a project and add the different stages and tasks but not assign other people tasks and/or deadlines
+unless they are their subordinate." Enforced in the Worker (`src/scheduling.js`, called from `src/tasks.js` and when a
+project admin saves an automation that names people):
+
+- Anyone who can edit a project creates stages and tasks, and sets the dates of **unassigned** tasks.
+- You give a task to **yourself** or to someone who **reports to you** (directly or further down); you change the
+  assignee or the dates of a task only when it is unassigned, yours, or theirs. App owners and automations (checked
+  when the rule is set up) may do all of it.
+- Anyone else: the change is refused (`not_your_report`, with the person's manager) and the page offers **Ask
+  <manager>**, an action-needed Inbox item to that manager (`assign_request`). Their task shows read-only dates and
+  assignee with the reason; its Timeline bar has a lock and doesn't drag.
+- **Reporting lines**: the directory's manager column (read-only KV `DIRECTORY`, production only), with Tasks' own
+  `reporting_lines` table on top (Settings → Reporting lines, app owners and admins; no loops). Staging seeds the
+  fictional people's lines (`src/test-people.js`).
+- **My board** stays its owner's alone: no assignee but you, no collaborators, no asking (projects are where
+  collaboration happens).
+
+## Dependent dates
+
+Moving a task's dates (Timeline drag or keys, the panel, List, Calendar) moves what waits for it ("blocked by", across
+projects) and its subtasks by the same number of days, start and due together, then what waits for those
+(`shiftDependents`). Done and trashed tasks stay. A task the mover may not change (no edit access, or someone else's
+who doesn't report to them) keeps its dates, its assignee is told (`blocker_moved`), and the chain stops there. Moved
+tasks' assignees are told (`dates_moved`). The page says "Also moved N tasks" with Undo. `shift: false` on
+`PATCH tasks/:id` moves only that task.
+
+## Templates
+
+Built in, for **marketing** (Campaign launch, Print piece, Webinar, Event or trade show, Content calendar) and
+**product** (Product launch, Feature or update release, Customer research sprint): stages and steps with a start day
+and a due day from Day 0 and "waits for" links (`src/templates.js`). The workspace's own: **New template** (blank or a
+copy of any template), **Customize** on a built-in one, or **Save as template** on a project; a template is a project
+(`is_template`, `template_kind`) edited like one, its Day 0 its start date, its links kept. **New project** picks a
+template by kind with a preview of its timeline and plans it forward from a start date or back from a launch date; a
+timed template's project opens on the Timeline for the project manager to drag into place.
 
 ## Presence-lite
 
@@ -262,7 +303,10 @@ Everything due or going live across every project the person can see (their own 
 fields **go-live date** (`publish_date`) and **channel** (email, social, website, blog, print, event, PR, video, paid
 ads, other); projects have an optional **vertical** (education, entertainment, commercial: the Asset Library's) and
 **region** (Americas, EMEA, APAC, Global). Month, week or list; filters (vertical, region, channel, project) and
-colour by project or by channel, all in the URL; a legend names the colours. A task shows on its go-live date
+colour by project or by channel, all in the URL; the colour key stays folded under "Colour key · N projects"
+(owner, 19 Dec 2026: labels were too much on screen). **Point at a task** (or focus it) for a summary card: project,
+channel, due and go-live dates, who, status, a line of the description and its counts (`public/js/hovercard.js`, both
+calendars; not on touch screens); a click opens it in the task panel on the right to read and edit. A task shows on its go-live date
 ("Live"; in a narrow day cell the badge shrinks to a lichen pip, and the chip never spills out of its cell) and on its due date; **drag a chip** to move that date (keyboard too). The same calendar component as a
 project's Calendar view (`drawCalendar` in `public/js/calendar.js`).
 

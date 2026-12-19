@@ -6,6 +6,10 @@
 //   overdue     your task is overdue                            (once per task and due date)
 //   unblocked   the last task yours was waiting for is done
 //   completed   a task you created and gave to someone is done
+//   assign_request  someone asks you, their manager, to assign a task to a person who reports to you (action needed;
+//               src/scheduling.js: they may not assign it themselves)
+//   dates_moved  your task's dates moved with a task it waits for (src/tasks.js shiftDependents)
+//   blocker_moved  a task yours waits for moved, but yours was not moved (the mover doesn't manage you): check its dates
 //   status_due  your project's weekly status update is due (project item, no task; src/status.js)
 //   request_delivered  the request behind your project (you are its admin) was delivered in Marketing Requests while
 //               tasks were still open: close them or archive the project (project item; src/integrations/requests.js)

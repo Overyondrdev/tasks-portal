@@ -9,6 +9,7 @@ import { byRank } from './rank.js';
 import { sortable } from './dnd.js';
 import { P, applyFilters, flashFor, patchTask } from './project.js';
 import { wireCards } from './board.js';
+import { attachHoverCards } from './hovercard.js';
 
 let dnd = null;
 const fmtMonth = (iso) => fromIso(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -117,6 +118,7 @@ export function renderCalendar(el, f, { openTask }) {
     },
   });
   wireCards(el, openTask);
+  attachHoverCards(el, (id) => { const t = P.task(id); return t ? { task: t, project: P.data.project, live: t.publish_date } : null; });
   const count = $('[data-count]');
   if (count) count.textContent = `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`;
 }

@@ -274,6 +274,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   teardown();
   document.body.removeAttribute('data-sidebar'); // boards and timelines set it again (routeProject)
   drawShell();
+  P.go = go;
   const ctx = { openTask: showTask, go };
   try {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });
@@ -379,6 +380,7 @@ function teardown() {
   P.rerender = () => {};
   // A fresh element each page, so listeners of the last page never pile up.
   const fresh = main.cloneNode(false);
+  delete fresh.dataset.wired; // the copy must not inherit "already wired": the next page wires its own clicks
   main.replaceWith(fresh);
   main = fresh;
 }

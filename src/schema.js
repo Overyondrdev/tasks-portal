@@ -10,7 +10,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
 import { TOUR_TABLE } from './tour.js';
-export const SCHEMA_VERSION = 6; // 6: tour_progress (13 Dec 2026)
+export const SCHEMA_VERSION = 7; // 6: tour_progress (13 Dec 2026); 7: reporting_lines, projects.template_kind (19 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -125,6 +125,9 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS task_tags (task_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (task_id, tag))`,
   `CREATE INDEX IF NOT EXISTS task_tags_tag ON task_tags(tag)`,
   // "Blocked by": task_id waits for blocked_by.
+  // Who reports to whom (src/scheduling.js): on top of the directory's manager column. manager_email NULL clears the
+  // directory's line for that person. Edited by app owners and admins in Settings (source manual); staging seeds it.
+  `CREATE TABLE IF NOT EXISTS reporting_lines (email TEXT PRIMARY KEY, manager_email TEXT, source TEXT NOT NULL DEFAULT 'manual', updated_by TEXT, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS task_deps (task_id TEXT NOT NULL, blocked_by TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, blocked_by))`,
   `CREATE INDEX IF NOT EXISTS task_deps_blocker ON task_deps(blocked_by)`,
   `CREATE TABLE IF NOT EXISTS checklist_items (
@@ -323,6 +326,7 @@ export const ADDED_COLUMNS = [
   ['request_links', 'request_state', 'TEXT'],
   ['request_links', 'request_state_at', 'TEXT'],
   ['request_links', 'request_archived_at', 'TEXT'],
+  ['projects', 'template_kind', 'TEXT'],    // a saved template's kind: marketing | product | other (the New project picker)
 ]
 
 async function addMissingColumns(db) {

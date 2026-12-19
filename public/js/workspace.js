@@ -1,5 +1,5 @@
-// A workspace: its projects (with progress), its members and roles, and its trash. Also the New project and New
-// workspace dialogs.
+// A workspace: its projects (with progress), its templates, its members and roles, and its trash. Also the New
+// project, New template and New workspace dialogs.
 import { api, askText, avatar, changed, confirmDialog, dialog, fmtAgo, html, icon, nameOf, raw, render, state, toast, today } from './core.js';
 import { projectDot } from './taskui.js';
 
@@ -9,13 +9,14 @@ export async function renderWorkspace(main, id, tab, { go }) {
   const w = await api(`workspaces/${id}`);
   state.ws = w;
   for (const m of w.members) if (m.name) state.names.set(m.email, m.name);
-  const tabs = [['', 'Projects'], ['members', 'Members'], ['trash', 'Trash']];
+  const tabs = [['', 'Projects'], ['templates', 'Templates'], ['members', 'Members'], ['trash', 'Trash']];
   render(main, html`<header class="page-head"><p class="eyebrow">Workspace</p><div class="ph-row"><h1 id="page-title" tabindex="-1">${w.workspace.name}</h1>
     <div class="ph-actions">${w.can_manage ? html`<button type="button" class="btn" data-rename>Rename</button>` : ''}${w.can_create ? html`<button type="button" class="btn primary" data-new-project>${icon('plus')}<span>New project</span></button>` : ''}</div></div>
     <nav class="tabs" aria-label="Workspace">${tabs.map(([k, l]) => html`<a class="tab" href="/w/${id}${k ? `/${k}` : ''}" data-link ${tab === k ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav></header>
   <div data-body></div>`);
   const body = main.querySelector('[data-body]');
-  if (tab === 'members') members(body, w, go);
+  if (tab === 'templates') await templatesTab(body, w, go);
+  else if (tab === 'members') members(body, w, go);
   else if (tab === 'trash') await trash(body, w);
   else projects(body, w, go);
   const rn = main.querySelector('[data-rename]');
@@ -104,33 +105,148 @@ async function trash(body, w) {
   });
 }
 
-/** New project: name, a template (or blank), start date, who can see it. */
-export async function newProjectDialog(go) {
+// ---------------------------------------------------------------- templates (owner, 19 Dec 2026)
+// Customizable project templates for marketing and product: built-in best-practice timelines, and the workspace's own.
+// A template is a project you open and edit like any other (stages, steps, timing on the Timeline, "waits for" links);
+// "Customize" makes your own copy of a built-in one. Using a template lays its steps out from a start date, or back
+// from a launch date, and opens the new project on the Timeline for the project manager to adjust.
+
+const KIND_LABEL = { marketing: 'Marketing', product: 'Product', other: 'Other' };
+const weeks = (days) => (days >= 10 ? `about ${Math.round(days / 7)} weeks` : `${days} days`);
+
+/** A small timeline of a template's steps (CSS grid rows; sizes through data-l / data-w, no inline styles). */
+function preview(t, rows = 10) {
+  if (!t || !t.steps || !t.steps.length) return html`<p class="hint">No timed steps: tasks get dates as you add them.</p>`;
+  const span = Math.max(1, t.span);
+  const steps = t.steps.slice(0, rows);
+  return html`<div class="tpl-prev" aria-hidden="true">${steps.map((x) => html`<div class="tpl-prev-row"><span class="tpl-prev-name">${x.title}</span><span class="tpl-prev-track"><span class="tpl-prev-bar" data-l="${(100 * x.s) / (span + 1)}%" data-w="${Math.max(2, (100 * (x.d - x.s + 1)) / (span + 1))}%"></span></span></div>`)}
+    ${t.steps.length > rows ? html`<p class="hint">and ${t.steps.length - rows} more steps</p>` : ''}</div>
+    <p class="sr">${t.steps.length} steps over ${weeks(span)}.</p>`;
+}
+
+async function templatesTab(body, w, go) {
+  const { templates } = await api(`templates?workspace=${w.workspace.id}`);
+  const groups = ['marketing', 'product', 'other'].map((k) => ({ k, items: templates.filter((t) => (t.kind || 'other') === k) })).filter((g) => g.items.length);
+  const card = (t) => html`<li class="tcard" data-tpl="${t.id}">
+    <div class="tcard-top"><b class="tcard-name">${t.name}</b><span class="badge ${t.built_in ? '' : 'ours'}">${t.built_in ? 'Built in' : 'Ours'}</span></div>
+    <p class="tcard-about">${t.about || ''}</p>
+    <p class="hint">${t.tasks} steps${t.span ? ` · ${weeks(t.span)}` : ''} · ${t.sections.join(' → ')}</p>
+    ${preview(t, 6)}
+    <div class="tcard-actions">
+      ${w.can_create ? html`<button type="button" class="btn sm primary" data-use="${t.id}">Use</button>` : ''}
+      ${t.built_in && w.can_create ? html`<button type="button" class="btn sm" data-customize="${t.id}">Customize</button>` : ''}
+      ${!t.built_in && t.can_edit ? html`<a class="btn sm" href="/p/${t.id}" data-link>Edit</a>` : ''}
+      ${!t.built_in && w.can_create ? html`<button type="button" class="btn sm" data-customize="${t.id}">Copy</button>` : ''}
+      ${!t.built_in && t.can_manage ? html`<button type="button" class="btn sm ghost" data-archive-tpl="${t.id}">Archive</button>` : ''}
+    </div></li>`;
+  render(body, html`<div class="tpl-head"><p class="hint">Start projects from a proven plan. Every template lays out the steps on a timeline, with what waits for what; “Customize” makes your own version to edit, and anyone can use it.</p>
+    ${w.can_create ? html`<button type="button" class="btn primary" data-new-tpl>${icon('plus')}<span>New template</span></button>` : ''}</div>
+    ${groups.map((g) => html`<section class="tpl-group" aria-labelledby="tg-${g.k}"><h2 id="tg-${g.k}" class="tpl-gh">${KIND_LABEL[g.k]}</h2><ul class="tgrid">${g.items.map(card)}</ul></section>`)}`);
+  body.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    try {
+      if (b.dataset.use) newProjectDialog(go, { template: b.dataset.use });
+      else if (b.dataset.customize) {
+        const src = templates.find((t) => t.id === b.dataset.customize);
+        const name = await askText({ title: src.built_in ? 'Customize this template' : 'Copy this template', label: 'Name of your version', value: `${src.name} (our version)`, yes: 'Make my version' });
+        if (!name) return;
+        const r = await api('templates', { method: 'POST', body: { workspace_id: w.workspace.id, from: src.id, name, kind: src.kind } });
+        toast('Your version is ready. Edit its steps, then drag them into place on the Timeline.');
+        go(`/p/${r.id}/timeline`);
+      } else if (b.dataset.archiveTpl) {
+        if (!(await confirmDialog({ title: 'Archive this template?', text: 'It leaves the template list. Projects made from it stay as they are.', yes: 'Archive' }))) return;
+        await api(`projects/${b.dataset.archiveTpl}/archive`, { method: 'POST' });
+        toast('Template archived.');
+        go(location.pathname, { replace: true });
+      } else if (b.matches('[data-new-tpl]')) newTemplateDialog(go, templates, w.workspace.id);
+    } catch (err) { toast(err.message, { error: true }); }
+  });
+}
+
+/** New template: a name, its kind, and blank or a copy of another template. Opens it to edit. */
+function newTemplateDialog(go, templates, wsId) {
+  const { el, close } = dialog({ title: 'New template', body: html`<form>
+    <div class="field"><label for="nt-name">Name</label><input id="nt-name" class="input" name="name" required maxlength="120" placeholder="e.g. Regional event" autofocus /></div>
+    <div class="row2"><div class="field"><label for="nt-kind">Kind</label><select id="nt-kind" class="input sel" name="kind">${Object.entries(KIND_LABEL).map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select></div>
+    <div class="field"><label for="nt-from">Start from</label><select id="nt-from" class="input sel" name="from"><option value="">Blank: four stages, no steps</option>${templates.map((t) => html`<option value="${t.id}">${t.name}${t.built_in ? '' : ' (ours)'}</option>`)}</select></div></div>
+    <p class="hint">You’ll edit it like a project: add stages and steps, set how long each takes and what waits for what, and drag them into place on the Timeline.</p>
+    <div class="dlg-foot"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Create and edit</button></div></form>` });
+  el.querySelector('[data-cancel]').addEventListener('click', close);
+  el.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const r = await api('templates', { method: 'POST', body: { workspace_id: wsId, name: fd.get('name'), kind: fd.get('kind'), from: fd.get('from') || null } });
+      close();
+      go(`/p/${r.id}/timeline`);
+    } catch (err) { toast(err.message, { error: true }); }
+  });
+}
+
+/**
+ * New project: name, a template (by kind) or blank, and when: forward from a start date or back from a launch date.
+ * A timed template opens on the Timeline, where the project manager drags the steps into place.
+ */
+export async function newProjectDialog(go, { template = '' } = {}) {
   const wsId = state.wsId;
   if (!wsId) { newWorkspaceDialog(go); return; }
   const { templates } = await api(`templates?workspace=${wsId}`);
+  const pre = templates.find((t) => t.id === template) || null;
+  let kind = pre ? (pre.kind || 'other') : 'marketing';
+  const kinds = ['marketing', 'product', 'other'].filter((k) => templates.some((t) => (t.kind || 'other') === k));
   const { el, close } = dialog({ title: 'New project', wide: true, body: html`<form data-f>
     <div class="field"><label for="np-name">Name</label><input id="np-name" class="input" name="name" required maxlength="120" placeholder="e.g. Back-to-school campaign" autofocus /></div>
     <fieldset class="tpl-pick"><legend class="label">Start from</legend>
-      <label class="tpl"><input type="radio" name="template" value="" checked /><span><b>Blank</b><small>Columns To do, Doing, Review, Done.</small></span></label>
-      ${templates.map((t) => html`<label class="tpl"><input type="radio" name="template" value="${t.id}" /><span><b>${t.name}</b><small>${t.about || ''}${t.sections ? ` ${t.sections.join(' → ')}.` : ''}</small></span></label>`)}
+      <div class="seg tpl-kinds" role="group" aria-label="Kind of template">${kinds.map((k) => html`<button type="button" class="seg-btn" data-kind="${k}" aria-pressed="${k === kind ? 'true' : 'false'}">${KIND_LABEL[k]}</button>`)}<button type="button" class="seg-btn" data-kind="blank" aria-pressed="false">Blank</button></div>
+      <div class="tpl-cols"><div class="tpl-list" data-tpl-list></div><div class="tpl-preview" data-tpl-preview aria-live="polite"></div></div>
     </fieldset>
-    <div class="row2"><div class="field"><label for="np-start">Start date</label><input id="np-start" class="input" type="date" name="start_date" value="${today()}" /><p class="hint">Template tasks get dates from here.</p></div>
-    <div class="field"><label for="np-color">Colour</label><select id="np-color" class="input sel" name="color">${['forest', 'moss', 'sky', 'plum', 'clay', 'sun', 'stone', 'lichen'].map((c) => html`<option value="${c}">${c[0].toUpperCase() + c.slice(1)}</option>`)}</select></div></div>
-    <label class="check"><input type="checkbox" name="private" /> Private: only people I add can see it</label>
+    <div class="field" data-when><span class="label">When</span>
+      <div class="when-row"><label class="check"><input type="radio" name="plan" value="start" checked /> Start on</label><label class="sr" for="np-start">Start date</label><input id="np-start" class="input" type="date" name="start_date" value="${today()}" /></div>
+      <div class="when-row" data-end-row><label class="check"><input type="radio" name="plan" value="end" /> Launch by</label><label class="sr" for="np-end">Launch date</label><input id="np-end" class="input" type="date" name="end_date" /></div>
+      <p class="hint" data-when-hint>Steps get their dates from here. Afterwards, drag them on the Timeline to fit this project; what waits for a step moves with it.</p></div>
+    <div class="row2"><div class="field"><label for="np-color">Colour</label><select id="np-color" class="input sel" name="color">${['forest', 'moss', 'sky', 'plum', 'clay', 'sun', 'stone', 'lichen'].map((c) => html`<option value="${c}">${c[0].toUpperCase() + c.slice(1)}</option>`)}</select></div>
+    <div class="field"><span class="label">Who can see it</span><label class="check"><input type="checkbox" name="private" /> Private: only people I add</label></div></div>
     <div class="dlg-foot"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Create project</button></div></form>` });
+  let chosen = pre ? pre.id : '';
+  const list = el.querySelector('[data-tpl-list]');
+  const prev = el.querySelector('[data-tpl-preview]');
+  const drawList = () => {
+    const items = kind === 'blank' ? [] : templates.filter((t) => (t.kind || 'other') === kind);
+    if (kind === 'blank') chosen = '';
+    else if (!items.some((t) => t.id === chosen)) chosen = items[0] ? items[0].id : '';
+    render(list, kind === 'blank' ? html`<p class="hint">Columns To do, Doing, Review, Done. Add your own stages and tasks.</p>`
+      : html`${items.map((t) => html`<label class="tpl"><input type="radio" name="template" value="${t.id}" ${t.id === chosen ? raw('checked') : ''} /><span><b>${t.name}</b><small>${t.built_in ? '' : 'Ours · '}${t.tasks} steps${t.span ? ` · ${weeks(t.span)}` : ''}</small></span></label>`)}`);
+    drawPreview();
+  };
+  const drawPreview = () => {
+    const t = templates.find((x) => x.id === chosen);
+    render(prev, t ? html`<p class="tpl-prev-title"><b>${t.name}</b></p><p class="hint">${t.about || ''}</p>${preview(t, 12)}` : html``);
+    el.querySelector('[data-end-row]').hidden = !t || !t.span;
+    if (!t || !t.span) el.querySelector('input[name="plan"][value="start"]').checked = true;
+  };
+  el.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+    kind = b.dataset.kind;
+    el.querySelectorAll('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    drawList();
+  }));
+  list.addEventListener('change', (e) => { if (e.target.name === 'template') { chosen = e.target.value; drawPreview(); } });
+  el.querySelector('#np-end').addEventListener('input', () => { el.querySelector('input[name="plan"][value="end"]').checked = true; });
+  drawList();
   el.querySelector('[data-cancel]').addEventListener('click', close);
   el.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const btn = e.target.querySelector('.btn.primary');
+    const plan = chosen && fd.get('plan') === 'end' ? 'end' : 'start';
+    if (plan === 'end' && !fd.get('end_date')) { toast('Pick the launch date.', { error: true }); return; }
     btn.disabled = true;
     try {
-      const r = await api('projects', { method: 'POST', body: { workspace_id: wsId, name: fd.get('name'), template: fd.get('template') || null, start_date: fd.get('start_date') || null, color: fd.get('color'), privacy: fd.get('private') ? 'private' : 'workspace' } });
+      const r = await api('projects', { method: 'POST', body: { workspace_id: wsId, name: fd.get('name'), template: chosen || null, plan, start_date: fd.get('start_date') || null, end_date: fd.get('end_date') || null, color: fd.get('color'), privacy: fd.get('private') ? 'private' : 'workspace' } });
       close();
       changed('workspace');
       go(`/p/${r.id}`);
-      toast('Project created.');
+      toast(chosen ? 'Project created from the template. Drag the steps on the Timeline to fit this project.' : 'Project created.');
     } catch (err) { toast(err.message, { error: true }); btn.disabled = false; }
   });
 }
