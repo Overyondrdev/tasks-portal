@@ -1,11 +1,13 @@
 // The content calendar: everything due or going live, across every project you can see. Month, week or list; filter
 // by vertical, region, channel and project (in the URL, so a view can be shared); colour by project or by channel.
 // A task shows on its go-live date ("Goes live") and on its due date. Drag a chip to another day to move that date
-// (keyboard: Space, arrows, Space), where you can edit the task.
+// (keyboard: Space, arrows, Space), where you can edit the task. Point at a task for its summary; click opens it in the
+// panel on the right. The colour key stays folded (owner, 19 Dec 2026: labels are too much on screen).
 import { $, api, html, icon, optimistic, raw, render, state, toast, today, COLORS, changed } from './core.js';
 import { addDays, fromIso } from './dates.js';
 import { calendarDays, drawCalendar } from './calendar.js';
 import { CHANNEL_LABEL, CHANNELS, REGION_LABEL, REGIONS, VERTICAL_LABEL, VERTICALS } from './fields.js';
+import { attachHoverCards } from './hovercard.js';
 
 // One colour per channel, from the project palette (names are always shown too).
 const CHANNEL_COLOR = { email: COLORS.sky, social: COLORS.plum, web: COLORS.forest, blog: COLORS.moss, print: COLORS.clay, event: COLORS.sun, pr: COLORS.stone, video: '#5B4BA0', paid: '#A3311F', other: '#6B6F60' };
@@ -65,7 +67,7 @@ function draw(main, { mode, anchor, f, openTask }) {
       <span class="seg" role="group" aria-label="Colour by"><a class="seg-btn" href="${link({ colour: '' })}" data-link ${f.colour === 'project' ? raw('aria-current="true"') : ''}>By project</a><a class="seg-btn" href="${link({ colour: 'channel' })}" data-link ${f.colour === 'channel' ? raw('aria-current="true"') : ''}>By channel</a></span>
       ${f.vertical || f.region || f.channel || f.project ? html`<a class="linkish" href="${link({ vertical: '', region: '', channel: '', project: '' })}" data-link>Clear</a>` : ''}
     </form>
-    ${legend.length ? html`<p class="legend" aria-label="Colours">${legend}</p>` : ''}</header>
+    ${legend.length ? html`<details class="legend-fold"><summary>Colour key <span class="muted">· ${legend.length} ${f.colour === 'channel' ? (legend.length === 1 ? 'channel' : 'channels') : (legend.length === 1 ? 'project' : 'projects')}</span></summary><p class="legend" aria-label="Colours">${legend}</p></details>` : ''}</header>
   <div data-calbody></div>`);
   const body = $('[data-calbody]', main);
   const redraw = () => drawCalendar(body, {
@@ -93,6 +95,11 @@ function draw(main, { mode, anchor, f, openTask }) {
   });
   body.addEventListener('cal:redraw', redraw);
   redraw();
+  attachHoverCards(body, (id) => {
+    const t = data.tasks.find((x) => x.id === id);
+    const project = t && projects.get(t.project_id);
+    return t ? { task: t, project, live: t.publish_date, channel: t.channel ? CHANNEL_LABEL[t.channel] : '' } : null;
+  });
   if (!main.dataset.wired) {
     main.dataset.wired = '1';
     main.addEventListener('click', (e) => {
