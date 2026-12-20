@@ -76,7 +76,7 @@ test('asks twice a day: they wait for the slot and go together; still never off'
     const a = await task(env, OWNER, { project_id: project, title: 'Deck' });
     const b = await task(env, OWNER, { project_id: project, title: 'Brief' });
     await toReview(env, OWNER, a, STAFF);
-    await toReview(env, ADMIN, b, STAFF);
+    await toReview(env, OWNER, b, STAFF);
     assert.equal(sent.length, 0, 'not right away');
     const slot = await due(env, 'ask', STAFF);
     assert.ok(inSlot({ ...DEFAULTS }, 'twice', slot), 'due at 9:00 or 14:00 Eastern on a working day');
