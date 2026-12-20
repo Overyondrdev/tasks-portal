@@ -72,7 +72,12 @@ test('quick add with Q and a natural date; the command palette finds and creates
   await expect(dlg).toHaveCount(0);
   await expect(page.locator('.mt-row', { hasText: 'Order sample pouches' })).toBeVisible();
   await expect(page.locator('.mt-row', { hasText: 'Order sample pouches' }).locator('.due')).toContainText('Tomorrow');
-  await expect(page.locator('.mt-row', { hasText: 'Order sample pouches' })).toContainText('#events');
+  // Tags stay out of sight on rows (owner, 19 Dec 2026); the task panel has them.
+  await expect(page.locator('.mt-row', { hasText: 'Order sample pouches' })).not.toContainText('#events');
+  await page.locator('.mt-row', { hasText: 'Order sample pouches' }).locator('[data-open]').first().click();
+  await expect(page.locator('#task-pane .tags-edit')).toContainText('#events');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#task-pane')).toHaveCount(0);
   // My Tasks' own quick add.
   await page.getByLabel('Add a task for yourself').fill('Call the printer fri');
   await page.getByLabel('Add a task for yourself').press('Enter');
