@@ -6,13 +6,19 @@
 //   overdue     your task is overdue                            (once per task and due date)
 //   unblocked   the last task yours was waiting for is done
 //   completed   a task you created and gave to someone is done
+//   review_request  a task was given to you while it is in Review: review / approve it (asked to act: emailed)
+//   changes_requested  the Asset Library review asked for changes on your task's asset (asked to act: emailed)
+//   ask_overdue     an ask to you is still open after two reminders (src/emailrule.js)
+//   ask_unanswered  your ask is still open after two reminders (to the person who asked)
 //   status_due  your project's weekly status update is due (project item, no task; src/status.js)
 //   request_delivered  the request behind your project (you are its admin) was delivered in Marketing Requests while
 //               tasks were still open: close them or archive the project (project item; src/integrations/requests.js)
 // Bundled: one UNREAD row per person and task. New events on that task join it (kinds, actors and a count) instead
 // of adding rows, in one atomic statement, so two events at once never make a duplicate. Never about your own actions.
-// Opening the task marks its row read, which also cancels its pending email (src/jobs.js sends only unread rows).
-import { ACTION_KINDS, emailDueAt, prefsFor } from './prefs.js';
+// Opening the task marks its row read, which also cancels a pending mention email. Which events are emailed, and
+// when, is the email rule's call (src/emailrule.js): asks right away, mentions 10 minutes later, the rest never.
+import { ACTION_KINDS, prefsFor } from './prefs.js';
+import { emailKindOf, queueEmail } from './emailrule.js';
 import { appRoleOf, visibleProjects } from './access.js';
 import { bad } from './http.js';
 import { newId, nowIso, quietly, str } from './util.js';
@@ -41,9 +47,9 @@ const UPSERT = `INSERT INTO notifications (id, recipient, task_id, project_id, k
  * { task (row), kind, actor (email or null), recipients: [email], snippet }
  */
 export async function notifyTask(env, ctx, n) {
-  return quietly('notify', () => notifyUnsafe(env, n), []);
+  return quietly('notify', () => notifyUnsafe(env, ctx, n), []);
 }
-async function notifyUnsafe(env, { task, kind, actor, recipients, snippet }) {
+async function notifyUnsafe(env, ctx, { task, kind, actor, asker, recipients, snippet }) {
   const people = [...new Set(recipients.filter(Boolean).map((e) => e.toLowerCase()))].filter((e) => e !== actor);
   if (!people.length) return [];
   const prefs = await prefsFor(env, people);
@@ -57,12 +63,14 @@ async function notifyUnsafe(env, { task, kind, actor, recipients, snippet }) {
     // Only people who can still see the task's project hear about it.
     const ok = await canSee(env, p, task.project_id);
     if (!ok) continue;
-    const due = action && pr.email_action ? emailDueAt(pr) : null;
-    stmts.push(env.DB.prepare(UPSERT).bind(newId(), p, task.id, task.project_id, kind, actor || null, str(snippet, 280), action ? 1 : 0, ts, ts, due));
+    stmts.push(env.DB.prepare(UPSERT).bind(newId(), p, task.id, task.project_id, kind, actor || null, str(snippet, 280), action ? 1 : 0, ts, ts, null));
     // (?1 id, ?2 recipient, ?3 task, ?4 project, ?5 kind, ?6 actor, ?7 snippet, ?8 action, ?9 created, ?10 updated, ?11 email due)
     out.push(p);
   }
   if (stmts.length) await env.DB.batch(stmts);
+  if (emailKindOf(kind)) {
+    for (const p of out) await quietly('queue email', () => queueEmail(env, ctx, { recipient: p, kind, task, actor, asker, snippet, prefs: prefs.get(p) }));
+  }
   return out;
 }
 

@@ -10,7 +10,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
 import { TOUR_TABLE } from './tour.js';
-export const SCHEMA_VERSION = 6; // 6: tour_progress (13 Dec 2026)
+export const SCHEMA_VERSION = 7; // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -305,6 +305,35 @@ export const SCHEMA = [
   // ---------------------------------------------------------------- the tour (SCHEMA_VERSION 6)
   // Which version of the tour each person has seen (src/tour.js, handbook 13 "Tours").
   TOUR_TABLE,
+
+  // ---------------------------------------------------------------- the email rule (SCHEMA_VERSION 7; src/emailrule.js)
+  // Emails waiting or sent: asks (right away, reminders) and mentions (10 minutes later, bundled). skipped says why
+  // one was not sent (off | read | capped | resolved). Kept, never deleted.
+  `CREATE TABLE IF NOT EXISTS email_queue (
+    id TEXT PRIMARY KEY,
+    recipient TEXT NOT NULL,
+    kind TEXT NOT NULL,                      -- ask | mention
+    event TEXT NOT NULL,                     -- the Inbox kind (review_request, changes_requested, assign_request, mentioned)
+    task_id TEXT,
+    project_id TEXT,
+    actor TEXT,
+    asked_by TEXT,
+    snippet TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    sent_at TEXT,
+    skipped TEXT,
+    reminders INTEGER NOT NULL DEFAULT 0,
+    reminded_at TEXT,
+    resolved_at TEXT,
+    overdue_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue(sent_at, skipped, due_at)`,
+  `CREATE INDEX IF NOT EXISTS email_queue_task ON email_queue(task_id, kind, resolved_at)`,
+  // Every email that went (one row per task in it): the one-per-task-per-hour limit and the daily mention cap.
+  `CREATE TABLE IF NOT EXISTS email_sent (email_id TEXT NOT NULL, recipient TEXT NOT NULL, kind TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, day TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS email_sent_task ON email_sent(recipient, task_id, at)`,
+  `CREATE INDEX IF NOT EXISTS email_sent_day ON email_sent(recipient, kind, day)`,
 ];
 
 /** New nullable columns for existing tables: [table, column, type]. Added once, never removed. */

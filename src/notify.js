@@ -4,8 +4,10 @@
 //     still see everything in the Inbox).
 //   - From MAIL_FROM ("Yondr Tasks" <tasks@overyondrdev.com>), one message per person.
 //   - Staging twin (STAGING = "1"): nothing is sent; every email is kept in the staging Outbox (src/staging.js).
-// What is emailed (src/jobs.js): "action needed" Inbox items still unread after 10 minutes and outside quiet hours
-// (assigned to you, @mentioned), bundled into one email per person per run; and the optional daily digest.
+// What is emailed follows the platform's email rule (src/emailrule.js): asks to act right away (and at most two
+// reminders), @mentions 10 minutes later if unread, and roundups as each person chose (src/jobs.js). Every email has a
+// subject naming the task and what is needed, one button, a plain-text part, why it was sent, a link to Email
+// settings, List-Unsubscribe headers (one click for optional kinds), From this app, Reply-To the person who acted.
 import { captureEmails, isStaging } from './staging.js';
 import { trimSlashes } from './util.js';
 
@@ -16,7 +18,8 @@ export const appUrl = (env, path = '/') => `${trimSlashes(env.APP_URL || 'https:
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /**
- * Send emails. messages = [{ to, kind, subject, title, intro, items: [{ label, note?, path }], path, cta, why }].
+ * Send emails. messages = [{ to, kind, subject, title, intro, items: [{ label, note?, path }], path, cta, why,
+ *   replyTo?, headers? }].
  * Returns how many were handed to Resend (or the Outbox). Never throws.
  */
 export async function notify(env, messages) {
@@ -29,7 +32,9 @@ export async function notify(env, messages) {
     const fromName = String(env.MAIL_FROM_NAME || 'Yondr Tasks').replace(/["<>]/g, '');
     const from = `${fromName} <${env.MAIL_FROM || 'tasks@overyondrdev.com'}>`;
     for (let i = 0; i < rendered.length; i += 100) {
-      const batch = rendered.slice(i, i + 100).map((m) => ({ from, to: [m.to], subject: m.subject, html: m.html, text: m.text, tags: [{ name: 'kind', value: String(m.kind).replace(/[^\w-]/g, '_') }] }));
+      const batch = rendered.slice(i, i + 100).map((m) => ({ from, to: [m.to], subject: m.subject, html: m.html, text: m.text,
+        ...(m.replyTo && m.replyTo !== m.to ? { reply_to: [m.replyTo] } : {}), ...(m.headers ? { headers: m.headers } : {}),
+        tags: [{ name: 'kind', value: String(m.kind).replace(/[^\w-]/g, '_') }] }));
       const res = await fetch(RESEND_API, {
         method: 'POST',
         headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `tasks-${rendered[i].kind}-${rendered[i].ref || ''}-${i}`.slice(0, 256) },
@@ -58,9 +63,10 @@ ${m.intro ? `<p style="margin:0 0 16px;font-size:16px;line-height:1.5">${esc(m.i
 ${items.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px">${items.map((it) => `<tr><td style="padding:10px 0;border-top:1px solid #E7ECDF">
 <a href="${esc(appUrl(env, it.path || '/'))}" style="color:#1C300B;font-weight:700;text-decoration:none">${esc(it.label)}</a>${it.note ? `<div style="color:#4F6B35;font-size:14px;margin-top:2px">${esc(it.note)}</div>` : ''}</td></tr>`).join('')}</table>` : ''}
 <a href="${esc(url)}" style="display:inline-block;background:#1C300B;color:#F4F9D1;text-decoration:none;font-weight:700;font-size:15px;padding:12px 20px;border-radius:999px">${esc(m.cta || 'Open Yondr Tasks')}</a>
-<p style="margin:24px 0 0;color:#4F6B35;font-size:13px;line-height:1.5">${esc(m.why || 'You get this because it needs you.')} Change what you get in <a href="${esc(appUrl(env, '/settings'))}" style="color:#4F6B35">Settings</a>.</p>
+<p style="margin:24px 0 0;color:#4F6B35;font-size:13px;line-height:1.5">${esc(m.why || 'You’re getting this because it needs you.')}</p>
+<p style="margin:8px 0 0;color:#4F6B35;font-size:13px;line-height:1.5">Choose what Yondr Tasks emails you in <a href="${esc(appUrl(env, '/settings#email'))}" style="color:#4F6B35">Email settings</a>.</p>
 </td></tr></table></td></tr></table></body></html>`;
   const text = [m.title, '', m.intro || '', ...items.map((it) => `- ${it.label}${it.note ? ` (${it.note})` : ''}: ${appUrl(env, it.path || '/')}`), '', `${m.cta || 'Open Yondr Tasks'}: ${url}`, '',
-    `${m.why || 'You get this because it needs you.'} Change what you get in Settings: ${appUrl(env, '/settings')}`].join('\n');
+    m.why || 'You’re getting this because it needs you.', `Email settings: ${appUrl(env, '/settings#email')}`].join('\n');
   return { html, text, subject: String(m.subject || m.title).slice(0, 200) };
 }

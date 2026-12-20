@@ -102,7 +102,7 @@ export async function afterUpdate(env, ctx, user, before, row, via = []) {
   // Moved to Review → the approver.
   const ra = rules.get('review_assign');
   if (ra.enabled && canFire(via, 'review_assign') && row.status === 'review' && before.status !== 'review' && ra.config.approver && row.assignee_email !== ra.config.approver) {
-    await quietly('rule review_assign', () => updateTask(env, ctx, SYSTEM, row.id, { assignee: ra.config.approver }, { via: [...via, 'review_assign'] }));
+    await quietly('rule review_assign', () => updateTask(env, ctx, SYSTEM, row.id, { assignee: ra.config.approver }, { via: [...via, 'review_assign'], by: user.system ? null : user.email }));
   }
   // A subtask was completed: when all of its parent's subtasks are done, the parent moves to Review.
   if (row.parent_id && row.completed_at && !before.completed_at) {

@@ -5,17 +5,18 @@ import { dueLabel } from './dates.js';
 import { projectDot } from './taskui.js';
 
 
-const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', changes_requested: 'Library review asked for changes', unblocked: 'You can start: what it waited for is done' };
+const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', changes_requested: 'Library review asked for changes', unblocked: 'You can start: what it waited for is done', review_request: 'asks you to review it', ask_unanswered: 'hasn’t answered your ask yet' };
 
 /** One short line: the newest event first ("Mo mentioned you"), then how many updates, then due dates. */
 export function describe(item, today = null) {
   if (item.kinds.includes('status_due')) return 'Time for this week’s status update';
   if (item.kinds.includes('request_delivered')) return 'Delivered in Marketing Requests, with tasks still open';
+  if (item.last_kind === 'ask_overdue') return `Overdue: ${item.snippet || 'still waiting for you'}`;
   const parts = [];
   const k = item.last_kind;
   if (k && k in SOCIAL) {
     const who = item.last_actor ? (item.last_actor.name || nameOf(item.last_actor.email)).split(' ')[0] : 'Someone';
-    parts.push(k === 'unblocked' ? SOCIAL.unblocked : `${who} ${SOCIAL[k]}`);
+    parts.push(k === 'unblocked' || k === 'changes_requested' ? SOCIAL[k] : `${who} ${SOCIAL[k]}`);
     const others = item.kinds.filter((x) => x !== k && x in SOCIAL);
     if (others.includes('assigned') && k !== 'assigned') parts.push('assigned to you');
     if (others.includes('mentioned') && k !== 'mentioned') parts.push('you were mentioned');

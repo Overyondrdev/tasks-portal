@@ -7,6 +7,37 @@ import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './task
 
 const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates', request_delivered: 'A marketing request was delivered while my project still has open tasks' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const SUMMARY_HOURS = Array.from({ length: 11 }, (_, i) => 8 + i); // 8 am – 6 pm Eastern (src/prefs.js)
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Email settings (handbook 06 "Email settings: each person chooses"): each kind, its choices and one line on each.
+const ASK_CHOICES = [
+  ['now', 'Email right away', 'When someone asks you to review a task or changes are requested on yours. Can’t be turned off: work would stall.'],
+  ['twice', 'Email twice a day', 'Your asks together at 9 am and 2 pm Eastern on working days. Can’t be turned off: work would stall.']];
+const MENTION_CHOICES = [
+  ['now', 'Email right away', 'When someone @mentions you and you haven’t seen it here after 10 minutes. Three or more come as one.'],
+  ['hourly', 'Hourly roundup', 'At most one email an hour with the mentions you haven’t seen.'],
+  ['daily', 'Daily roundup', 'One email a day with the mentions you haven’t seen.'],
+  ['weekly', 'Weekly roundup', 'One email a week with the mentions you haven’t seen.'],
+  ['off', 'Off (Inbox only)', 'No emails for mentions. They’re in your Inbox.']];
+const OTHER_CHOICES = [
+  ['off', 'Off (Inbox only)', 'Assignments, replies, due dates and the rest stay in your Inbox.'],
+  ['daily', 'Daily roundup', 'One email a day: what’s new in your Inbox, due today and overdue.'],
+  ['weekly', 'Weekly roundup', 'One email a week: what’s new in your Inbox, due today and overdue.']];
+const choiceLine = (list, v) => (list.find((c) => c[0] === v) || list[0])[2];
+const emailRow = (name, label, value, list) => html`<div class="email-row field">
+  <label for="s-${name}">${label}</label>
+  <select id="s-${name}" class="input sel sm" name="${name}" aria-describedby="s-${name}-why">${list.map(([v, l]) => html`<option value="${v}" ${value === v ? raw('selected') : ''}>${l}</option>`)}</select>
+  <small class="hint" id="s-${name}-why" data-why="${name}">${choiceLine(list, value)}</small></div>`;
+/** Show the roundup time fields only for the roundups picked; update each row's one-line explanation. */
+function syncEmail(form) {
+  const v = (n) => form.querySelector(`[name=${n}]`).value;
+  const modes = [v('mention_mode'), v('other_mode')];
+  form.querySelector('[data-when-hour]').hidden = !modes.some((m) => m === 'daily' || m === 'weekly');
+  form.querySelector('[data-when-day]').hidden = !modes.includes('weekly');
+  form.querySelector('[data-when-workdays]').hidden = !modes.includes('daily');
+  form.querySelector('[data-when]').hidden = [...form.querySelectorAll('[data-when] > *')].every((el) => el.hidden);
+  for (const [n, list] of [['ask_mode', ASK_CHOICES], ['mention_mode', MENTION_CHOICES], ['other_mode', OTHER_CHOICES]]) form.querySelector(`[data-why=${n}]`).textContent = choiceLine(list, v(n));
+}
 const hourLabel = (h) => new Date(Date.UTC(2026, 0, 1, h)).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'UTC' });
 const ZONES = ['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'Europe/London', 'Europe/Paris', 'Australia/Sydney', 'UTC'];
 
@@ -23,13 +54,20 @@ export function renderSettings(main) {
     <section class="card-sec" aria-labelledby="s-board"><h2 id="s-board">My board</h2>
       <label class="check"><input type="checkbox" name="board_in_my_tasks" ${p.board_in_my_tasks !== false ? raw('checked') : ''} /> <span><b>List my board’s tasks in My Tasks</b><small>Tagged “My board”, in the right Today or Upcoming group, so My Tasks stays your one daily list. Only you see them.</small></span></label>
     </section>
-    <section class="card-sec" aria-labelledby="s-email"><h2 id="s-email">Email</h2>
-      <label class="check"><input type="checkbox" name="email_action" ${p.email_action ? raw('checked') : ''} /> <span><b>Email me when something needs me</b><small>Assigned to you or @mentioned, and you haven’t seen it in the app within 10 minutes. Several at once come as one email.</small></span></label>
-      <label class="check"><input type="checkbox" name="digest" ${p.digest ? raw('checked') : ''} /> <span><b>Daily digest</b><small>One short email with what’s due today and overdue. Nothing to say, no email.</small></span></label>
-      <div class="field inline"><label for="s-dh">Digest at</label><select id="s-dh" class="input sel sm" name="digest_hour">${HOURS.map((h) => html`<option value="${h}" ${p.digest_hour === h ? raw('selected') : ''}>${hourLabel(h)}</option>`)}</select></div>
+    <section class="card-sec" id="email" aria-labelledby="s-email"><h2 id="s-email">Email settings</h2>
+      <p class="hint">Choose how and how often Yondr Tasks emails you. Everything is always in your Inbox.</p>
+      ${emailRow('ask_mode', 'Asked to act', p.ask_mode, ASK_CHOICES)}
+      ${emailRow('mention_mode', 'Mentioned', p.mention_mode, MENTION_CHOICES)}
+      ${emailRow('other_mode', 'Everything else', p.other_mode, OTHER_CHOICES)}
+      <div class="email-when" data-when>
+        <div class="field inline" data-when-hour><label for="s-rh">Roundups at (Eastern)</label><select id="s-rh" class="input sel sm" name="roundup_hour">${SUMMARY_HOURS.map((h) => html`<option value="${h}" ${p.roundup_hour === h ? raw('selected') : ''}>${hourLabel(h)}</option>`)}</select></div>
+        <div class="field inline" data-when-day><label for="s-rd">Weekly on</label><select id="s-rd" class="input sel sm" name="roundup_day">${WEEKDAYS.map((d, i) => html`<option value="${i}" ${p.roundup_day === i ? raw('selected') : ''}>${d}</option>`)}</select></div>
+        <label class="check" data-when-workdays><input type="checkbox" name="roundup_workdays" ${p.roundup_workdays !== false ? raw('checked') : ''} /> <span>Daily roundups only on working days</span></label>
+      </div>
+      <p class="hint">A roundup is one email with everything since the last one. Nothing new, no email.</p>
     </section>
     <section class="card-sec" aria-labelledby="s-quiet"><h2 id="s-quiet">Quiet hours</h2>
-      <label class="check"><input type="checkbox" name="quiet" ${p.quiet ? raw('checked') : ''} /> <span><b>No email in quiet hours</b><small>It waits until they end. The Inbox still updates.</small></span></label>
+      <label class="check"><input type="checkbox" name="quiet" ${p.quiet ? raw('checked') : ''} /> <span><b>No mention emails in quiet hours</b><small>They wait until quiet hours end. Asks to act still come. The Inbox still updates.</small></span></label>
       <div class="row-inline"><div class="field inline"><label for="s-qs">From</label><select id="s-qs" class="input sel sm" name="quiet_start">${HOURS.map((h) => html`<option value="${h}" ${p.quiet_start === h ? raw('selected') : ''}>${hourLabel(h)}</option>`)}</select></div>
       <div class="field inline"><label for="s-qe">to</label><select id="s-qe" class="input sel sm" name="quiet_end">${HOURS.map((h) => html`<option value="${h}" ${p.quiet_end === h ? raw('selected') : ''}>${hourLabel(h)}</option>`)}</select></div>
       <div class="field inline"><label for="s-tz">Time zone</label><select id="s-tz" class="input sel sm" name="tz">${tzs.map((z) => html`<option value="${z}" ${p.tz === z ? raw('selected') : ''}>${z.replace(/_/g, ' ')}</option>`)}</select></div></div>
@@ -55,6 +93,7 @@ export function renderSettings(main) {
   <section class="card-sec" aria-labelledby="s-app"><h2 id="s-app">Desktop app</h2><div data-install-slot></div></section>
   <section class="card-sec" aria-labelledby="s-tour"><h2 id="s-tour">Getting started</h2><p>See the short tour again.</p><button type="button" class="btn" data-tour>Take the tour</button></section>`);
   installCard($('[data-install-slot]', main));
+  if (location.hash === '#email') { const sec = $('#email', main); if (sec) sec.scrollIntoView({ block: 'start' }); } // emails link here
   integrationsCard($('[data-integrations]', main)); // owners and admins (js/integrations.js)
   $('[data-tour]', main).addEventListener('click', () => changed('tour'));
   const feed = $('[data-feed]', main);
@@ -64,7 +103,9 @@ export function renderSettings(main) {
   const test = $('[data-push-test]', main);
   if (test) test.addEventListener('click', async () => { try { const r = await api('push/test', { method: 'POST' }); toast(r.sent ? 'Sent. It should appear in a moment.' : 'Nothing was sent: turn notifications off and on again.', { error: !r.sent }); } catch (err) { toast(err.message, { error: true }); } });
   const form = $('[data-prefs]', main);
+  syncEmail(form);
   form.addEventListener('change', async (e) => {
+    syncEmail(form);
     const fd = new FormData(form);
     if (e.target.name === 'push') {
       try {
@@ -81,9 +122,11 @@ export function renderSettings(main) {
     }
     const body = {
       board_in_my_tasks: fd.has('board_in_my_tasks'),
-      email_action: fd.has('email_action'), digest: fd.has('digest'), quiet: fd.has('quiet'), browser: fd.has('browser'),
+      ask_mode: fd.get('ask_mode'), mention_mode: fd.get('mention_mode'), other_mode: fd.get('other_mode'),
+      roundup_hour: Number(fd.get('roundup_hour')), roundup_day: Number(fd.get('roundup_day')), roundup_workdays: fd.has('roundup_workdays'),
+      quiet: fd.has('quiet'), browser: fd.has('browser'),
       ...(form.querySelector('[name=slack_dm]') ? { slack_dm: fd.has('slack_dm') } : {}),
-      digest_hour: Number(fd.get('digest_hour')), quiet_start: Number(fd.get('quiet_start')), quiet_end: Number(fd.get('quiet_end')), tz: fd.get('tz'),
+      quiet_start: Number(fd.get('quiet_start')), quiet_end: Number(fd.get('quiet_end')), tz: fd.get('tz'),
       off: Object.keys(KIND_LABEL).filter((k) => !fd.getAll('kind').includes(k)),
     };
     if (e.target.name === 'browser' && e.target.checked && 'Notification' in window && Notification.permission !== 'granted') {
@@ -147,7 +190,7 @@ export function renderHelp(main) {
       <li><b>Projects</b> hold the work for one thing: a campaign, an event, a newsletter. See a project as a <b>Board</b>, a <b>List</b>, a <b>Calendar</b> or a <b>Timeline</b>; it’s the same tasks each time.</li>
       <li><b>Drag</b> cards to move them: across columns on the board, to another day on the calendar, along the timeline. On a phone, press and hold first. With a keyboard: Space, arrows, Space.</li>
       <li><b>Open a task</b> to add details: dates, who’s on it, a checklist, files, and comments. Type <b>@</b> to mention someone.</li>
-      <li>The <b>Inbox</b> tells you only what needs you. Email comes only when something needs you and you haven’t seen it here.</li></ol></section>
+      <li>The <b>Inbox</b> tells you only what needs you. Email comes when you’re asked to act (review a task, changes requested) or @mentioned and haven’t seen it here. In Settings → Email settings (your avatar) choose right away, a roundup or off for each.</li></ol></section>
     <section class="card-sec" id="my-board"><h2>My board</h2><ul class="steps">
       <li><b>Only you can see it</b>: not your manager, not workspace admins, not app owners. It isn’t a project and isn’t listed with them.</li>
       <li>Three columns to start, <b>To do</b>, <b>Doing</b> and <b>Done</b>. Rename them, add your own, or move them left and right from each column’s ⋯ menu.</li>

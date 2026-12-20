@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, BASE, call, GUEST, makeEnv, NEWBIE, OUTSIDER, OWNER, STAFF, task, world } from './helpers.js';
-import { runJobs, sendPendingEmails } from '../src/jobs.js';
+import { runJobs } from '../src/jobs.js';
 import { ADDED_COLUMNS, SCHEMA_VERSION, SCHEMA, storedVersion } from '../src/schema.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -231,41 +231,7 @@ test('unblocked and completed alerts', async () => {
   assert.ok(o.items.some((i) => i.kinds.includes('completed')), 'the person who asked hears it is done');
 });
 
-test('emails: only action-needed, only if still unread after the delay, bundled, never in quiet hours; staging keeps an Outbox', async () => {
-  const env = await makeEnv({ EMAIL_ENABLED: 'on', RESEND_API_KEY: 're_test' }); // secret-scan: allow
-  const sent = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); return new Response('{}', { status: 200 }); };
-  try {
-    const { project } = await world(env);
-    await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { tz: 'UTC', quiet: false } });
-    const t1 = await task(env, OWNER, { project_id: project, title: 'One', assignee: STAFF });
-    const t2 = await task(env, OWNER, { project_id: project, title: 'Two', assignee: STAFF });
-    const t3 = await task(env, OWNER, { project_id: project, title: 'Three', assignee: STAFF });
-    await call(env, `/api/tasks/${t3.id}`, { as: STAFF }); // seen in the app: no email for it
-    assert.equal(await sendPendingEmails(env, new Date()), 0, 'not before the delay');
-    const later = new Date(Date.now() + 11 * 60000);
-    assert.equal(await sendPendingEmails(env, later), 1, 'one email for the person');
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].body.length, 1);
-    assert.match(sent[0].body[0].subject, /2 tasks need you/);
-    assert.ok(!sent[0].body[0].text.includes('Three'));
-    assert.equal(await sendPendingEmails(env, later), 0, 'never twice');
-    // Quiet hours: it waits.
-    await call(env, '/api/prefs', { method: 'PUT', as: ADMIN, body: { tz: 'UTC', quiet: true, quiet_start: 0, quiet_end: 23 } });
-    await task(env, OWNER, { project_id: project, title: 'Four', assignee: ADMIN });
-    assert.equal(await sendPendingEmails(env, new Date('2099-01-01T12:00:00Z')), 0);
-    void t1; void t2;
-  } finally { globalThis.fetch = realFetch; }
-  // Staging: never sent, kept in the Outbox.
-  const st = await makeEnv({ STAGING: '1', EMAIL_ENABLED: 'off' });
-  const w = await world(st);
-  await call(st, '/api/prefs', { method: 'PUT', as: STAFF, body: { tz: 'UTC', quiet: false } });
-  await task(st, OWNER, { project_id: w.project, title: 'Staging one', assignee: STAFF });
-  await sendPendingEmails(st, new Date(Date.now() + 11 * 60000));
-  const box = await st.DB.prepare('SELECT * FROM staging_outbox').all();
-  assert.equal(box.results.length, 1);
-});
+// Emails (the platform's email rule): test/email.test.js.
 
 test('due soon and overdue alerts: once per task and date', async () => {
   const env = await makeEnv();

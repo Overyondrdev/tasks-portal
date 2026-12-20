@@ -27,7 +27,7 @@ people, the sample workspace and the role tools.
 | `src/projects.js`, `src/templates.js` | Workspaces, projects, members, sections, templates, trash |
 | `src/comments.js` | Comments, @mentions, reactions, attachments (private R2) |
 | `src/inbox.js`, `src/prefs.js` | The Inbox (bundled, no duplicates), per-person alert settings and quiet hours |
-| `src/jobs.js`, `src/notify.js` | Background jobs (due alerts, delayed emails, digests) and the one `notify()` (Resend) |
+| `src/jobs.js`, `src/notify.js`, `src/emailrule.js` | Background jobs (due alerts, emails, reminders, daily summaries), the one `notify()` (Resend) and the email rule (what is emailed, when, limits, one-click unsubscribe) |
 | `src/ops.js`, `src/integrations.js` | Ops health check and roles; the phase 1 person-path seam `POST /api/integrations/requests` |
 | `src/integrations/`, `public/js/integrations.js` | Marketing Requests → projects (binding-only entrypoint `RequestsLink`), Asset Library reviews on tasks, Settings → Integrations (docs/LINKED-TOOLS.md) |
 | `src/links.js` | Linked items from other Yondr tools on a task (docs/SPEC.md "Linked items": the integrations' contract) |
@@ -65,8 +65,19 @@ people, the sample workspace and the role tools.
   in the Worker). Listed in My Tasks with a "My board" tag (setting `board_in_my_tasks`, on by default), in its owner's
   Workload row and Content calendar only. A card can move into a project; project tasks never move onto a board. Not a
   project: not in project lists, the Portfolio, templates, automations, custom fields or the Requests link.
-- **Alerts** (docs/SPEC.md "Alerts"): the Inbox is the single place; email only for "action needed" items still unread
-  after 10 minutes and outside quiet hours; optional daily digest; browser notifications opt-in.
+- **Alerts and email** (docs/SPEC.md "Alerts"): the Inbox is the single place. Email follows the platform's email rule
+  (handbook 06 "Emails to people"; `src/emailrule.js`) and each person's **Email settings** (Settings, from their
+  avatar; linked from every email; handbook 06 "Email settings: each person chooses"):
+  **Asked to act** (review a task given to you in Review, changes requested): right away (default) or twice a day
+  (9:00 and 14:00 Eastern, working days, together in one email); never off; at most two reminders (2 and 5 working
+  days). **Mentioned**: right away (10 minutes later if unread, three or more as one email, max 10 a day; default),
+  hourly, daily or weekly roundup, or off. **Everything else**: off (default), daily or weekly roundup. Roundups: daily
+  at an hour 8 am–6 pm Eastern (default 9, working days only unless unticked), weekly on a day and hour (default
+  Monday 9); one email with everything since the last; never empty. Right-away mentions: one email per task per person
+  per hour (asks are never held back; a waiting mention rides along with the ask); never about your own action.
+  `List-Unsubscribe` one click for optional kinds via the signed `/email/unsubscribe` (no session; sets that kind to
+  Off; its key is made once in the `settings` table, no secret). Earlier settings carry over (mentions off → Off;
+  daily digest at H → everything else daily at H). Browser notifications opt-in.
 - **Background jobs** (one cron, production; API requests as a backstop on staging): due alerts, emails/Slack DMs,
   digests, scheduled automations, status reminders, desktop notifications.
 - **Presence-lite:** polling every 15–20 s for "Updated by X just now". No WebSockets, no Durable Objects.

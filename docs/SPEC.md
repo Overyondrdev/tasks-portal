@@ -71,16 +71,50 @@ phase 2: task_links · custom_fields → task_field_values · automations → au
 
 ## Alerts
 
+Email follows the platform's email rule (handbook 06 "Emails to people: one rule for every portal", owner's
+decision 20 Dec 2026; `src/emailrule.js`): **an email has to need the person**; everything else is the Inbox only.
+
 | Kind | Who | Email? |
 | --- | --- | --- |
-| assigned | the new assignee | yes, if unread after 10 min |
-| mentioned | people @mentioned who can see the task | yes, if unread after 10 min |
+| review_request | someone given a task while it is in Review (by a person, or the "Moved to Review → approver" rule): review / approve it | **Asked to act**: right away, can't be switched off |
+| changes_requested | the assignee, when the Asset Library review asked for changes | **Asked to act**: right away, can't be switched off |
+| mentioned | people @mentioned who can see the task | **Mentioned**: 10 minutes later if still unread; 3+ = one email; on by default, can be switched off |
+| assigned | the new assignee (outside Review: no reply needed) | no (Inbox; roundup if chosen) |
 | comment | collaborators (never also as "mentioned") | no |
-| due_soon / overdue | the assignee, once per task and due date, in their time zone | no (digest) |
+| due_soon / overdue | the assignee, once per task and due date, in their time zone | no (roundup if chosen) |
 | unblocked | the assignee, when the last task theirs waited for is done | no |
 | completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |
 | status_due | a project's owner, on the weekly day they chose, when there's no status update that week (a project item, no task) | no |
 | request_delivered | a project's admins, when its Marketing Request was delivered while tasks are still open: close them or archive the project (a project item, once per delivery) | no |
+| ask_overdue | the person asked, when an ask is still open after its two reminders: shown as overdue | no |
+| ask_unanswered | the person who asked, once, when their ask is still open after two reminders | no |
+
+**Email limits** (tests: `test/email.test.js`): never about your own action; at most one email per task per person per
+hour for mentions (later ones wait for the hour); asks are never held back by it (handbook PR #148), and a mention
+still waiting on that task rides along in the ask's email; the same open ask is never sent twice; reminders only for asks, at most two
+(after 2 and 5 working days, while the task still waits: still in Review and yours / changes still to make), then the
+Inbox shows it overdue and the asker gets one note; at most 10 mention emails per person per day (the rest stay in the
+Inbox); right-away mention emails wait for the person's quiet hours (asks don't). Reminders only on working days
+8:00–18:00 Eastern.
+
+**Email settings: each person chooses** (handbook 06; `src/prefs.js` `ask_mode`, `mention_mode`, `other_mode`,
+`roundup_hour`, `roundup_day`, `roundup_workdays`; tests: `test/email-choices.test.js`):
+
+| Kind | Choices (default first) |
+| --- | --- |
+| Asked to act | Email right away · Email twice a day (9:00 and 14:00 Eastern, working days; the slot's asks in one email). Never off |
+| Mentioned | Email right away (10 minutes later, bundled) · Hourly roundup · Daily roundup · Weekly roundup · Off (Inbox only) |
+| Everything else | Off (Inbox only) · Daily roundup · Weekly roundup (what's new in the Inbox, plus due today and overdue) |
+
+Roundups: daily at an hour 8:00–18:00 Eastern (default 9:00), only on working days unless unticked; weekly on a day and
+hour (default Monday 9:00); hourly at the top of the hour outside quiet hours. One email with everything since the last;
+never empty; no separate emails for that kind; no hourly limit or daily cap (they are one email). Earlier settings map
+over: "email me when something needs me" / Mentions off → Mentioned Off; daily digest at H → Everything else daily at
+H (moved into 8–18). **Every email**: a subject naming
+the task and what is needed ("Review: Spring webinar brief"), one button, a plain-text part, "You're getting this
+because …", a link to Settings → Email settings, `List-Unsubscribe` (+ `List-Unsubscribe-Post` one click for mentions
+and the everything-else roundup, setting that kind to Off, through the signed `/email/unsubscribe`; asks: the link opens settings), From
+tasks@overyondrdev.com, Reply-To the person who acted. Queue and log: `email_queue`, `email_sent`.
 
 The project's automations switch three of these per project (on by default): `done_notify` (completed),
 `unblocked_notify` (unblocked) and `overdue_alert` (overdue; option: also the project owner).
@@ -94,10 +128,10 @@ same items, same timing.
 
 - Never about your own actions. One unread row per person and task: new events merge into it atomically (an upsert on
   a partial unique index), showing the newest first ("Mo mentioned you · 3 updates").
-- Opening the task reads it, which cancels its pending email. Emails are bundled per person per run, wait for quiet
-  hours to end (default 7 pm–8 am, own time zone) and are off until `RESEND_API_KEY` is set. Daily digest opt-in.
-- Per-person settings: email on/off, digest and its hour, quiet hours, time zone, kinds to leave out (never assigned or
-  mentions), browser notifications (opt-in, only while the app is open). App badge shows the unread count.
+- Opening the task reads it, which cancels its pending mention email. Email is off until `RESEND_API_KEY` is set
+  (and `EMAIL_ENABLED` is "on").
+- Per-person settings: **Email settings** (above), quiet hours, time zone, kinds to leave out of the Inbox (never assigned, mentions or asks), browser
+  notifications (opt-in, only while the app is open). App badge shows the unread count.
 
 ## Presence-lite
 
@@ -232,7 +266,7 @@ project is complete. Back the other way, a request delivered, cancelled or reope
 (`/link/requests/<link_id>/state`): delivered completes the Deliver task and shows "Delivered" (other open tasks are
 asked about, never closed), cancelled archives the project, reopened restores it. A task can link Asset Library assets (linked items of type `asset`); an Approved review of the
 current version moves the task to Done, Changes requested back to Doing (once per result, never over a person's move).
-Alert kind `changes_requested` (the assignee; Inbox only, no email).
+Alert kind `changes_requested` (the assignee; an ask to act under the email rule: emailed right away).
 Staging only (README "Staging", the Marketing Requests twin's projects): its end-to-end tests' requests land in the
 tests' database, a reseed of its demo reuses the projects of the same titles, and the projects it no longer has are
 removed, so the demo keeps one project per demo request.

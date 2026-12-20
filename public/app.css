@@ -1134,3 +1134,10 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 @media (max-width: 640px) { .ib-item { grid-template-columns: minmax(0, 1fr) auto; } }
 /* the filter row keeps together: beside the view switch when it fits, else on its own line (More opens a full row) */
 @media (min-width: 1101px) { .proj-head > .filterbar, .proj-head > .filterbar .chip-group { flex-wrap: nowrap; } .proj-head > .filterbar:has(.more-filters[open]) { flex-wrap: wrap; } }
+
+/* Email settings (public/js/settings.js): three rows, each a choice and one line; roundup times only when picked. */
+.email-row { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 16rem) minmax(0, 1fr); gap: 4px 12px; align-items: center; margin: 12px 0; }
+.email-row .hint { grid-column: 2 / -1; margin: 0; max-width: 34rem; }
+.email-when { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--y-side, #F7F9F1); }
+.email-when [hidden], .email-when[hidden] { display: none !important; }
+@media (max-width: 560px) { .email-row { grid-template-columns: 1fr; } .email-row .hint { grid-column: 1; } }
