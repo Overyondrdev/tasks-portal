@@ -96,7 +96,7 @@ test('mentions: 10 minutes later if unread; read = no email; 3 or more = one ema
   } finally { restore(); }
 });
 
-test('one email per task per person per hour; at most 10 mention emails a day', async () => {
+test('one email per task per person per hour for mentions; asks never held back; at most 10 mention emails a day', async () => {
   const { env, sent, restore } = await mailEnv();
   try {
     const { project } = await world(env);
@@ -104,14 +104,20 @@ test('one email per task per person per hour; at most 10 mention emails a day', 
     const t = await task(env, OWNER, { project_id: project, title: 'Hourly' });
     await comment(env, ADMIN, t.id, STAFF);
     assert.equal(await sendPendingEmails(env, later(11 * MIN)), 1);
-    // An ask on the same task 20 minutes later waits for the hour.
+    // Another mention on the same task 20 minutes later waits for the hour.
     await env.DB.prepare('UPDATE email_sent SET at = ?').bind(new Date(Date.now() - 20 * MIN).toISOString()).run();
+    await call(env, `/api/inbox/read`, { method: 'POST', as: STAFF, body: { all: true } });
+    await comment(env, OWNER, t.id, STAFF, 'one more thing');
+    assert.equal(await sendPendingEmails(env, later(11 * MIN)), 0, 'the mention is held back');
+    const m = await env.DB.prepare("SELECT due_at FROM email_queue WHERE kind = 'mention' AND sent_at IS NULL").first();
+    assert.ok(Date.parse(m.due_at) >= Date.now() + 39 * MIN, 'due when the hour is up');
+    // An ask on the same task inside that hour is NOT held back (handbook PR #148): it goes right away.
     await toReview(env, OWNER, t, STAFF);
-    assert.equal(sent.length, 1, 'held back');
-    const q = await env.DB.prepare("SELECT due_at FROM email_queue WHERE kind = 'ask'").first();
-    assert.ok(Date.parse(q.due_at) >= Date.now() + 39 * MIN, 'due when the hour is up');
-    assert.equal(await sendPendingEmails(env, later(41 * MIN)), 1);
+    assert.equal(sent.length, 2, 'the ask went out at once');
     assert.equal(sent[1].subject, 'Review: Hourly');
+    assert.match(sent[1].text, /also mentioned you on it/, 'the held mention rides along with the ask');
+    assert.equal(await sendPendingEmails(env, later(2 * 3600000)), 0, 'and is not sent again');
+    assert.equal(sent.length, 2);
     await call(env, '/api/prefs', { method: 'PUT', as: ADMIN, body: { tz: 'UTC', quiet: false } });
     // Daily cap: 10 mention emails already today → the 11th stays in the bell (and the summary).
     const now = later(11 * MIN);

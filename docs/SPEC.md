@@ -90,7 +90,8 @@ decision 20 Dec 2026; `src/emailrule.js`): **an email has to need the person**; 
 | ask_unanswered | the person who asked, once, when their ask is still open after two reminders | no |
 
 **Email limits** (tests: `test/email.test.js`): never about your own action; at most one email per task per person per
-hour (later ones wait for the hour); the same open ask is never sent twice; reminders only for asks, at most two
+hour for mentions (later ones wait for the hour); asks are never held back by it (handbook PR #148), and a mention
+still waiting on that task rides along in the ask's email; the same open ask is never sent twice; reminders only for asks, at most two
 (after 2 and 5 working days, while the task still waits: still in Review and yours / changes still to make), then the
 Inbox shows it overdue and the asker gets one note; at most 10 mention emails per person per day (the rest stay in the
 Inbox and the summary); mention emails wait for the person's quiet hours (asks don't). Reminders and summaries only on

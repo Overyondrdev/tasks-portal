@@ -15,7 +15,7 @@
 //                 optional daily summary (off by default, at the person's hour, Eastern time, working days 8:00–18:00).
 //
 // Limits for every email: never about your own action (src/inbox.js drops the actor); at most one email per task per
-// person per hour (later ones wait for the hour, or the summary); reminders and summaries only on working days
+// person per hour for mentions (later ones wait for the hour, or the summary; asks are never held back by it); reminders and summaries only on working days
 // 8:00–18:00 America/New_York. Emails are queued in `email_queue` and logged in `email_sent` (src/schema.js), sent by
 // notify() (src/notify.js); people who chose Slack DMs get the same message as a DM.
 import { notify, appUrl } from './notify.js';
@@ -137,8 +137,8 @@ export async function unsubscribeHeaders(env, to, optionalKind) {
 // ---------------------------------------------------------------- queueing (called by src/inbox.js)
 
 /**
- * Queue an email for an Inbox event, if the rule says it may be emailed. Asks go out right away (unless this task
- * was emailed to the person in the last hour); mentions 10 minutes later (or after the person's quiet hours).
+ * Queue an email for an Inbox event, if the rule says it may be emailed. Asks go out right away (never held by the
+ * hourly limit); mentions 10 minutes later (or after the person's quiet hours, and the hourly limit).
  * { recipient, kind, task, actor, asker, snippet, prefs }
  */
 export async function queueEmail(env, ctx, { recipient, kind, task, actor, asker, snippet, prefs }) {
@@ -226,9 +226,10 @@ export async function sendPendingEmails(env, now = new Date(), { ids = null } = 
   }
   for (const [to, { asks, mentions }] of byPerson) {
     const p = prefs.get(to);
-    // At most one email per task per person per hour: later ones wait for the hour.
-    const ripe = [];
-    for (const r of [...asks, ...mentions]) {
+    // At most one email per task per person per hour: later mentions wait for the hour. Asks never wait (handbook
+    // PR #148): an ask goes right away even if this task was emailed to the person in the last hour.
+    const ripe = [...asks];
+    for (const r of mentions) {
       const last = await lastEmailFor(env, to, r.task_id);
       if (last && Date.parse(last) + ITEM_GAP_MS > now.getTime()) { await setQueue(env, [r.id], 'due_at = ?', new Date(Date.parse(last) + ITEM_GAP_MS).toISOString()); continue; }
       ripe.push(r);
@@ -240,6 +241,13 @@ export async function sendPendingEmails(env, now = new Date(), { ids = null } = 
       const claim = await env.DB.prepare('UPDATE email_queue SET sent_at = ? WHERE id = ? AND sent_at IS NULL').bind(ts, r.id).run();
       if (!claim.meta || claim.meta.changes !== 1) continue;
       const msg = await askMessage(env, r, nameOf, false);
+      // Mentions on this task still waiting for this person ride along with the ask instead of a second email.
+      const { results: along } = await env.DB.prepare("SELECT id, actor FROM email_queue WHERE recipient = ? AND task_id = ? AND kind = 'mention' AND sent_at IS NULL AND skipped IS NULL").bind(to, r.task_id).all();
+      if (along.length) {
+        await setQueue(env, along.map((x) => x.id), 'sent_at = ?, skipped = ?', ts, 'with_ask');
+        const who = [...new Set(along.map((x) => nameOf(x.actor)).filter(Boolean))].join(' and ') || 'Someone';
+        msg.intro += ` ${who} also mentioned you on it.`;
+      }
       await logSent(env, r.id, to, 'ask', [r.task_id], now);
       sent += await deliver(env, p, msg, slack);
     }

@@ -69,8 +69,8 @@ people, the sample workspace and the role tools.
   (handbook 06 "Emails to people"; `src/emailrule.js`): **asked to act** (review a task given to you in Review,
   changes requested) right away and locked on, at most two reminders (2 and 5 working days); **@mentions** 10 minutes
   later if unread, three or more as one email, max 10 a day, switchable; everything else Inbox only plus an optional
-  **daily summary** (off by default, 8 am–6 pm Eastern, working days, never empty). One email per task per person per
-  hour, never about your own action. Settings → **Email settings**; `List-Unsubscribe` one click for optional kinds
+  **daily summary** (off by default, 8 am–6 pm Eastern, working days, never empty). Mentions: one email per task per person per
+  hour (asks are never held back; a waiting mention rides along with the ask); never about your own action. Settings → **Email settings**; `List-Unsubscribe` one click for optional kinds
   via the signed `/email/unsubscribe` (no session; can only turn an optional email off; its key is made once in the
   `settings` table, no secret). Browser notifications opt-in.
 - **Background jobs** (one cron, production; API requests as a backstop on staging): due alerts, emails/Slack DMs,
