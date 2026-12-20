@@ -66,8 +66,9 @@ people, the sample workspace and the role tools.
   Workload row and Content calendar only. A card can move into a project; project tasks never move onto a board. Not a
   project: not in project lists, the Portfolio, templates, automations, custom fields or the Requests link.
 - **Alerts and email** (docs/SPEC.md "Alerts"): the Inbox is the single place. Email follows the platform's email rule
-  (handbook 06 "Emails to people"; `src/emailrule.js`) and each person's **Email settings** (Settings, from their
-  avatar; linked from every email; handbook 06 "Email settings: each person chooses"):
+  (handbook 06 "Emails to people"; `src/emailrule.js`) and each person's **Email settings** (in place on **Your profile**,
+  `/profile#email`, which their picture at the foot of the sidebar opens; owner, 20 Dec 2026; the old `/settings` and
+  `/settings#email` open it too; linked from every email; handbook 06 "Email settings: each person chooses"):
   **Asked to act** (review a task given to you in Review, changes requested): right away (default) or twice a day
   (9:00 and 14:00 Eastern, working days, together in one email); never off; at most two reminders (2 and 5 working
   days). **Mentioned**: right away (10 minutes later if unread, three or more as one email, max 10 a day; default),
@@ -92,8 +93,8 @@ people, the sample workspace and the role tools.
   three use `innerHTML`). The sidebar header and the phone bar show the Tasks tile (handbook 13 "Portal icons"); a rail
   taller than the screen gets the kit's `.y-sb-scroll` (`fitNav()`). The sidebar is the kit's: `drawShell()` in
   `public/app.js` renders it with the escaping template (Search `Ctrl K`, New task, My tasks, My board, Inbox, Workload,
-  Calendar, Portfolio, Projects with their colour squares, New project, the workspace, saved filters; Tour, Help, you
-  (Settings and Sign out), Collapse `[`), and `YondrShell.wire()` adds the 64 px rail (remembered per person; collapsed
+  Calendar, Portfolio, Projects with their colour squares, New project, the workspace, saved filters; Tour, Help, your
+  picture (opens **Your profile**, `/profile`: who you are, Email settings, then the rest of your settings and Sign out), Collapse `[`), and `YondrShell.wire()` adds the 64 px rail (remembered per person; collapsed
   by default below 1024 px), the phone drawer (720 px and below) and the `[` shortcut. Every person (assignees,
   collaborators, comments, activity, workload, members, presence lines, Inbox) is `avatar()` in `public/js/core.js`, a
   wrapper over `YondrAvatar.html`: the Google photo from auth.overyondrdev.com (CSP `img-src

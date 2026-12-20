@@ -64,9 +64,9 @@ ${items.length ? `<table role="presentation" width="100%" cellpadding="0" cellsp
 <a href="${esc(appUrl(env, it.path || '/'))}" style="color:#1C300B;font-weight:700;text-decoration:none">${esc(it.label)}</a>${it.note ? `<div style="color:#4F6B35;font-size:14px;margin-top:2px">${esc(it.note)}</div>` : ''}</td></tr>`).join('')}</table>` : ''}
 <a href="${esc(url)}" style="display:inline-block;background:#1C300B;color:#F4F9D1;text-decoration:none;font-weight:700;font-size:15px;padding:12px 20px;border-radius:999px">${esc(m.cta || 'Open Yondr Tasks')}</a>
 <p style="margin:24px 0 0;color:#4F6B35;font-size:13px;line-height:1.5">${esc(m.why || 'You’re getting this because it needs you.')}</p>
-<p style="margin:8px 0 0;color:#4F6B35;font-size:13px;line-height:1.5">Choose what Yondr Tasks emails you in <a href="${esc(appUrl(env, '/settings#email'))}" style="color:#4F6B35">Email settings</a>.</p>
+<p style="margin:8px 0 0;color:#4F6B35;font-size:13px;line-height:1.5">Choose what Yondr Tasks emails you in <a href="${esc(appUrl(env, '/profile#email'))}" style="color:#4F6B35">Email settings</a>.</p>
 </td></tr></table></td></tr></table></body></html>`;
   const text = [m.title, '', m.intro || '', ...items.map((it) => `- ${it.label}${it.note ? ` (${it.note})` : ''}: ${appUrl(env, it.path || '/')}`), '', `${m.cta || 'Open Yondr Tasks'}: ${url}`, '',
-    m.why || 'You’re getting this because it needs you.', `Email settings: ${appUrl(env, '/settings#email')}`].join('\n');
+    m.why || 'You’re getting this because it needs you.', `Email settings: ${appUrl(env, '/profile#email')}`].join('\n');
   return { html, text, subject: String(m.subject || m.title).slice(0, 200) };
 }

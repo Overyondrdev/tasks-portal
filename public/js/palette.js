@@ -83,7 +83,7 @@ export function palette({ go }) {
     { group: 'Do', label: 'New project', icon: 'board', run: () => changed('new-project') },
     { group: 'Do', label: 'Tasks due this week (all projects)', icon: 'calendar', run: () => go('/tasks?assignee=me&due=week') },
     { group: 'Do', label: 'Overdue tasks', icon: 'alert', run: () => go('/tasks?due=overdue') },
-    { group: 'Do', label: 'Settings', icon: 'settings', run: () => go('/settings') },
+    { group: 'Do', label: 'Your profile and Email settings', icon: 'settings', run: () => go('/profile') },
     { group: 'Do', label: 'Help and keyboard shortcuts', icon: 'help', hint: '?', run: () => go('/help') },
   ];
   const draw = () => {

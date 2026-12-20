@@ -19,7 +19,7 @@ for (const width of WIDTHS) {
     const pages = [
       ['My Tasks', '/my'], ['Inbox', '/inbox'], ['board', `/p/${spring.id}/board`], ['list', `/p/${spring.id}/list`],
       ['calendar', `/p/${spring.id}/calendar`], ['timeline', `/p/${spring.id}/timeline`], ['task', `/p/${spring.id}/board?task=${task.id}`],
-      ['workspace', `/w/${me.workspaces[0].id}`], ['members', `/w/${me.workspaces[0].id}/members`], ['settings', '/settings'], ['help', '/help'],
+      ['workspace', `/w/${me.workspaces[0].id}`], ['members', `/w/${me.workspaces[0].id}/members`], ['profile', '/profile'], ['help', '/help'],
       ['due this week', '/tasks?assignee=me&due=week'], ['My board', '/board'], ['workload', '/workload'], ['content calendar', '/calendar'],
       ['portfolio', '/portfolio'],
     ];

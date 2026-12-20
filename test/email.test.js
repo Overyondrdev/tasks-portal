@@ -41,8 +41,8 @@ test('assignments are Inbox only; an ask (review) is emailed right away, even wi
     assert.match(m.from, /tasks@overyondrdev\.com/);
     assert.match(m.text, /You’re getting this because/);
     assert.match(m.text, /\/t\//);
-    assert.match(m.text, /Email settings: https:\/\/tasks\.overyondrdev\.com\/settings#email/);
-    assert.equal(m.headers['List-Unsubscribe'], '<https://tasks.overyondrdev.com/settings#email>', 'asks: the link opens settings');
+    assert.match(m.text, /Email settings: https:\/\/tasks\.overyondrdev\.com\/profile#email/);
+    assert.equal(m.headers['List-Unsubscribe'], '<https://tasks.overyondrdev.com/profile#email>', 'asks: the link opens settings');
     assert.equal(m.headers['List-Unsubscribe-Post'], undefined, 'asks can’t be turned off in one click');
     assert.equal((await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { ask_mode: 'off' } })).status, 400, 'asks can’t be turned off');
     assert.equal(await sendPendingEmails(env, later(2 * 3600000)), 0, 'never twice');
@@ -221,7 +221,7 @@ test('one-click unsubscribe: signed, optional kinds only; GET opens settings', a
   assert.equal((await call(env, '/api/prefs', { as: STAFF })).data.mention_mode, 'off');
   const g = await call(env, `/email/unsubscribe?t=${good}`, { as: null });
   assert.equal(g.status, 302);
-  assert.equal(g.res.headers.get('location'), '/settings#email');
+  assert.equal(g.res.headers.get('location'), '/profile#email');
 });
 
 test('staging: never sent, kept in the Outbox', async () => {

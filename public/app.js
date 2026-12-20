@@ -1,7 +1,7 @@
 // Yondr Tasks: the app shell. Sign-in is checked by the Worker on every request; this page only ever shows what the
 // API gives the signed-in person. One page: the sidebar, a router, keyboard shortcuts, the task panel and polling.
 //   /my  /board  /inbox  /p/:id/(board|list|calendar|timeline)  /t/:id  /w/:id(/members|/trash)  /tasks?…  /filters/:id
-//   /search?q=  /settings  /help  /workload  /calendar  /portfolio  /p/:id/updates
+//   /search?q=  /profile (was /settings, which still opens it)  /help  /workload  /calendar  /portfolio  /p/:id/updates
 //   ?task=<id> on any of them opens that task in the panel.
 import { $, api, avatar, changed, html, icon, local, modKey, nameOf, onChange, raw, render, state, toast, typing } from './js/core.js';
 import { openTask, closeTask, isOpen, openId } from './js/detail.js';
@@ -140,7 +140,7 @@ function drawShell() {
       ${canInstall() && !isInstalled() && !local.get('pwa.tip.dismissed', false) ? html`<div class="side-tip"><p>Use Tasks as a desktop app.</p><button type="button" class="y-btn y-btn--sm y-btn--primary" data-install>Install</button><button type="button" class="y-btn y-btn--sm y-btn--quiet" data-install-later>Not now</button></div>` : ''}
       <button type="button" class="y-sb-i" data-tour data-y-id="tour" data-y-tip="Tour">${kit('help')}<span class="y-sb-lb">Tour</span></button>
       ${item({ href: '/help', id: 'help', label: 'Help', ic: 'book' })}
-      <a class="y-sb-me" href="/settings" data-link data-y-tip="${me.name || me.email} · Settings" ${raw(cur('/settings'))}>${avatar(me.email, { size: 'lg' })}<span class="y-sb-lb"><span>${me.name || nameOf(me.email)}</span><small>${role ? `${role} · Settings` : 'Settings'}</small></span></a>
+      <a class="y-sb-me" href="/profile" data-link data-y-tip="${me.name || me.email} · Your profile" ${raw(cur('/profile'))}>${avatar(me.email, { size: 'lg' })}<span class="y-sb-lb"><span>${me.name || nameOf(me.email)}</span><small>${role ? `${role} · Your profile` : 'Your profile'}</small></span></a>
     </div>`);
   const mtop = $('#mtop-unread');
   if (mtop) { mtop.textContent = state.unread ? unread : ''; mtop.hidden = !state.unread; }
@@ -267,6 +267,8 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
     return;
   }
   if (path === '/' || path === '/index.html') { history.replaceState(null, '', '/my'); return route(); }
+  // Settings became Your profile (your picture at the foot of the sidebar): old links and emails still get there.
+  if (path === '/settings') { history.replaceState(null, '', `/profile${location.search}${location.hash}`); return route(); }
   const t = path.match(/^\/t\/([\w-]+)$/);
   if (t) return openFromLink(t[1]);
   if (isOpen() && (!task || task !== openId())) closeTask({ silent: true });
@@ -279,7 +281,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });
     else if (path === '/board') await routeProject(path, ctx, keepFocus, { board: true });
     else if (path === '/inbox') await renderInbox(main, ctx);
-    else if (path === '/settings') renderSettings(main);
+    else if (path === '/profile') renderSettings(main);
     else if (path === '/help') renderHelp(main);
     else if (path === '/workload') await renderWorkload(main, ctx);
     else if (path === '/calendar') await renderContentCalendar(main, ctx);

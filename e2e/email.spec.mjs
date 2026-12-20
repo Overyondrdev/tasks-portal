@@ -8,8 +8,10 @@ test.beforeAll(async () => { await reset(); });
 
 test('Email settings: three choices; asks never off; roundup times only when a roundup is picked', async ({ browser }) => {
   const page = await pageAs(browser, P.member, { viewport: { width: 375, height: 800 } });
-  await page.goto('/settings#email');
+  await page.goto('/settings#email'); // the old link: it opens Your profile's Email settings
   await settle(page);
+  await expect(page).toHaveURL(/\/profile#email$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Your profile' })).toBeVisible();
   const panel = page.locator('#email');
   await expect(panel.getByRole('heading', { name: 'Email settings' })).toBeVisible();
   const asks = panel.getByLabel('Asked to act');
@@ -34,6 +36,18 @@ test('Email settings: three choices; asks never off; roundup times only when a r
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('your picture at the foot of the sidebar opens Your profile, with Email settings in place', async ({ browser }) => {
+  const page = await pageAs(browser, P.member, { viewport: { width: 1280, height: 800 } });
+  await page.goto('/my');
+  await settle(page);
+  const me = page.locator('#side .y-sb-me');
+  await expect(me).toHaveAttribute('href', '/profile');
+  await me.click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Your profile' })).toBeVisible();
+  await expect(page.locator('#email').getByRole('heading', { name: 'Email settings' })).toBeVisible();
+});
+
 test('an ask goes out right away (the Outbox on staging): “Review: <task>”', async ({ browser }) => {
   const page = await pageAs(browser, P.owner);
   const spring = (await projects(page))['Spring campaign'];
@@ -45,7 +59,7 @@ test('an ask goes out right away (the Outbox on staging): “Review: <task>”',
   expect(mail, JSON.stringify(box.items.slice(0, 3))).toBeTruthy();
   expect([P.member, P.admin]).toContain(mail.to_email);
   expect(mail.text).toContain('You’re getting this because');
-  expect(mail.text).toContain('/settings#email');
+  expect(mail.text).toContain('/profile#email');
 });
 
 test('one-click unsubscribe needs a valid signature; GET opens the settings', async ({ browser }) => {
@@ -55,5 +69,5 @@ test('one-click unsubscribe needs a valid signature; GET opens the settings', as
   expect(bad.status()).toBe(400);
   const get = await page.context().request.get('/email/unsubscribe?t=x', { maxRedirects: 0 });
   expect(get.status()).toBe(302);
-  expect(get.headers().location).toBe('/settings#email');
+  expect(get.headers().location).toBe('/profile#email');
 });
