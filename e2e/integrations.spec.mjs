@@ -167,7 +167,7 @@ test('request → project → progress; asset approved in the library → task D
     await expect(op.locator('.int-brief .ib-dl')).toBeVisible();
     await shot(op, `project-brief-${width}`);
     await cleanLayout(op, `project at ${width}`);
-    await op.goto('/settings');
+    await op.goto('/profile');
     await expect(op.locator('#s-int')).toBeVisible();
     await op.locator('#s-int').scrollIntoViewIfNeeded();
     await shot(op, `settings-integrations-${width}`);

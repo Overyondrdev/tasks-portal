@@ -57,7 +57,7 @@ export async function renderInbox(main, { openTask }) {
         <button type="button" class="icon-btn sm" data-archive="${it.id}" aria-label="Done: take it out of the Inbox" title="Done">${icon('archive', 16)}</button>
       </span></li>`)}</ul>`
     : html`<div class="empty teach"><h2>${filter === 'unread' ? 'Nothing unread' : 'All clear'}</h2><p>When someone assigns you a task, @mentions you or replies on a task you follow, it shows up here. Due dates too.
-      You get an email only when something needs you and you haven’t seen it here; change that in <a href="/settings" data-link>Settings</a>.</p></div>`}`);
+      You get an email only when something needs you and you haven’t seen it here; change that in <a href="/profile#email" data-link>Email settings</a> on your profile.</p></div>`}`);
 
   if (main.dataset.wired) return;
   main.dataset.wired = '1';

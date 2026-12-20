@@ -112,7 +112,7 @@ never empty; no separate emails for that kind; no hourly limit or daily cap (the
 over: "email me when something needs me" / Mentions off → Mentioned Off; daily digest at H → Everything else daily at
 H (moved into 8–18). **Every email**: a subject naming
 the task and what is needed ("Review: Spring webinar brief"), one button, a plain-text part, "You're getting this
-because …", a link to Settings → Email settings, `List-Unsubscribe` (+ `List-Unsubscribe-Post` one click for mentions
+because …", a link to Your profile → Email settings (`/profile#email`; the old `/settings#email` opens it too), `List-Unsubscribe` (+ `List-Unsubscribe-Post` one click for mentions
 and the everything-else roundup, setting that kind to Off, through the signed `/email/unsubscribe`; asks: the link opens settings), From
 tasks@overyondrdev.com, Reply-To the person who acted. Queue and log: `email_queue`, `email_sent`.
 

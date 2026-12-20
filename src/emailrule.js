@@ -145,7 +145,7 @@ export async function readUnsubscribeToken(env, token) {
  */
 export async function unsubscribeRoute(request, env, url) {
   const text = (status, body) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
-  if (request.method === 'GET' || request.method === 'HEAD') return new Response(null, { status: 302, headers: { location: '/settings#email', 'cache-control': 'no-store' } });
+  if (request.method === 'GET' || request.method === 'HEAD') return new Response(null, { status: 302, headers: { location: '/profile#email', 'cache-control': 'no-store' } });
   if (request.method !== 'POST') return text(405, 'Method not allowed');
   const who = await readUnsubscribeToken(env, url.searchParams.get('t'));
   if (!who) return text(400, 'This link is not valid. Open Yondr Tasks → Settings → Email settings.');
@@ -155,7 +155,7 @@ export async function unsubscribeRoute(request, env, url) {
 
 /** List-Unsubscribe headers: one click for optional kinds, the settings page for asks (they can't be turned off). */
 export async function unsubscribeHeaders(env, to, optionalKind) {
-  if (!optionalKind) return { 'List-Unsubscribe': `<${appUrl(env, '/settings#email')}>` };
+  if (!optionalKind) return { 'List-Unsubscribe': `<${appUrl(env, '/profile#email')}>` };
   const t = await unsubscribeToken(env, to, optionalKind);
   return { 'List-Unsubscribe': `<${appUrl(env, `/email/unsubscribe?t=${t}`)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
 }

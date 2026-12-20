@@ -1,4 +1,5 @@
-// Settings (alerts, quiet hours, digest, browser notifications, the desktop app), Help (how it works, shortcuts, the
+// Your profile (the picture at the foot of the sidebar; /settings still opens it): who you are, Email settings in place
+// (#email: every email links there), then alerts, quiet hours, browser notifications and the desktop app. Help (how it works, shortcuts, the
 // tour) and the cross-project task lists (saved filters, "due this week", search results).
 import { $, api, avatar, changed, html, icon, modKey, raw, render, state, toast, today } from './core.js';
 import { disablePush, enablePush, installCard, pushSupported } from './pwa.js';
@@ -6,6 +7,7 @@ import { integrationsCard } from './integrations.js';
 import { completeBtn, dueChip, priorityPill, projectDot, tagChips } from './taskui.js';
 
 const KIND_LABEL = { comment: 'Replies on tasks I follow', due_soon: 'My tasks due soon', overdue: 'My overdue tasks', unblocked: 'My tasks that can start (what they waited for is done)', completed: 'Tasks I asked for are done', status_due: 'Reminders to post my projects’ status updates', request_delivered: 'A marketing request was delivered while my project still has open tasks' };
+const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', member: 'Member', guest: 'Guest' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const SUMMARY_HOURS = Array.from({ length: 11 }, (_, i) => 8 + i); // 8 am – 6 pm Eastern (src/prefs.js)
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -47,13 +49,12 @@ export function renderSettings(main) {
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const feats = state.me.features || {};
   const canPush = feats.push && pushSupported();
-  render(main, html`<header class="page-head"><div class="ph-row"><div class="ph-title"><p class="eyebrow">Settings</p><h1 id="page-title" tabindex="-1">Settings</h1>
-    <p class="lede y-person">${avatar(state.me.email, { size: 'sm' })}<span>${state.me.email}</span></p></div>
+  const ws = state.me.workspaces.find((w) => w.id === state.wsId);
+  const role = ws && ROLE_LABEL[ws.role] ? ROLE_LABEL[ws.role] : state.me.app_role === 'owner' ? 'Owner' : '';
+  render(main, html`<header class="page-head"><div class="ph-row"><div class="ph-title profile-head">${avatar(state.me.email, { size: 'lg' })}<div><p class="eyebrow">Your account</p><h1 id="page-title" tabindex="-1">Your profile</h1>
+    <p class="lede profile-who"><b>${state.me.name || state.me.email}</b><span>${state.me.email}</span>${role ? html`<span>${role}</span>` : ''}</p></div></div>
     <div class="ph-actions"><a class="btn" href="https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin)}">Sign out</a></div></div></header>
   <form class="settings" data-prefs>
-    <section class="card-sec" aria-labelledby="s-board"><h2 id="s-board">My board</h2>
-      <label class="check"><input type="checkbox" name="board_in_my_tasks" ${p.board_in_my_tasks !== false ? raw('checked') : ''} /> <span><b>List my board’s tasks in My Tasks</b><small>Tagged “My board”, in the right Today or Upcoming group, so My Tasks stays your one daily list. Only you see them.</small></span></label>
-    </section>
     <section class="card-sec" id="email" aria-labelledby="s-email"><h2 id="s-email">Email settings</h2>
       <p class="hint">Choose how and how often Yondr Tasks emails you. Everything is always in your Inbox.</p>
       ${emailRow('ask_mode', 'Asked to act', p.ask_mode, ASK_CHOICES)}
@@ -65,6 +66,9 @@ export function renderSettings(main) {
         <label class="check" data-when-workdays><input type="checkbox" name="roundup_workdays" ${p.roundup_workdays !== false ? raw('checked') : ''} /> <span>Daily roundups only on working days</span></label>
       </div>
       <p class="hint">A roundup is one email with everything since the last one. Nothing new, no email.</p>
+    </section>
+    <section class="card-sec" aria-labelledby="s-board"><h2 id="s-board">My board</h2>
+      <label class="check"><input type="checkbox" name="board_in_my_tasks" ${p.board_in_my_tasks !== false ? raw('checked') : ''} /> <span><b>List my board’s tasks in My Tasks</b><small>Tagged “My board”, in the right Today or Upcoming group, so My Tasks stays your one daily list. Only you see them.</small></span></label>
     </section>
     <section class="card-sec" aria-labelledby="s-quiet"><h2 id="s-quiet">Quiet hours</h2>
       <label class="check"><input type="checkbox" name="quiet" ${p.quiet ? raw('checked') : ''} /> <span><b>No mention emails in quiet hours</b><small>They wait until quiet hours end. Asks to act still come. The Inbox still updates.</small></span></label>
@@ -163,7 +167,7 @@ async function ownerCard(el) {
     render(el, html`<form data-own>
       <label class="check"><input type="checkbox" name="ai_enabled" ${s.ai_enabled ? raw('checked') : ''} ${r.ready.ai ? '' : raw('disabled')} /> <span><b>AI help</b><small>${r.ready.ai ? 'Suggested steps from a brief, thread summaries, “What changed while I was away?”. Always a draft people accept; answers are cached.' : 'Not available on this deployment (no Workers AI binding).'}</small></span></label>
       <div class="field inline"><label for="o-limit">AI requests per person per day</label><input id="o-limit" class="input sm" type="number" min="0" max="500" name="ai_daily_limit" value="${s.ai_daily_limit}" /></div>
-      <label class="check"><input type="checkbox" name="ical_enabled" ${s.ical_enabled ? raw('checked') : ''} /> <span><b>Calendar links</b><small>Lets each person make a private iCal link of their tasks (Settings → Your calendar).</small></span></label>
+      <label class="check"><input type="checkbox" name="ical_enabled" ${s.ical_enabled ? raw('checked') : ''} /> <span><b>Calendar links</b><small>Lets each person make a private iCal link of their tasks (Your profile → Your calendar).</small></span></label>
       <label class="check"><input type="checkbox" name="slack_enabled" ${s.slack_enabled ? raw('checked') : ''} ${r.ready.slack ? '' : raw('disabled')} /> <span><b>Slack</b><small>${r.ready.slack ? '/task, “Create task from message”, and alerts as Slack DMs for people who choose them.' : 'Waiting for the Slack app’s secrets (docs/INTEGRATIONS.md in the repository).'}</small></span></label>
       <p class="hint">Desktop notifications: ${r.ready.push ? 'ready' : 'waiting for the VAPID keys'}. Email: ${r.ready.email ? 'on' : 'off (no Resend key yet)'}.</p></form>`);
   };
@@ -190,13 +194,13 @@ export function renderHelp(main) {
       <li><b>Projects</b> hold the work for one thing: a campaign, an event, a newsletter. See a project as a <b>Board</b>, a <b>List</b>, a <b>Calendar</b> or a <b>Timeline</b>; it’s the same tasks each time.</li>
       <li><b>Drag</b> cards to move them: across columns on the board, to another day on the calendar, along the timeline. On a phone, press and hold first. With a keyboard: Space, arrows, Space.</li>
       <li><b>Open a task</b> to add details: dates, who’s on it, a checklist, files, and comments. Type <b>@</b> to mention someone.</li>
-      <li>The <b>Inbox</b> tells you only what needs you. Email comes when you’re asked to act (review a task, changes requested) or @mentioned and haven’t seen it here. In Settings → Email settings (your avatar) choose right away, a roundup or off for each.</li></ol></section>
+      <li>The <b>Inbox</b> tells you only what needs you. Email comes when you’re asked to act (review a task, changes requested) or @mentioned and haven’t seen it here. On your profile (your picture at the foot of the sidebar) → Email settings, choose right away, a roundup or off for each.</li></ol></section>
     <section class="card-sec" id="my-board"><h2>My board</h2><ul class="steps">
       <li><b>Only you can see it</b>: not your manager, not workspace admins, not app owners. It isn’t a project and isn’t listed with them.</li>
       <li>Three columns to start, <b>To do</b>, <b>Doing</b> and <b>Done</b>. Rename them, add your own, or move them left and right from each column’s ⋯ menu.</li>
       <li><b>Drag</b> cards between columns (on a phone, press and hold; with a keyboard, Space, arrows, Space). A card dragged to <b>Done</b> is done, and a task you tick off anywhere moves to Done.</li>
       <li>Cards have a due date, a priority, a checklist and notes. There’s no assignee: they’re always yours. No comments either: it’s just for you.</li>
-      <li><b>My Tasks</b> lists them too, tagged “My board”, by date. Don’t want that? Turn it off in Settings or the board’s ⋯ menu.</li>
+      <li><b>My Tasks</b> lists them too, tagged “My board”, by date. Don’t want that? Turn it off on your profile (your picture) or in the board’s ⋯ menu.</li>
       <li>Ready to share one? Open it, ⋯ → <b>Move to a project</b>. It becomes a normal project task. Project tasks never move onto your board.</li></ul></section>
     <section class="card-sec"><h2>Team views</h2><ul class="steps">
       <li><b>Workload</b>: everyone’s open work for this week and the next three, against their weekly capacity. Drag a task to someone with room (or use its ⋯ menu). Give tasks an <b>effort</b> (S, M, L, XL) for a truer picture.</li>

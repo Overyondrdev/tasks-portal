@@ -220,7 +220,7 @@ test('custom fields: a List column, edited in place, and a filter under More', a
 test('desktop notifications: opt in on this computer (Settings), then a test notification', async ({ browser }) => {
   const page = await pageAs(browser, P.member, { deviceScaleFactor: 2, serviceWorkers: 'allow' });
   await page.context().grantPermissions(['notifications']);
-  await page.goto('/settings');
+  await page.goto('/profile');
   await settle(page);
   const me = await req(page).get('/api/me');
   const box = page.getByLabel(/Notify me on this computer/);
@@ -246,7 +246,7 @@ for (const width of [375, 768, 1280]) {
     const pr = await projects(page);
     const spring = pr['Spring campaign'];
     const pages = [['workload', '/workload'], ['calendar', '/calendar'], ['portfolio', '/portfolio'], ['updates', `/p/${spring.id}/updates`],
-      ['timeline', `/p/${spring.id}/timeline`], ['list', `/p/${spring.id}/list`], ['settings', '/settings']];
+      ['timeline', `/p/${spring.id}/timeline`], ['list', `/p/${spring.id}/list`], ['profile', '/profile']];
     const found = [];
     for (const [name, path] of pages) {
       await page.goto(path);

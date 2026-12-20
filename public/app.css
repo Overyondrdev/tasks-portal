@@ -1141,3 +1141,8 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 .email-when { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--y-side, #F7F9F1); }
 .email-when [hidden], .email-when[hidden] { display: none !important; }
 @media (max-width: 560px) { .email-row { grid-template-columns: 1fr; } .email-row .hint { grid-column: 1; } }
+/* Your profile (js/settings.js): the person at the top, then Email settings. */
+.profile-head { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.profile-head > .y-av { --y-av: 56px; font-size: 19px; flex: none; }
+.profile-who { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .profile-head { align-items: flex-start; } .profile-head > .y-av { --y-av: 44px; font-size: 16px; } }
