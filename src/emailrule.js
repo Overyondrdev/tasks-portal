@@ -10,9 +10,14 @@
 //                   the person's Inbox and the person who asked gets one Inbox note. The same ask is never sent twice.
 //   Mentioned     mentioned          → emailed 10 minutes later if still unread; 3 or more waiting = one email; on by
 //                   default, can be switched off; at most 10 mention emails per person per day (then the bell and the
-//                   daily summary).
+//                   roundup).
 //   Everything else (assigned, comments, due dates, done, unblocked, status reminders, …): the Inbox only, plus the
-//                 optional daily summary (off by default, at the person's hour, Eastern time, working days 8:00–18:00).
+//                 optional roundup (off by default; daily or weekly at the person's time, Eastern).
+//
+// Each person's Email settings (src/prefs.js; handbook 06 "Email settings: each person chooses") change the timing:
+// asks right away or twice a day (9:00 and 14:00 Eastern, working days, together in one email); mentions right away,
+// as an hourly / daily / weekly roundup, or off; everything else off or as a daily / weekly roundup (src/jobs.js). A
+// roundup is one email listing everything since the last; never empty; no separate emails for that kind.
 //
 // Limits for every email: never about your own action (src/inbox.js drops the actor); at most one email per task per
 // person per hour for mentions (later ones wait for the hour, or the summary; asks are never held back by it); reminders and summaries only on working days
@@ -20,7 +25,7 @@
 // notify() (src/notify.js); people who chose Slack DMs get the same message as a DM.
 import { notify, appUrl } from './notify.js';
 import { notifyTask } from './inbox.js';
-import { emailDueAt, prefsFor, savePrefs } from './prefs.js';
+import { emailDueAt, inQuietHours, prefsFor, savePrefs } from './prefs.js';
 import { namesFor } from './people.js';
 import { slackDm, slackOn } from './slack.js';
 import { newId, nowIso, quietly, str } from './util.js';
@@ -77,10 +82,31 @@ export function workingDaysSince(fromIso, now = new Date()) {
   return n;
 }
 
+export const ASK_SLOTS = [9, 14];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function easternDay(now) { return DAYS.indexOf(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short' }).format(now)); }
+/** Does `now` (any minute of the hour) fall in a roundup slot? mode: twice (asks) | hourly | daily | weekly. */
+export function inSlot(p, mode, now) {
+  const e = eastern(now);
+  if (mode === 'twice') return !e.weekend && ASK_SLOTS.includes(e.hour);
+  if (mode === 'hourly') return !inQuietHours(p, now);
+  if (e.hour !== p.roundup_hour) return false;
+  if (mode === 'daily') return !(p.roundup_workdays && e.weekend);
+  if (mode === 'weekly') return easternDay(now) === p.roundup_day;
+  return false;
+}
+/** The start of the next slot strictly after `now` (top of an hour; Eastern offsets are whole hours). */
+export function nextSlot(p, mode, now = new Date()) {
+  let t = new Date(Math.floor(now.getTime() / 3600000) * 3600000 + 3600000);
+  for (let i = 0; i < 24 * 8; i++, t = new Date(t.getTime() + 3600000)) if (inSlot(p, mode, t)) return t.toISOString();
+  return t.toISOString();
+}
+const isRoundup = (mode) => mode === 'hourly' || mode === 'daily' || mode === 'weekly';
+
 // ---------------------------------------------------------------- one-click unsubscribe (signed links)
 
 // The optional kinds a link may turn off, and the pref each one sets.
-export const OPTIONAL = { mentions: { email_mentions: false }, summary: { digest: false } };
+export const OPTIONAL = { mentions: { mention_mode: 'off' }, summary: { other_mode: 'off' } };
 const enc = new TextEncoder();
 const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -124,7 +150,7 @@ export async function unsubscribeRoute(request, env, url) {
   const who = await readUnsubscribeToken(env, url.searchParams.get('t'));
   if (!who) return text(400, 'This link is not valid. Open Yondr Tasks → Settings → Email settings.');
   await savePrefs(env, who.email, OPTIONAL[who.kind]);
-  return text(200, who.kind === 'mentions' ? 'Mention emails are off. Turn them back on in Yondr Tasks → Settings → Email settings.' : 'The daily summary is off. Turn it back on in Yondr Tasks → Settings → Email settings.');
+  return text(200, who.kind === 'mentions' ? 'Mention emails are off. Turn them back on in Yondr Tasks → Settings → Email settings.' : 'Roundup emails about everything else are off. Turn them back on in Yondr Tasks → Settings → Email settings.');
 }
 
 /** List-Unsubscribe headers: one click for optional kinds, the settings page for asks (they can't be turned off). */
@@ -138,7 +164,8 @@ export async function unsubscribeHeaders(env, to, optionalKind) {
 
 /**
  * Queue an email for an Inbox event, if the rule says it may be emailed. Asks go out right away (never held by the
- * hourly limit); mentions 10 minutes later (or after the person's quiet hours, and the hourly limit).
+ * hourly limit) or at the next twice-a-day slot; mentions 10 minutes later (after the person's quiet hours and the
+ * hourly limit), at their next roundup, or not at all (off).
  * { recipient, kind, task, actor, asker, snippet, prefs }
  */
 export async function queueEmail(env, ctx, { recipient, kind, task, actor, asker, snippet, prefs }) {
@@ -149,12 +176,16 @@ export async function queueEmail(env, ctx, { recipient, kind, task, actor, asker
     // The same ask is never sent twice: one open ask per person, task and kind.
     const open = await env.DB.prepare('SELECT id FROM email_queue WHERE recipient = ? AND task_id = ? AND event = ? AND resolved_at IS NULL AND skipped IS NULL').bind(recipient, task.id, kind).first();
     if (open) return null;
-  } else if (prefs && !prefs.email_mentions) return null;
-  const due = ek === 'ask' ? ts.toISOString() : prefs ? emailDueAt({ ...prefs }, ts) : new Date(ts.getTime() + MENTION_DELAY_MS).toISOString();
+  } else if (prefs && prefs.mention_mode === 'off') return null;
+  const p = prefs || {};
+  const twice = ek === 'ask' && p.ask_mode === 'twice';
+  const due = ek === 'ask' ? (twice ? nextSlot(p, 'twice', ts) : ts.toISOString())
+    : isRoundup(p.mention_mode) ? nextSlot(p, p.mention_mode, ts)
+    : prefs ? emailDueAt({ ...prefs }, ts) : new Date(ts.getTime() + MENTION_DELAY_MS).toISOString();
   const id = newId();
   await env.DB.prepare(`INSERT INTO email_queue (id, recipient, kind, event, task_id, project_id, actor, asked_by, snippet, created_at, due_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, recipient, ek, kind, task.id, task.project_id || null, actor || null, isPerson(asker) ? asker : isPerson(actor) ? actor : null, str(snippet, 280), ts.toISOString(), due).run();
-  if (ek === 'ask') {
+  if (ek === 'ask' && !twice) {
     const work = quietly('ask email', () => sendPendingEmails(env, ts, { ids: [id] }));
     if (ctx && ctx.waitUntil) ctx.waitUntil(work); else await work;
   }
@@ -228,33 +259,41 @@ export async function sendPendingEmails(env, now = new Date(), { ids = null } = 
     const p = prefs.get(to);
     // At most one email per task per person per hour: later mentions wait for the hour. Asks never wait (handbook
     // PR #148): an ask goes right away even if this task was emailed to the person in the last hour.
+    const roundup = isRoundup(p.mention_mode); // a roundup lists everything since the last: no hourly limit, no cap
     const ripe = [...asks];
     for (const r of mentions) {
+      if (roundup) { ripe.push(r); continue; }
       const last = await lastEmailFor(env, to, r.task_id);
       if (last && Date.parse(last) + ITEM_GAP_MS > now.getTime()) { await setQueue(env, [r.id], 'due_at = ?', new Date(Date.parse(last) + ITEM_GAP_MS).toISOString()); continue; }
       ripe.push(r);
     }
-    // Asks: one email each, right away; never switched off.
+    // Asks: never switched off. Right away: one email each. Twice a day: the slot's asks together in one email.
+    const open = [];
     for (const r of ripe.filter((x) => x.kind === 'ask')) {
       const task = { status: r.task_status, assignee_email: r.task_assignee, completed_at: r.task_done, trashed_at: r.task_trashed };
       if (!askOpen(r.event, task, to)) { await setQueue(env, [r.id], 'skipped = ?, resolved_at = ?', 'resolved', ts); continue; }
       const claim = await env.DB.prepare('UPDATE email_queue SET sent_at = ? WHERE id = ? AND sent_at IS NULL').bind(ts, r.id).run();
-      if (!claim.meta || claim.meta.changes !== 1) continue;
-      const msg = await askMessage(env, r, nameOf, false);
-      // Mentions on this task still waiting for this person ride along with the ask instead of a second email.
-      const { results: along } = await env.DB.prepare("SELECT id, actor FROM email_queue WHERE recipient = ? AND task_id = ? AND kind = 'mention' AND sent_at IS NULL AND skipped IS NULL").bind(to, r.task_id).all();
-      if (along.length) {
+      if (claim.meta && claim.meta.changes === 1) open.push(r);
+    }
+    const askEmails = p.ask_mode === 'twice' && open.length > 1 ? [open] : open.map((r) => [r]);
+    for (const group of askEmails) {
+      const msg = group.length === 1 ? await askMessage(env, group[0], nameOf, false) : await askRoundupMessage(env, to, group, nameOf);
+      // Mentions on these tasks still waiting for this person ride along with the ask instead of a second email.
+      for (const r of group) {
+        const { results: along } = await env.DB.prepare("SELECT id, actor FROM email_queue WHERE recipient = ? AND task_id = ? AND kind = 'mention' AND sent_at IS NULL AND skipped IS NULL").bind(to, r.task_id).all();
+        if (!along.length) continue;
         await setQueue(env, along.map((x) => x.id), 'sent_at = ?, skipped = ?', ts, 'with_ask');
         const who = [...new Set(along.map((x) => nameOf(x.actor)).filter(Boolean))].join(' and ') || 'Someone';
-        msg.intro += ` ${who} also mentioned you on it.`;
+        if (group.length === 1) msg.intro += ` ${who} also mentioned you on it.`;
+        else { const it = msg.items.find((i) => i.path === `/t/${r.task_id}`); if (it) it.note += ` · ${who} also mentioned you`; }
       }
-      await logSent(env, r.id, to, 'ask', [r.task_id], now);
+      await logSent(env, group[0].id, to, 'ask', group.map((r) => r.task_id), now);
       sent += await deliver(env, p, msg, slack);
     }
     // Mentions: still unread (opening the task cancels it), switched on, under the daily cap; 3 or more = one email.
     const waiting = [];
     for (const r of ripe.filter((x) => x.kind === 'mention')) {
-      if (!p.email_mentions) { await setQueue(env, [r.id], 'skipped = ?', 'off'); continue; }
+      if (p.mention_mode === 'off') { await setQueue(env, [r.id], 'skipped = ?', 'off'); continue; }
       const unread = await env.DB.prepare('SELECT 1 AS y FROM notifications WHERE recipient = ? AND task_id = ? AND read_at IS NULL AND archived_at IS NULL').bind(to, r.task_id).first();
       if (!unread) { await setQueue(env, [r.id], 'skipped = ?', 'read'); continue; }
       waiting.push(r);
@@ -264,14 +303,14 @@ export async function sendPendingEmails(env, now = new Date(), { ids = null } = 
     const perTask = new Map();
     for (const r of waiting) { if (!perTask.has(r.task_id)) perTask.set(r.task_id, []); perTask.get(r.task_id).push(r); }
     const groups = [...perTask.values()];
-    const emails = groups.length >= BUNDLE_AT ? [groups] : groups.map((g) => [g]);
+    const emails = roundup || groups.length >= BUNDLE_AT ? [groups] : groups.map((g) => [g]);
     let today = await mentionEmailsToday(env, to, now);
     for (const email of emails) {
       const rowIds = email.flat().map((r) => r.id);
-      if (today >= MENTION_DAILY_CAP) { await setQueue(env, rowIds, 'skipped = ?', 'capped'); continue; } // the bell and the summary have it
+      if (!roundup && today >= MENTION_DAILY_CAP) { await setQueue(env, rowIds, 'skipped = ?', 'capped'); continue; } // the bell and the summary have it
       const claim = await env.DB.prepare(`UPDATE email_queue SET sent_at = ? WHERE id IN (${rowIds.map(() => '?').join(',')}) AND sent_at IS NULL`).bind(ts, ...rowIds).run();
       if (!claim.meta || claim.meta.changes !== rowIds.length) continue;
-      const msg = await mentionMessage(env, to, email, nameOf);
+      const msg = await mentionMessage(env, to, email, nameOf, roundup ? p.mention_mode : null);
       await logSent(env, rowIds[0], to, 'mention', email.map((g) => g[0].task_id), now);
       today++;
       sent += await deliver(env, p, msg, slack);
@@ -296,12 +335,38 @@ async function askMessage(env, r, nameOf, reminder, n = 0) {
   };
 }
 
-async function mentionMessage(env, to, groups, nameOf) {
+async function askRoundupMessage(env, to, rows, nameOf) {
+  const items = rows.map((r) => {
+    const t = ASK_TEXT[r.event] || { verb: 'Needs you', line: 'needs you' };
+    const who = nameOf(r.asked_by) || nameOf(r.actor);
+    return { label: `${t.verb}: ${r.task_title || 'A task'}`, note: r.event === 'changes_requested' ? t.line : `${who || 'Someone'} ${t.line}`, path: `/t/${r.task_id}` };
+  });
+  return {
+    to, kind: 'ask', ref: rows[0].id,
+    subject: `${rows.length} asks: ${items.slice(0, 2).map((i) => i.label).join(', ')}${rows.length > 2 ? ` and ${rows.length - 2} more` : ''}`,
+    title: `${rows.length} tasks are waiting for you`, intro: 'Your asks since the last email (you get them twice a day).', items, path: '/inbox', cta: 'Open your Inbox',
+    why: 'You’re getting this because people asked you to act, and you chose to get asks twice a day. Emails that ask you to act can’t be turned off.',
+    replyTo: null, headers: await unsubscribeHeaders(env, to, null),
+  };
+}
+
+async function mentionMessage(env, to, groups, nameOf, roundup = null) {
   const first = groups[0][0];
   const actors = [...new Set(groups.flat().map((r) => r.actor).filter(isPerson))];
   const items = groups.map((g) => ({ label: g[0].task_title || 'A task', note: `${[...new Set(g.map((r) => nameOf(r.actor)).filter(Boolean))].join(' and ') || 'Someone'} mentioned you${g[g.length - 1].snippet ? `: “${str(g[g.length - 1].snippet, 140)}”` : ''}`, path: `/t/${g[0].task_id}` }));
-  const one = groups.length === 1;
+  const one = groups.length === 1 && !roundup;
   const names = items.slice(0, 2).map((i) => i.label).join(', ');
+  if (roundup) {
+    const word = { hourly: 'Hourly', daily: 'Daily', weekly: 'Weekly' }[roundup];
+    return {
+      to, kind: 'mention_roundup', ref: first.id,
+      subject: `${word} mentions: ${names}${groups.length > 2 ? ` and ${groups.length - 2} more` : ''}`,
+      title: `You were mentioned on ${groups.length} task${groups.length === 1 ? '' : 's'}`, intro: 'Since your last roundup, and not yet seen in Yondr Tasks.',
+      items, path: groups.length === 1 ? items[0].path : '/inbox', cta: groups.length === 1 ? 'Open the task' : 'Open your Inbox',
+      why: `You’re getting this because you chose a ${roundup} roundup for mentions in Email settings.`,
+      replyTo: actors.length === 1 ? actors[0] : null, headers: await unsubscribeHeaders(env, to, 'mentions'),
+    };
+  }
   return {
     to, kind: 'mention', ref: first.id,
     subject: one ? `${nameOf(first.actor) || 'Someone'} mentioned you: ${items[0].label}` : `${groups.length} mentions: ${names}${groups.length > 2 ? ` and ${groups.length - 2} more` : ''}`,

@@ -132,7 +132,7 @@ test('quiet hours and the email delay', () => {
   assert.equal(inQuietHours({ ...p, quiet: false }, new Date('2026-12-10T21:00:00Z')), false);
   assert.throws(() => cleanPrefs({ tz: 'Mars/Base' }));
   assert.deepEqual(cleanPrefs({ off: ['assigned', 'comment', 'nope'] }).off, ['comment'], 'assigned and mentions can’t be turned off');
-  assert.equal(DEFAULTS.digest, false, 'the digest is opt-in');
+  assert.equal(DEFAULTS.other_mode, 'off', 'roundups are opt-in');
 });
 
 test('Ops role rules never lock anyone out', () => {

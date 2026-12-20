@@ -6,24 +6,31 @@ import { P, pageAs, projects, req, reset, settle } from './helpers.mjs';
 
 test.beforeAll(async () => { await reset(); });
 
-test('Email settings: asks locked on, mentions and the daily summary are the person’s choice', async ({ browser }) => {
+test('Email settings: three choices; asks never off; roundup times only when a roundup is picked', async ({ browser }) => {
   const page = await pageAs(browser, P.member, { viewport: { width: 375, height: 800 } });
   await page.goto('/settings#email');
   await settle(page);
   const panel = page.locator('#email');
   await expect(panel.getByRole('heading', { name: 'Email settings' })).toBeVisible();
-  const asks = panel.getByLabel(/Asked to act/);
-  await expect(asks).toBeChecked();
-  await expect(asks).toBeDisabled();
-  const mentions = panel.getByRole('checkbox', { name: /Mentions/ });
-  await expect(mentions).toBeChecked();
-  await mentions.uncheck();
+  const asks = panel.getByLabel('Asked to act');
+  await expect(asks).toHaveValue('now');
+  await expect(asks.locator('option')).toHaveText(['Email right away', 'Email twice a day']);
+  await expect(panel.getByLabel('Mentioned')).toHaveValue('now');
+  await expect(panel.getByLabel('Everything else')).toHaveValue('off');
+  await expect(panel.getByLabel(/Roundups at/)).toBeHidden();
+  await panel.getByLabel('Mentioned').selectOption('off');
   await expect(page.locator('.toast').filter({ hasText: 'Saved' })).toBeVisible();
-  expect((await req(page).get('/api/me')).prefs.email_mentions).toBe(false);
-  const summary = panel.getByLabel('Daily summary');
-  await expect(summary).toHaveValue('off');
-  await summary.selectOption('10');
-  await expect.poll(async () => (await req(page).get('/api/me')).prefs).toMatchObject({ digest: true, digest_hour: 10, email_asks: true });
+  await expect(panel.locator('[data-why=mention_mode]')).toContainText('No emails for mentions');
+  await panel.getByLabel('Everything else').selectOption('weekly');
+  await expect(panel.getByLabel(/Roundups at/)).toBeVisible();
+  await expect(panel.getByLabel('Weekly on')).toBeVisible();
+  await expect(panel.getByLabel(/only on working days/)).toBeHidden();
+  await panel.getByLabel(/Roundups at/).selectOption('10');
+  await expect.poll(async () => (await req(page).get('/api/me')).prefs).toMatchObject({ mention_mode: 'off', other_mode: 'weekly', roundup_hour: 10, roundup_day: 1, ask_mode: 'now' });
+  // The keyboard reaches every choice.
+  await panel.getByLabel('Asked to act').focus();
+  await page.keyboard.press('Tab');
+  await expect(panel.getByLabel('Mentioned')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

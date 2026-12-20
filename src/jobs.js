@@ -3,7 +3,7 @@
 //   alerts   due soon (today/tomorrow, in the assignee's time zone) and overdue, once per task and due date
 //   emails   the email rule (src/emailrule.js): asks waiting for their hour, mentions 10 minutes on (bundled, capped)
 //   reminders  asks still open after 2 and 5 working days (working hours, Eastern), then overdue
-//   digest   the opt-in daily summary at the person's hour (Eastern, working days 8:00–18:00; never empty)
+//   digest   the opt-in roundup for everything else, daily or weekly at the person's time (Eastern; never empty)
 //   rules    scheduled automations: weekly recurring tasks, start date → Doing (src/automations.js)
 //   status   the weekly status-update reminder to project owners on their chosen day (src/status.js)
 //   push     desktop notifications (Web Push) for what needs you, bundled, outside quiet hours (src/push.js)
@@ -14,8 +14,8 @@ import { statusReminders } from './status.js';
 import { pushPending } from './push.js';
 import { notify } from './notify.js';
 import { prefsFor } from './prefs.js';
-import { askReminders, easternDate, isWorkingTime, sendPendingEmails, unsubscribeHeaders, ZONE } from './emailrule.js';
-import { addDays, dueLabel, hourIn, todayIn } from '../public/js/dates.js';
+import { askReminders, easternDate, emailKindOf, inSlot, sendPendingEmails, unsubscribeHeaders } from './emailrule.js';
+import { addDays, dueLabel, todayIn } from '../public/js/dates.js';
 import { nowIso, quietly } from './util.js';
 
 const EVERY_MS = 5 * 60000;
@@ -83,34 +83,37 @@ export async function dueAlerts(env, ctx, now = new Date()) {
 export { sendPendingEmails };
 
 /**
- * The daily summary (opt-in): once a working day at the person's hour (Eastern, 8:00–18:00), what's new in their Inbox
- * since the last one (everything that isn't emailed: assignments, replies, due dates, and mentions over the daily cap)
- * plus their tasks due today and overdue. Nothing to say: no email.
+ * The roundup for everything else (opt-in, Email settings): daily at the person's hour (Eastern, 8:00–18:00; working
+ * days only unless they say otherwise) or weekly on their day and hour. Lists what's new in their Inbox since the last
+ * one (assignments, replies, due dates…; not asks or mentions, which have their own emails) plus their tasks due today
+ * and overdue. Nothing to say: no email.
  */
 export async function digests(env, now = new Date()) {
-  if (!isWorkingTime(now)) return 0;
-  const { results } = await env.DB.prepare("SELECT email, data FROM prefs WHERE json_extract(data, '$.digest') = 1 OR json_extract(data, '$.digest') = 'true'").all();
+  // other_mode daily/weekly, or a stored daily digest from before the Email settings (it maps to a daily roundup).
+  const { results } = await env.DB.prepare(`SELECT email, data FROM prefs WHERE json_extract(data, '$.other_mode') IN ('daily', 'weekly')
+    OR (json_extract(data, '$.other_mode') IS NULL AND (json_extract(data, '$.digest') = 1 OR json_extract(data, '$.digest') = 'true'))`).all();
   if (!results.length) return 0;
   const prefs = await prefsFor(env, results.map((r) => r.email));
-  const hour = hourIn(ZONE, now);
   const day = easternDate(now);
   const messages = [];
   for (const { email } of results) {
     const p = prefs.get(email);
-    if (!p.digest || hour !== p.digest_hour) continue;
+    if (p.other_mode === 'off' || !inSlot(p, p.other_mode, now)) continue;
     const r = await env.DB.prepare('INSERT OR IGNORE INTO notify_log (kind, recipient, ref, at) VALUES (?, ?, ?, ?)').bind('digest', email, day, now.toISOString()).run();
     if (!r.meta || r.meta.changes !== 1) continue;
     const prev = await env.DB.prepare("SELECT MAX(at) AS at FROM notify_log WHERE kind = 'digest' AND recipient = ? AND ref < ?").bind(email, day).first();
-    const since = prev && prev.at ? prev.at : new Date(now.getTime() - 86400000).toISOString();
+    const since = prev && prev.at ? prev.at : new Date(now.getTime() - (p.other_mode === 'weekly' ? 7 : 1) * 86400000).toISOString();
     const today = todayIn(p.tz, now);
-    const [{ results: due }, { results: fresh }] = await Promise.all([
+    const [{ results: due }, { results: all }] = await Promise.all([
       env.DB.prepare(`SELECT t.id, t.title, t.due_date FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.assignee_email = ? AND t.completed_at IS NULL
         AND t.trashed_at IS NULL AND p.archived_at IS NULL AND p.trashed_at IS NULL AND t.due_date IS NOT NULL AND t.due_date <= ? ORDER BY t.due_date LIMIT 20`).bind(email, today).all(),
-      env.DB.prepare(`SELECT n.task_id, n.project_id, n.last_kind, n.snippet, t.title AS task_title, pr.name AS project_name FROM notifications n
+      env.DB.prepare(`SELECT n.task_id, n.project_id, n.kinds, n.last_kind, n.snippet, t.title AS task_title, pr.name AS project_name FROM notifications n
         LEFT JOIN tasks t ON t.id = n.task_id LEFT JOIN projects pr ON pr.id = n.project_id
         WHERE n.recipient = ? AND n.read_at IS NULL AND n.archived_at IS NULL AND n.updated_at > ? AND (t.trashed_at IS NULL)
-        ORDER BY n.updated_at DESC LIMIT 20`).bind(email, since).all(),
+        ORDER BY n.updated_at DESC LIMIT 60`).bind(email, since).all(),
     ]);
+    // Everything else: asks and mentions have their own emails (or their own roundup).
+    const fresh = all.filter((n) => JSON.parse(n.kinds || '[]').some((k) => !emailKindOf(k))).slice(0, 20);
     if (!due.length && !fresh.length) continue; // empty summaries are never sent
     const dueIds = new Set(due.map((t) => t.id));
     const overdue = due.filter((t) => t.due_date < today).length;
@@ -119,11 +122,12 @@ export async function digests(env, now = new Date()) {
       ...due.map((t) => ({ label: t.title, note: t.due_date < today ? `Overdue (was due ${dueLabel(t.due_date, today)})` : 'Due today', path: `/t/${t.id}` })),
     ].slice(0, 20);
     const parts = [fresh.length ? `${fresh.length} new in your Inbox` : null, due.length - overdue ? `${due.length - overdue} due today` : null, overdue ? `${overdue} overdue` : null].filter(Boolean);
+    const word = p.other_mode === 'weekly' ? 'weekly' : 'daily';
     messages.push({
       to: email, kind: 'summary', ref: day,
-      subject: `Your daily summary: ${parts.join(', ')}`,
-      title: 'Your day in Yondr Tasks', intro: `${parts.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()),
-      items, path: '/inbox', cta: 'Open your Inbox', why: 'You’re getting this because you turned on the daily summary.',
+      subject: `Your ${word} roundup: ${parts.join(', ')}`,
+      title: word === 'weekly' ? 'Your week in Yondr Tasks' : 'Your day in Yondr Tasks', intro: `${parts.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()),
+      items, path: '/inbox', cta: 'Open your Inbox', why: `You’re getting this because you chose a ${word} roundup for everything else in Email settings.`,
       headers: await unsubscribeHeaders(env, email, 'summary'),
     });
   }

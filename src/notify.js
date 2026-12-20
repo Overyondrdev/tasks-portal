@@ -5,7 +5,7 @@
 //   - From MAIL_FROM ("Yondr Tasks" <tasks@overyondrdev.com>), one message per person.
 //   - Staging twin (STAGING = "1"): nothing is sent; every email is kept in the staging Outbox (src/staging.js).
 // What is emailed follows the platform's email rule (src/emailrule.js): asks to act right away (and at most two
-// reminders), @mentions 10 minutes later if unread, and the optional daily summary (src/jobs.js). Every email has a
+// reminders), @mentions 10 minutes later if unread, and roundups as each person chose (src/jobs.js). Every email has a
 // subject naming the task and what is needed, one button, a plain-text part, why it was sent, a link to Email
 // settings, List-Unsubscribe headers (one click for optional kinds), From this app, Reply-To the person who acted.
 import { captureEmails, isStaging } from './staging.js';

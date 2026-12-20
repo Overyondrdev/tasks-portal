@@ -25,9 +25,10 @@ secrets and first deploy.
   in `test/schema-fingerprint.json`). Nothing is hard-deleted: trash or archive; `DELETE` only on link tables
   (`scripts/check.mjs`). Stored files are never deleted. Locally `--local` only.
 - **Alerts stay calm**: new alert kinds go through `src/inbox.js` (bundled), only to people directly concerned. Email
-  follows the platform's email rule (handbook 06 "Emails to people") in `src/emailrule.js`: asks to act right away,
-  @mentions after 10 minutes, everything else Inbox + optional daily summary; always through `notify()` in
-  `src/notify.js`. Keep its tests (`test/email.test.js`). Update docs/SPEC.md "Alerts".
+  follows the platform's email rule (handbook 06 "Emails to people") in `src/emailrule.js` and each person's Email
+  settings (`src/prefs.js`: asks right away or twice a day, never off; mentions right away / roundup / off; everything
+  else off / roundup); always through `notify()` in `src/notify.js`. Keep its tests (`test/email.test.js`,
+  `test/email-choices.test.js`). Update docs/SPEC.md "Alerts".
 - **Service worker** caches the app shell only; `/api/`, `/files/`, `/__staging` stay network-only (`npm run check`).
 - **Staging** (`src/staging.js`, `src/staging-roles.js`: the owner's role bar and walkthrough): everything staging-only
   behind `STAGING = "1"`, only in `env.staging` (`npm run check:staging`); production answers 404 (keep the tests). Fictional people only (`src/test-people.js`); never copy production data.

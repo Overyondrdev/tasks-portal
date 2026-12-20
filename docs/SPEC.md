@@ -79,9 +79,9 @@ decision 20 Dec 2026; `src/emailrule.js`): **an email has to need the person**; 
 | review_request | someone given a task while it is in Review (by a person, or the "Moved to Review → approver" rule): review / approve it | **Asked to act**: right away, can't be switched off |
 | changes_requested | the assignee, when the Asset Library review asked for changes | **Asked to act**: right away, can't be switched off |
 | mentioned | people @mentioned who can see the task | **Mentioned**: 10 minutes later if still unread; 3+ = one email; on by default, can be switched off |
-| assigned | the new assignee (outside Review: no reply needed) | no (Inbox; daily summary) |
+| assigned | the new assignee (outside Review: no reply needed) | no (Inbox; roundup if chosen) |
 | comment | collaborators (never also as "mentioned") | no |
-| due_soon / overdue | the assignee, once per task and due date, in their time zone | no (daily summary) |
+| due_soon / overdue | the assignee, once per task and due date, in their time zone | no (roundup if chosen) |
 | unblocked | the assignee, when the last task theirs waited for is done | no |
 | completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |
 | status_due | a project's owner, on the weekly day they chose, when there's no status update that week (a project item, no task) | no |
@@ -94,12 +94,26 @@ hour for mentions (later ones wait for the hour); asks are never held back by it
 still waiting on that task rides along in the ask's email; the same open ask is never sent twice; reminders only for asks, at most two
 (after 2 and 5 working days, while the task still waits: still in Review and yours / changes still to make), then the
 Inbox shows it overdue and the asker gets one note; at most 10 mention emails per person per day (the rest stay in the
-Inbox and the summary); mention emails wait for the person's quiet hours (asks don't). Reminders and summaries only on
-working days 8:00–18:00 Eastern. **Daily summary**: off by default, at an hour the person picks (8 am–6 pm Eastern):
-what's new in the Inbox since the last one, plus due today and overdue; never empty. **Every email**: a subject naming
+Inbox); right-away mention emails wait for the person's quiet hours (asks don't). Reminders only on working days
+8:00–18:00 Eastern.
+
+**Email settings: each person chooses** (handbook 06; `src/prefs.js` `ask_mode`, `mention_mode`, `other_mode`,
+`roundup_hour`, `roundup_day`, `roundup_workdays`; tests: `test/email-choices.test.js`):
+
+| Kind | Choices (default first) |
+| --- | --- |
+| Asked to act | Email right away · Email twice a day (9:00 and 14:00 Eastern, working days; the slot's asks in one email). Never off |
+| Mentioned | Email right away (10 minutes later, bundled) · Hourly roundup · Daily roundup · Weekly roundup · Off (Inbox only) |
+| Everything else | Off (Inbox only) · Daily roundup · Weekly roundup (what's new in the Inbox, plus due today and overdue) |
+
+Roundups: daily at an hour 8:00–18:00 Eastern (default 9:00), only on working days unless unticked; weekly on a day and
+hour (default Monday 9:00); hourly at the top of the hour outside quiet hours. One email with everything since the last;
+never empty; no separate emails for that kind; no hourly limit or daily cap (they are one email). Earlier settings map
+over: "email me when something needs me" / Mentions off → Mentioned Off; daily digest at H → Everything else daily at
+H (moved into 8–18). **Every email**: a subject naming
 the task and what is needed ("Review: Spring webinar brief"), one button, a plain-text part, "You're getting this
 because …", a link to Settings → Email settings, `List-Unsubscribe` (+ `List-Unsubscribe-Post` one click for mentions
-and the summary, through the signed `/email/unsubscribe`; asks: the link opens settings), From
+and the everything-else roundup, setting that kind to Off, through the signed `/email/unsubscribe`; asks: the link opens settings), From
 tasks@overyondrdev.com, Reply-To the person who acted. Queue and log: `email_queue`, `email_sent`.
 
 The project's automations switch three of these per project (on by default): `done_notify` (completed),
@@ -116,8 +130,7 @@ same items, same timing.
   a partial unique index), showing the newest first ("Mo mentioned you · 3 updates").
 - Opening the task reads it, which cancels its pending mention email. Email is off until `RESEND_API_KEY` is set
   (and `EMAIL_ENABLED` is "on").
-- Per-person settings: **Email settings** (Asked to act: always on, locked; Mentions on/off; Daily summary off or an
-  hour), quiet hours, time zone, kinds to leave out of the Inbox (never assigned, mentions or asks), browser
+- Per-person settings: **Email settings** (above), quiet hours, time zone, kinds to leave out of the Inbox (never assigned, mentions or asks), browser
   notifications (opt-in, only while the app is open). App badge shows the unread count.
 
 ## Presence-lite

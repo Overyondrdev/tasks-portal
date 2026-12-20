@@ -27,7 +27,7 @@ test('assignments are Inbox only; an ask (review) is emailed right away, even wi
   const { env, sent, restore } = await mailEnv();
   try {
     const { project } = await world(env);
-    await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { email_mentions: false, email_asks: false, tz: 'UTC', quiet: false } });
+    await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { mention_mode: 'off', tz: 'UTC', quiet: false } });
     const t = await task(env, OWNER, { project_id: project, title: 'Spring webinar brief', assignee: STAFF });
     assert.equal(sent.length, 0, 'an assignment that needs no reply is not emailed');
     assert.equal(await sendPendingEmails(env, later(30 * MIN)), 0);
@@ -44,7 +44,7 @@ test('assignments are Inbox only; an ask (review) is emailed right away, even wi
     assert.match(m.text, /Email settings: https:\/\/tasks\.overyondrdev\.com\/settings#email/);
     assert.equal(m.headers['List-Unsubscribe'], '<https://tasks.overyondrdev.com/settings#email>', 'asks: the link opens settings');
     assert.equal(m.headers['List-Unsubscribe-Post'], undefined, 'asks can’t be turned off in one click');
-    assert.equal((await call(env, '/api/prefs', { as: STAFF })).data.email_asks, true, 'asks stay on');
+    assert.equal((await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { ask_mode: 'off' } })).status, 400, 'asks can’t be turned off');
     assert.equal(await sendPendingEmails(env, later(2 * 3600000)), 0, 'never twice');
   } finally { restore(); }
 });
@@ -90,7 +90,7 @@ test('mentions: 10 minutes later if unread; read = no email; 3 or more = one ema
     assert.match(sent[1].subject, /^3 mentions: Task B, Task C and 1 more$/);
     for (const x of ['Task B', 'Task C', 'Task D']) assert.ok(sent[1].text.includes(x));
     // Switched off: nothing.
-    await call(env, '/api/prefs', { method: 'PUT', as: ADMIN, body: { email_mentions: false } });
+    await call(env, '/api/prefs', { method: 'PUT', as: ADMIN, body: { mention_mode: 'off' } });
     await comment(env, OWNER, a.id, ADMIN);
     assert.equal(await sendPendingEmails(env, later(2 * 3600000)), 0);
   } finally { restore(); }
@@ -175,10 +175,9 @@ test('working time and working days (Eastern)', () => {
   assert.equal(workingDaysSince('2026-12-14T15:00:00Z', new Date('2026-12-21T15:00:00Z')), 5);
 });
 
-test('daily summary: off by default, at the person’s hour on working days, never empty, one-click off', async () => {
-  assert.equal(DEFAULTS.digest, false);
-  assert.equal(cleanPrefs({ digest_hour: 3 }).digest_hour, 8, 'working hours only');
-  assert.equal(cleanPrefs({ email_action: false }).email_mentions, false, 'the old switch carries over');
+test('everything-else roundup (daily): off by default, at the person’s hour on working days, never empty, one-click off', async () => {
+  assert.equal(DEFAULTS.other_mode, 'off');
+  assert.equal(cleanPrefs({ roundup_hour: 3 }).roundup_hour, 8, 'working hours only');
   const { env, sent, restore } = await mailEnv();
   try {
     const { project } = await world(env);
@@ -186,13 +185,13 @@ test('daily summary: off by default, at the person’s hour on working days, nev
     await task(env, OWNER, { project_id: project, title: 'Brief', assignee: STAFF });
     await env.DB.prepare('UPDATE notifications SET created_at = ?, updated_at = ?').bind('2026-12-21T12:00:00.000Z', '2026-12-21T12:00:00.000Z').run();
     assert.equal(await digests(env, monday9), 0, 'off by default');
-    await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { digest: true, digest_hour: 9 } });
-    await call(env, '/api/prefs', { method: 'PUT', as: ADMIN, body: { digest: true, digest_hour: 9 } });
+    await call(env, '/api/prefs', { method: 'PUT', as: STAFF, body: { other_mode: 'daily', roundup_hour: 9 } });
+    await call(env, '/api/prefs', { method: 'PUT', as: ADMIN, body: { other_mode: 'daily', roundup_hour: 9 } });
     assert.equal(await digests(env, new Date('2026-12-19T14:00:00Z')), 0, 'not on Saturday');
     assert.equal(await digests(env, new Date('2026-12-21T15:00:00Z')), 0, 'not at another hour');
     assert.equal(await digests(env, monday9), 1, 'STAFF has news; ADMIN has none: no empty summary');
     assert.equal(sent[0].to[0], STAFF);
-    assert.match(sent[0].subject, /^Your daily summary: 1 new in your Inbox/);
+    assert.match(sent[0].subject, /^Your daily roundup: 1 new in your Inbox/);
     assert.ok(sent[0].text.includes('Brief'));
     assert.equal(sent[0].headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
     assert.equal(await digests(env, new Date('2026-12-21T14:30:00Z')), 0, 'once a day');
@@ -200,8 +199,8 @@ test('daily summary: off by default, at the person’s hour on working days, nev
     const link = sent[0].headers['List-Unsubscribe'].slice(1, -1).replace('https://tasks.overyondrdev.com', '');
     const r = await call(env, link, { method: 'POST', as: null, csrf: false, raw: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
     assert.equal(r.status, 200);
-    assert.equal((await call(env, '/api/prefs', { as: STAFF })).data.digest, false);
-    assert.equal((await call(env, '/api/prefs', { as: ADMIN })).data.digest, true);
+    assert.equal((await call(env, '/api/prefs', { as: STAFF })).data.other_mode, 'off');
+    assert.equal((await call(env, '/api/prefs', { as: ADMIN })).data.other_mode, 'daily');
   } finally { restore(); }
 });
 
@@ -217,9 +216,9 @@ test('one-click unsubscribe: signed, optional kinds only; GET opens settings', a
   assert.equal((await post('nonsense')).status, 400);
   const asks = await unsubscribeToken(env, STAFF, 'asks');
   assert.equal((await post(asks)).status, 400, 'asks can’t be turned off');
-  assert.equal((await call(env, '/api/prefs', { as: ADMIN })).data.email_mentions, true);
+  assert.equal((await call(env, '/api/prefs', { as: ADMIN })).data.mention_mode, 'now');
   assert.equal((await post(good)).status, 200);
-  assert.equal((await call(env, '/api/prefs', { as: STAFF })).data.email_mentions, false);
+  assert.equal((await call(env, '/api/prefs', { as: STAFF })).data.mention_mode, 'off');
   const g = await call(env, `/email/unsubscribe?t=${good}`, { as: null });
   assert.equal(g.status, 302);
   assert.equal(g.res.headers.get('location'), '/settings#email');

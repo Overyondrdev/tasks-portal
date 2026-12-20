@@ -113,7 +113,7 @@ export default {
       const feed = path.match(/^\/cal\/([A-Za-z0-9_-]{40,64})\.ics$/);
       if (feed && (method === 'GET' || method === 'HEAD')) { await ensureSchemaSoft(env.DB); return await serveFeed(env, feed[1]); }
 
-      // One-click unsubscribe from mention emails or the daily summary (src/emailrule.js): mail apps post without a
+      // One-click unsubscribe from mention emails or the everything-else roundup (src/emailrule.js): mail apps post without a
       // session, so the signed token is the key, and it can only turn an optional email off.
       if (path === '/email/unsubscribe') { await ensureSchemaSoft(env.DB); return await unsubscribeRoute(request, env, url); }
 
