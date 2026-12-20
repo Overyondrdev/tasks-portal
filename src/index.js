@@ -5,6 +5,8 @@
 //   GET /api/ops/health  Yondr Ops' deep check, with the X-Ops-Token header (no session, no personal data)
 //   POST /slack/*        Slack's slash command and message shortcut, signed by Slack (off until connected; ./slack.js)
 //   GET /cal/<secret>.ics  a person's private calendar feed (the secret is the key; off until an owner turns it on)
+//   /email/unsubscribe?t=…  one-click unsubscribe from an optional email kind (RFC 8058): POST with a signed token
+//                        turns mentions or the summary off for that person; GET opens Email settings (./emailrule.js)
 //   /robots.txt, /brand/*, /icons/*, /manifest.webmanifest, /sw.js
 //                        public static files (fonts, logos, app icons, the install manifest and the service worker,
 //                        which browsers fetch without the session; none holds data)
@@ -25,6 +27,7 @@ import { loginUrl } from './yondr-session.js';
 import { serveFont } from './yondr-fonts.js';
 import { slackCommand, slackInteractivity, slackOn } from './slack.js';
 import { serveFeed } from './ical.js';
+import { unsubscribeRoute } from './emailrule.js';
 // Marketing Requests' binding-only entrypoint (src/integrations/entrypoint.js): not reachable from the internet.
 export { RequestsLink } from './integrations/entrypoint.js';
 // The Yondr home's hub API (src/hub.js) lives on the binding-only entrypoint `Hub`: only a Worker with a service binding
@@ -109,6 +112,10 @@ export default {
       // A person's private calendar feed (src/ical.js): the long secret in the link is the key; calendar apps can't sign in.
       const feed = path.match(/^\/cal\/([A-Za-z0-9_-]{40,64})\.ics$/);
       if (feed && (method === 'GET' || method === 'HEAD')) { await ensureSchemaSoft(env.DB); return await serveFeed(env, feed[1]); }
+
+      // One-click unsubscribe from mention emails or the daily summary (src/emailrule.js): mail apps post without a
+      // session, so the signed token is the key, and it can only turn an optional email off.
+      if (path === '/email/unsubscribe') { await ensureSchemaSoft(env.DB); return await unsubscribeRoute(request, env, url); }
 
       const user = await currentUser(request, env).catch(() => null);
 

@@ -14,7 +14,8 @@ secrets and first deploy.
 ## Rules
 - **Sign-in on everything** except `/robots.txt`, `/brand/*`, `/icons/*`, `/manifest.webmanifest`, `/sw.js`, the
   token-only `GET /api/ops/health`, Slack's signed `POST /slack/*` (src/slack.js; 404 until connected) and a person's
-  secret calendar link `GET /cal/<secret>.ics` (src/ical.js; 404 until an owner turns it on). Pages → 302 to `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback.
+  secret calendar link `GET /cal/<secret>.ics` (src/ical.js; 404 until an owner turns it on) and the signed one-click
+  unsubscribe `/email/unsubscribe?t=` (src/emailrule.js; only ever turns an optional email off). Pages → 302 to `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback.
   `workers_dev` and `preview_urls` stay `false`.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js` (CI compares).
 - **CSRF**: every change needs `X-Yondr-Tasks: 1` and the site's own Origin (Ops only on `PUT /api/ops/roles`,
@@ -23,8 +24,10 @@ secrets and first deploy.
 - **Data is additive**: new tables or nullable columns (`ADDED_COLUMNS`), bump `SCHEMA_VERSION` (and the fingerprint
   in `test/schema-fingerprint.json`). Nothing is hard-deleted: trash or archive; `DELETE` only on link tables
   (`scripts/check.mjs`). Stored files are never deleted. Locally `--local` only.
-- **Alerts stay calm**: new alert kinds go through `src/inbox.js` (bundled), only to people directly concerned, email
-  only for action-needed kinds through `notify()` in `src/notify.js`. Update docs/SPEC.md "Alerts".
+- **Alerts stay calm**: new alert kinds go through `src/inbox.js` (bundled), only to people directly concerned. Email
+  follows the platform's email rule (handbook 06 "Emails to people") in `src/emailrule.js`: asks to act right away,
+  @mentions after 10 minutes, everything else Inbox + optional daily summary; always through `notify()` in
+  `src/notify.js`. Keep its tests (`test/email.test.js`). Update docs/SPEC.md "Alerts".
 - **Service worker** caches the app shell only; `/api/`, `/files/`, `/__staging` stay network-only (`npm run check`).
 - **Staging** (`src/staging.js`, `src/staging-roles.js`: the owner's role bar and walkthrough): everything staging-only
   behind `STAGING = "1"`, only in `env.staging` (`npm run check:staging`); production answers 404 (keep the tests). Fictional people only (`src/test-people.js`); never copy production data.

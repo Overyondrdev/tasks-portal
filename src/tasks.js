@@ -4,6 +4,7 @@
 import { appRoleOf, projectAccess, taskAccess, visibleProjects } from './access.js';
 import { bad, notFound } from './http.js';
 import { notifyTask } from './inbox.js';
+import { resolveAsks } from './emailrule.js';
 import { addDays, isIsoDate, todayIn } from '../public/js/dates.js';
 import { byRank, isRank, rankAfter, rankBefore, rankBetween } from '../public/js/rank.js';
 import { cleanRule, nextDue } from '../public/js/recur.js';
@@ -302,7 +303,7 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
   }
   await logActivity(env, user.email, row, 'created', { ...(parent ? { parent: parent.id } : {}), ...(via.length ? { rule: via[via.length - 1] } : {}) });
   if (assignee && assignee !== user.email) {
-    await notifyTask(env, ctx, { task: row, kind: 'assigned', actor: user.email, recipients: [assignee], snippet: row.title });
+    await notifyTask(env, ctx, { task: row, kind: assignKind(row), actor: user.email, recipients: [assignee], snippet: row.title });
   }
   if (b.assignee_name && assignee) await rememberPeople(env, [{ email: assignee, name: b.assignee_name }]);
   // Automations (section → assignee, assign the creator). Never fails the change.
@@ -336,7 +337,11 @@ const FIELD_COLUMNS = { title: 'title', description: 'description', assignee: 'a
  * body = { title?, description?, assignee?, start_date?, due_date?, priority?, status?, tags?, recurrence?,
  *          section_id?, rank? }.
  */
-export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
+/** A task given to someone while it is in Review asks them to review it (an ask: emailed, src/emailrule.js);
+ * any other assignment is an Inbox item only. */
+const assignKind = (row) => (row.status === 'review' ? 'review_request' : 'assigned');
+
+export async function updateTask(env, ctx, user, id, b, { via = [], by = null } = {}) {
   const { task, project } = await taskAccess(env, user, id, 'edit');
   if (task.trashed_at) throw bad('This task is in the trash. Restore it first.');
   if (project.is_personal) b = await boardRules(env, user, project, task, b);
@@ -438,8 +443,11 @@ export async function updateTask(env, ctx, user, id, b, { via = [] } = {}) {
   if (tagChange) await log('changed', tagChange);
   if (becameDone) await afterComplete(env, ctx, user, task, row, via);
   if (reopened) await log('reopened');
+  // Asks this change answered are closed (a later ask is a new one; src/emailrule.js).
+  if ('status' in set || 'assignee_email' in set || becameDone) await quietly('resolve asks', () => resolveAsks(env, row));
   if (set.assignee_email && set.assignee_email !== task.assignee_email && set.assignee_email !== user.email) {
-    await notifyTask(env, ctx, { task: row, kind: 'assigned', actor: user.email, recipients: [set.assignee_email], snippet: row.title });
+    // `by`: the person whose change made a rule do this (moved to Review → the approver): they asked.
+    await notifyTask(env, ctx, { task: row, kind: assignKind(row), actor: user.email, asker: by || user.email, recipients: [set.assignee_email], snippet: row.title });
   }
   // Automations (moved to Review → approver; subtasks done → parent to Review). Never fails the change.
   await quietly('automation', () => afterUpdate(env, ctx, user, task, row, via));

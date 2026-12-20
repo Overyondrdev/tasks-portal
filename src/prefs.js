@@ -1,18 +1,24 @@
-// Per-person alert settings. Calm by default: everything lands in the in-app Inbox; email only for things that need
-// you (assigned to you, @mentioned) and only if you haven't seen them in the app within 10 minutes; nothing by email
-// during quiet hours (it waits until they end); the daily digest and browser notifications are opt-in.
+// Per-person alert settings. Calm by default: everything lands in the in-app Inbox. Email follows the platform's email
+// rule (src/emailrule.js): asks to act always (locked), @mentions on by default (can be switched off; they wait for
+// quiet hours), everything else only in the optional daily summary (off by default, at an hour 8:00–18:00 Eastern).
+// Browser and desktop notifications are opt-in.
 import { bad } from './http.js';
 import { hourIn } from '../public/js/dates.js';
 import { nowIso, parseJson } from './util.js';
 
-export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due', 'request_delivered'];
-/** Kinds that need the person to act: they may be emailed (after the delay, outside quiet hours). */
-export const ACTION_KINDS = ['assigned', 'mentioned'];
+export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue', 'unblocked', 'completed', 'status_due', 'request_delivered',
+  'review_request', 'changes_requested', 'ask_overdue', 'ask_unanswered'];
+/** Kinds that need the person ("needs you" in the Inbox, desktop notifications, the home page). Which of them are
+ * emailed is the email rule's call (src/emailrule.js ASK_KINDS / MENTION_KINDS), not this list's. */
+export const ACTION_KINDS = ['assigned', 'mentioned', 'review_request', 'changes_requested', 'ask_overdue'];
+/** The daily summary's hours (Eastern): working hours only. */
+export const SUMMARY_HOURS = Array.from({ length: 11 }, (_, i) => 8 + i); // 8:00 … 18:00
 
 export const DEFAULTS = {
-  email_action: true,       // email "action needed" items I haven't seen in the app
-  digest: false,            // a daily email: overdue, due today, unread Inbox
-  digest_hour: 8,           // local hour for the digest
+  email_asks: true,         // emails that ask me to act: always on (locked; not stored)
+  email_mentions: true,     // email @mentions I haven't seen in the app after 10 minutes
+  digest: false,            // the daily summary: what's new in my Inbox, due today and overdue (never empty)
+  digest_hour: 9,           // its hour, Eastern time, 8–18 (sent on working days only)
   quiet: true,              // quiet hours on
   quiet_start: 19,          // 7 pm
   quiet_end: 8,             // 8 am
@@ -27,8 +33,16 @@ export const DEFAULTS = {
 export function cleanPrefs(input, base = DEFAULTS) {
   const p = { ...base };
   if (!input || typeof input !== 'object') return p;
-  for (const k of ['email_action', 'digest', 'quiet', 'browser', 'push', 'slack_dm', 'board_in_my_tasks']) if (k in input) p[k] = !!input[k];
-  for (const k of ['digest_hour', 'quiet_start', 'quiet_end']) {
+  for (const k of ['email_mentions', 'digest', 'quiet', 'browser', 'push', 'slack_dm', 'board_in_my_tasks']) if (k in input) p[k] = !!input[k];
+  // Before the email rule, one switch ("email me when something needs me") covered mentions too.
+  if (!('email_mentions' in input) && input.email_action === false) p.email_mentions = false;
+  p.email_asks = true;
+  if ('digest_hour' in input) {
+    const n = Number(input.digest_hour);
+    if (!Number.isInteger(n) || n < 0 || n > 23) throw bad('Hours are 0 to 23.');
+    p.digest_hour = Math.min(18, Math.max(8, n)); // working hours, Eastern
+  }
+  for (const k of ['quiet_start', 'quiet_end']) {
     if (k in input) {
       const n = Number(input[k]);
       if (!Number.isInteger(n) || n < 0 || n > 23) throw bad('Hours are 0 to 23.');
@@ -63,6 +77,7 @@ export async function savePrefs(env, email, input) {
   const current = await getPrefs(env, email);
   const { unset: _u, ...base } = current;
   const next = cleanPrefs(input, base);
+  delete next.email_action;
   await env.DB.prepare('INSERT INTO prefs (email, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
     .bind(email, JSON.stringify(next), nowIso()).run();
   return next;

@@ -230,7 +230,7 @@ test('automations: presets, defaults, admins only, and each event rule fires onc
   const auto = (await activity(env, t.id)).find((a) => a.action === 'auto');
   assert.equal(auto.detail.rule, 'review_assign');
   assert.equal(auto.actor, 'automation');
-  assert.ok((await call(env, '/api/inbox', { as: ADMIN })).data.items.some((i) => i.task_id === t.id && i.kinds.includes('assigned')));
+  assert.ok((await call(env, '/api/inbox', { as: ADMIN })).data.items.some((i) => i.task_id === t.id && i.kinds.includes('review_request')));
 
   // All subtasks done → the parent moves to Review → (chain) the approver gets it. One step each, no repeats.
   await rule(env, project, 'subtasks_review', { enabled: true });
