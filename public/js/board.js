@@ -2,8 +2,9 @@
 // columns" in the project menu). Drag cards between columns and within one (mouse, touch, or the keyboard: Space,
 // arrows, Space). Adding a task: the + at the bottom of a column.
 // My board (/board) is the same board with its own columns (rename, add, move, archive from each column's menu); its
-// Done column shows what's done, and a card moved there is done.
-import { $, api, askText, confirmDialog, html, icon, render, STATUS_LABEL, toast } from './core.js';
+// Done column shows what's done, and a card moved there is done. It also holds the project tasks assigned to its owner
+// (each with a link to its project); where they sit is the owner's own view (PUT /api/board/place).
+import { $, api, askText, changed, confirmDialog, html, icon, render, STATUS_LABEL, toast } from './core.js';
 import { byRank, rankBetween } from './rank.js';
 import { sortable } from './dnd.js';
 import { P, addSectionHere, applyFilters, createTaskHere, flashFor, groupKey, groups, moveTask, popMenu, toggleDone } from './project.js';
@@ -34,7 +35,8 @@ export function renderBoard(el, f, { openTask }) {
           ${list.length ? '' : html`<p class="col-empty" data-drop-end>${hiddenDone ? 'All done here' : isDone ? 'Drop a card here when it’s done' : editable ? 'Drop tasks here' : 'Nothing here'}</p>`}
         </div>
         ${hiddenDone ? html`<a class="col-done" href="${location.pathname}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(location.search)), done: 'all' })}" data-link>${icon('check', 14)}<span>${hiddenDone} done · show</span></a>` : ''}
-        ${editable ? html`<form class="col-add" data-col-add="${c.key}"><label class="sr" for="add-${c.key}">Add a task to ${c.name}</label>
+        ${editable && mine ? html`<button type="button" class="col-add-btn" data-col-new="${c.key}">+ Add task<span class="sr"> to ${c.name}</span></button>`
+          : editable ? html`<form class="col-add" data-col-add="${c.key}"><label class="sr" for="add-${c.key}">Add a task to ${c.name}</label>
           <input id="add-${c.key}" class="input" name="title" placeholder="+ Add task" autocomplete="off" maxlength="300" /></form>` : ''}
       </section>`;
     })}
@@ -68,6 +70,8 @@ export function renderBoard(el, f, { openTask }) {
       if (again) again.focus();
     } catch { /* toast shown */ }
   }));
+  // My board: “+ Add task” opens the full New task dialog in that column (owner, 21 Dec 2026).
+  el.querySelectorAll('[data-col-new]').forEach((b) => b.addEventListener('click', () => changed('quick-add', { sectionId: b.dataset.colNew })));
   const sec = $('[data-add-section]', el);
   if (sec) sec.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -90,6 +94,7 @@ export function wireCards(el, openTask) {
   el.addEventListener('click', (e) => {
     const done = e.target.closest('[data-complete]');
     if (done) { e.stopPropagation(); toggleDone(done.dataset.complete); return; }
+    if (e.target.closest('[data-jump]')) return; // a project task's project link (My board): the link goes there
     const c = e.target.closest('[data-open]');
     if (c && !document.documentElement.classList.contains('dragging')) openTask(c.dataset.open);
   });

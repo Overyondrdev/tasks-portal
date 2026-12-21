@@ -122,7 +122,9 @@ export function patchTask(id, patch, { quiet = false } = {}) {
     undo: () => { Object.assign(t, before); P.rerender(); },
     request: async () => {
       const r = await api(`tasks/${id}`, { method: 'PATCH', body: patch });
-      Object.assign(t, r.task);
+      // A project task on My board keeps its place there (the server's section is its project's).
+      const keep = t.from_project ? { section_id: t.section_id, rank: t.rank, from_project: t.from_project } : {};
+      Object.assign(t, r.task, keep);
       if (r.next) { P.data.tasks.push(r.next); toast(`Next one added for ${r.next.due_date || 'later'}.`); }
       if (!quiet) P.rerender();
       changed('task');
@@ -146,6 +148,7 @@ export function moveTask(id, groupBy, to, index, list) {
   if (!t) return;
   const others = list.filter((x) => x.id !== id).sort(byRank);
   const rank = rankAt(others, index);
+  if (t.from_project && P.board) return placeCard(t, to, rank);
   const patch = { rank };
   if (groupBy === 'status' && t.status !== to) patch.status = to;
   if (groupBy === 'section' && t.section_id !== to) patch.section_id = to;
@@ -153,6 +156,25 @@ export function moveTask(id, groupBy, to, index, list) {
   return patchTask(id, patch).then((r) => {
     if (done && r) toast(`“${t.title}” done.`, { action: { label: 'Undo', run: () => patchTask(id, { status: 'todo' }) } });
     return r;
+  }).catch(() => {});
+}
+
+/** My board: put a project task assigned to me in a column (my view only; Done completes it, out of Done reopens it). */
+function placeCard(t, to, rank) {
+  const before = { ...t };
+  const local = { section_id: to, rank, ...boardMirror(t, { section_id: to }) };
+  const done = to === P.board.done_section_id && !t.completed_at;
+  return optimistic({
+    apply: () => { Object.assign(t, local); P.rerender(); },
+    undo: () => { Object.assign(t, before); P.rerender(); },
+    request: async () => {
+      const r = await api('board/place', { method: 'PUT', body: { task_id: t.id, section_id: to, rank } });
+      if (r.task) Object.assign(t, r.task);
+      P.rerender();
+      changed('task');
+      if (done) toast(`“${t.title}” done in ${t.from_project.name}.`, { action: { label: 'Undo', run: () => placeCard(t, before.section_id, before.rank) } });
+      return r;
+    },
   }).catch(() => {});
 }
 
@@ -331,16 +353,19 @@ function renderBoardHeader(main, f, go) {
   const qs = (patch) => { const sp = new URLSearchParams(location.search); for (const [k, v] of Object.entries(patch)) { if (v) sp.set(k, v); else sp.delete(k); } sp.delete('task'); const s = sp.toString(); return s ? `?${s}` : ''; };
   const chip = (key, value, label) => html`<a class="chip" href="/board${qs({ [key]: f[key] === value ? '' : value })}" data-link ${f[key] === value ? raw('aria-current="true"') : ''}>${label}</a>`;
   const open = P.top().filter((t) => !t.completed_at).length;
+  const ext = P.top().filter((t) => t.from_project && !t.completed_at);
+  const fromProjects = ext.length;
+  const projectsCount = new Set(ext.map((t) => t.from_project.id)).size;
   render(main, html`
   <header class="page-head proj-head board-head">
     <div class="ph-row">
       <div class="ph-title">
         <p class="eyebrow">${icon('lock', 12)} Only you can see this board</p>
         <h1 id="page-title" tabindex="-1">My board</h1>
-        <p class="lede board-lede"><span class="y-chip y-chip--sage">${open ? `${open} open` : 'All clear'}</span><span class="sr"> Your own to-dos, apart from any project.</span></p>
+        <p class="lede board-lede"><span class="y-chip y-chip--sage">${open ? `${open} open` : 'All clear'}</span><span class="board-sub">Your own to-dos and everything assigned to you in projects${fromProjects ? ` (${fromProjects} from ${projectsCount} ${projectsCount === 1 ? 'project' : 'projects'})` : ''}.</span></p>
       </div>
       <div class="ph-actions">
-        <nav class="y-seg" aria-label="My work"><a href="/my" data-link>${icon('list', 15)}<span>List</span></a><a href="/board" data-link aria-current="page">${icon('board', 15)}<span>My board</span></a></nav>
+        <nav class="y-seg" aria-label="My work"><a href="/my" data-link data-myview="list">${icon('list', 15)}<span>List</span></a><a href="/board" data-link data-myview="board" aria-current="page">${icon('board', 15)}<span>My board</span></a></nav>
         <button type="button" class="btn primary" data-add-task>${icon('plus')}<span>Add task</span></button>
         <div class="menu"><button type="button" class="icon-btn" data-board-menu aria-haspopup="true" aria-expanded="false" aria-label="Board actions">${icon('more')}</button></div>
       </div>

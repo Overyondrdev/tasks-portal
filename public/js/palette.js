@@ -1,58 +1,107 @@
 // Quick add (Q, anywhere) and the command palette (Ctrl/Cmd+K): find a task or project, go anywhere, or create a task
 // by typing it ("Book the venue next fri #events !high").
-import { $, $$, api, changed, dialog, html, icon, modKey, render, state, toast, today } from './core.js';
+import { $, $$, api, changed, dialog, html, icon, modKey, render, state, toast, today, PRIORITIES, PRIORITY_LABEL } from './core.js';
+import { P } from './project.js';
 import { dueLabel, parseQuickAdd } from './dates.js';
 import { projectDot } from './taskui.js';
 
-/** Quick add: a task with a name, date, project and assignee in one line. */
-export function quickAdd({ projectId = null, title = '', go } = {}) {
-  const projects = (state.ws ? state.ws.projects : []).filter((p) => !p.archived_at && ['edit', 'manage'].includes(p.level));
+/**
+ * New task (Q, anywhere): a dialog with every field in view (owner, 21 Dec 2026: "expand so we can see all fields"):
+ * the name (typing "fri #events !high" still fills the date, tags and priority), notes, where it goes (My board, just
+ * me, by default; or a project) and its column or section, the assignee (projects only), start and due dates, priority
+ * and tags.
+ */
+export function quickAdd({ projectId = null, sectionId = null, title = '', go } = {}) {
+  const projects = (state.ws ? state.ws.projects : []).filter((p) => !p.archived_at && !p.is_personal && ['edit', 'manage'].includes(p.level));
+  const boardId = state.me && state.me.board_id;
   let assignee = null;
   let assigneeName = null;
-  const { el, close } = dialog({ title: 'New task', body: html`<form data-qa>
-    <div class="field"><label for="qd-title">Task</label><input id="qd-title" class="input lg" maxlength="300" required autocomplete="off" value="${title}"
+  const { el, close } = dialog({ title: 'New task', wide: true, body: html`<form data-qa class="qa-full">
+    <div class="field"><label for="qd-title">Task name</label><input id="qd-title" class="input lg" maxlength="300" required autocomplete="off" value="${title}"
       placeholder="e.g. Book the venue next fri #events !high" aria-describedby="qd-preview" /><p id="qd-preview" class="qa-preview" aria-live="polite"></p></div>
-    <div class="row2"><div class="field"><label for="qd-project">Project</label><select id="qd-project" class="input sel"><option value="">My board (just me)</option>
+    <div class="field"><label for="qd-notes">Notes</label><textarea id="qd-notes" class="input" rows="3" maxlength="10000" placeholder="What’s needed, links, who to ask…"></textarea></div>
+    <div class="row2"><div class="field"><label for="qd-project">Where</label><select id="qd-project" class="input sel"><option value="">My board (just me)</option>
       ${projects.map((p) => html`<option value="${p.id}" ${p.id === projectId ? 'selected' : ''}>${p.name}</option>`)}</select></div>
-    <div class="field"><label for="qd-due">Due date</label><input id="qd-due" class="input" type="date" /></div></div>
-    <div class="field"><label for="qd-assignee">Assignee</label><input id="qd-assignee" class="input" type="email" data-people placeholder="Me (type a name to choose someone else)" autocomplete="off" /></div>
-    <div class="dlg-foot"><span class="hint">Enter to add · ${modKey}+Enter to add another</span><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Add task</button></div></form>` });
+    <div class="field"><label for="qd-section" data-sec-label>Column</label><select id="qd-section" class="input sel"><option value="">First column</option></select></div></div>
+    <div class="field" data-assignee-row hidden><label for="qd-assignee">Assignee</label><input id="qd-assignee" class="input" type="email" data-people placeholder="Me (type a name to choose someone else)" autocomplete="off" /></div>
+    <div class="row3"><div class="field"><label for="qd-start">Start date</label><input id="qd-start" class="input" type="date" /></div>
+      <div class="field"><label for="qd-due">Due date</label><input id="qd-due" class="input" type="date" /></div>
+      <div class="field"><label for="qd-priority">Priority</label><select id="qd-priority" class="input sel">${PRIORITIES.map((k) => html`<option value="${k}">${PRIORITY_LABEL[k]}</option>`)}</select></div></div>
+    <div class="field"><label for="qd-tags">Tags</label><input id="qd-tags" class="input" maxlength="300" autocomplete="off" placeholder="e.g. social, launch" aria-describedby="qd-tags-help" /><p id="qd-tags-help" class="hint">Separate tags with commas.</p></div>
+    <div class="dlg-foot"><span class="hint">${modKey}+Enter to add · ${modKey}+Shift+Enter to add another</span><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Add task</button></div></form>` });
   const sel = $('#qd-project', el);
-  if (projectId) sel.value = projectId;
+  if (projectId && projects.some((p) => p.id === projectId)) sel.value = projectId;
+  const secSel = $('#qd-section', el);
+  const secLabel = $('[data-sec-label]', el);
+  const who = $('[data-assignee-row]', el);
   const t = $('#qd-title', el);
   const due = $('#qd-due', el);
+  const pri = $('#qd-priority', el);
+  const tags = $('#qd-tags', el);
   const preview = $('#qd-preview', el);
   let dueTouched = false;
+  let priTouched = false;
   const update = () => {
     const q = parseQuickAdd(t.value, today());
     if (!dueTouched) due.value = q.due || '';
+    if (!priTouched) pri.value = q.priority || 'none';
     const bits = [q.due && `due ${dueLabel(q.due, today())}`, q.priority && `${q.priority} priority`, ...q.tags.map((x) => `#${x}`)].filter(Boolean);
     preview.textContent = bits.length ? `Understood: ${bits.join(', ')}.` : '';
   };
+  // The columns (My board) or sections (a project) of the place chosen; the first one unless the person picks.
+  const sectionsCache = new Map();
+  const loadSections = async () => {
+    const pid = sel.value || boardId;
+    const mine = !sel.value;
+    secLabel.textContent = mine ? 'Column' : 'Section';
+    who.hidden = mine;
+    if (!pid) return;
+    try {
+      if (!sectionsCache.has(pid)) {
+        const here = P.data && P.data.project.id === pid ? P.data.sections : (await api(`projects/${pid}`)).sections;
+        sectionsCache.set(pid, here.filter((x) => !x.archived_at));
+      }
+      const secs = sectionsCache.get(pid);
+      if ((sel.value || boardId) !== pid) return; // changed again meanwhile
+      render(secSel, html`${secs.map((x) => html`<option value="${x.id}">${x.name}</option>`)}`);
+      if (sectionId && secs.some((x) => x.id === sectionId)) secSel.value = sectionId;
+    } catch { /* keep "First column" */ }
+  };
   t.addEventListener('input', update);
   due.addEventListener('input', () => { dueTouched = true; });
+  pri.addEventListener('change', () => { priTouched = true; });
+  sel.addEventListener('change', loadSections);
   update();
+  loadSections();
   el.addEventListener('people:select', (e) => { assignee = e.detail.email; assigneeName = e.detail.name; if (assigneeName) state.names.set(assignee, assigneeName); });
   el.querySelector('[data-cancel]').addEventListener('click', close);
   let again = false;
-  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { again = true; el.querySelector('form').requestSubmit(); } });
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); again = e.shiftKey; el.querySelector('form').requestSubmit(); }
+    else if (e.key === 'Enter' && e.target === t) { e.preventDefault(); el.querySelector('form').requestSubmit(); }
+  });
   el.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const q = parseQuickAdd(t.value, today());
     if (!q.title) return;
     const pid = sel.value || null;
     const typed = $('#qd-assignee', el).value.trim().toLowerCase();
-    const who = assignee || (typed.includes('@') ? typed : null);
-    const body = { title: q.title, due_date: due.value || null, priority: q.priority || undefined, tags: q.tags, project_id: pid, workspace_id: state.wsId,
-      ...(who ? { assignee: who, assignee_name: assigneeName } : { assign_to_me: true }) };
+    const person = pid ? (assignee || (typed.includes('@') ? typed : null)) : null;
+    const start = $('#qd-start', el).value || null;
+    const extra = tags.value.split(',').map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean);
+    const body = { title: q.title, description: $('#qd-notes', el).value.trim() || undefined, due_date: due.value || null, start_date: start,
+      priority: pri.value !== 'none' ? pri.value : undefined, tags: [...new Set([...q.tags, ...extra])], project_id: pid, section_id: secSel.value || undefined, workspace_id: state.wsId,
+      ...(person ? { assignee: person, assignee_name: assigneeName } : { assign_to_me: true }) };
     const btn = el.querySelector('.btn.primary');
     btn.disabled = true;
     try {
       const task = await api('tasks', { method: 'POST', body });
       changed('task-created', task);
-      toast(`Added “${task.title}”${task.due_date ? ` for ${dueLabel(task.due_date, today()).toLowerCase()}` : ''}.`, { action: { label: 'Open', run: () => go(`/t/${task.id}`) } });
-      if (again) { t.value = ''; due.value = ''; dueTouched = false; preview.textContent = ''; btn.disabled = false; again = false; t.focus(); }
-      else close();
+      toast(`Added “${task.title}”${task.due_date ? ` for ${dueLabel(task.due_date, today()).toLowerCase()}` : ''}${pid ? '' : ' to your board'}.`, { action: { label: 'Open', run: () => go(`/t/${task.id}`) } });
+      if (again) {
+        t.value = ''; $('#qd-notes', el).value = ''; due.value = ''; $('#qd-start', el).value = ''; tags.value = ''; pri.value = 'none';
+        dueTouched = false; priTouched = false; preview.textContent = ''; btn.disabled = false; again = false; t.focus();
+      } else close();
     } catch (err) {
       btn.disabled = false;
       toast(err.message, { error: true });

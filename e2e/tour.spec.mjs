@@ -52,7 +52,7 @@ test('first visit: the full tour once; it opens My tasks and comes back; not aga
   await shot(page, 'tasks-step3-1280');
   await page.locator('[data-yt-next]').click();
   await expect(title(page)).toHaveText('Everything about a task');
-  await expect(page).toHaveURL(/\/my/);
+  await expect(page).toHaveURL(/\/(my|board)/); // My tasks opens the board by default
   await page.locator('[data-yt-next]').click();
   await expect(title(page)).toHaveText('Only what needs you');
   await card(page).getByRole('button', { name: 'Done', exact: true }).click();

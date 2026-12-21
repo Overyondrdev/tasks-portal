@@ -61,6 +61,7 @@ test('reactions, followers and "updated by" (presence-lite)', async ({ browser }
 
 test('quick add with Q and a natural date; the command palette finds and creates', async ({ browser }) => {
   const page = await pageAs(browser, P.member);
+  await page.addInitScript(() => localStorage.setItem('tasks.myView', '"list"')); // the list view of My tasks
   await page.goto('/my');
   await settle(page);
   await page.keyboard.press('q');

@@ -10,7 +10,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
 import { TOUR_TABLE } from './tour.js';
-export const SCHEMA_VERSION = 7; // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026)
+export const SCHEMA_VERSION = 8; // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -302,6 +302,9 @@ export const SCHEMA = [
   // done_section_id is the column whose tasks count as done (moving a card there completes it).
   `CREATE TABLE IF NOT EXISTS personal_boards (email TEXT PRIMARY KEY, project_id TEXT NOT NULL, done_section_id TEXT, created_at TEXT NOT NULL)`,
 
+  // My work (SCHEMA_VERSION 8, owner 21 Dec 2026): where a project task assigned to a person sits on their own board.
+  // Only that person's view: the task itself stays in its project's section.
+  `CREATE TABLE IF NOT EXISTS board_places (email TEXT NOT NULL, task_id TEXT NOT NULL, section_id TEXT NOT NULL, rank TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (email, task_id))`,
   // ---------------------------------------------------------------- the tour (SCHEMA_VERSION 6)
   // Which version of the tour each person has seen (src/tour.js, handbook 13 "Tours").
   TOUR_TABLE,
