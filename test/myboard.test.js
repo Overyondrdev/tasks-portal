@@ -191,3 +191,52 @@ test('my board on staging: the fictional people’s boards start with a few of t
   const prod = await makeEnv();
   assert.equal((await board(prod, olive)).tasks.length, 0);
 });
+
+// ---------------------------------------------------------------- My work (owner, 21 Dec 2026)
+test('my work: the board also holds the project tasks assigned to me, each with its project', async () => {
+  const env = await makeEnv();
+  const { project } = await world(env);
+  const mine = await task(env, OWNER, { project_id: project, title: 'Write the launch copy', assignee: STAFF, due_date: '2026-12-22' });
+  await task(env, OWNER, { project_id: project, title: 'Someone else’s job', assignee: ADMIN });
+  const sub = await task(env, OWNER, { parent_id: mine.id, title: 'A subtask', assignee: STAFF });
+  const b = await board(env, STAFF);
+  const card = b.tasks.find((t) => t.id === mine.id);
+  assert.ok(card, 'my project task is on my board');
+  assert.equal(card.from_project.id, project);
+  assert.equal(card.from_project.name, 'Launch');
+  assert.equal(card.section_id, col(b, 'To do'), 'starts in the first column');
+  assert.ok(!b.tasks.some((t) => t.title === 'Someone else’s job'), 'not other people’s tasks');
+  assert.ok(!b.tasks.some((t) => t.id === sub.id), 'not subtasks');
+  // Other people never see my board, so never my project tasks through it
+  assert.ok(!(await board(env, ADMIN)).tasks.some((t) => t.id === mine.id));
+});
+
+test('my work: placing a project task on my board is my view only; Done completes it, out of Done reopens it', async () => {
+  const env = await makeEnv();
+  const { project } = await world(env);
+  const t = await task(env, OWNER, { project_id: project, title: 'Brief the designer', assignee: STAFF });
+  const b = await board(env, STAFF);
+  const place = (section_id, as = STAFF, rank = 'k', id = t.id) => call(env, '/api/board/place', { method: 'PUT', as, body: { task_id: id, section_id, rank } });
+  let r = await place(col(b, 'Doing'));
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.task.section_id, col(b, 'Doing'));
+  const inProject = (await call(env, `/api/tasks/${t.id}`, { as: OWNER })).data.task;
+  assert.notEqual(inProject.section_id, col(b, 'Doing'), 'the task stays in its project section');
+  assert.equal(inProject.completed_at, null);
+  assert.equal((await board(env, STAFF)).tasks.find((x) => x.id === t.id).section_id, col(b, 'Doing'), 'the place is kept');
+  r = await place(col(b, 'Done'));
+  assert.equal(r.status, 200);
+  assert.ok((await call(env, `/api/tasks/${t.id}`, { as: OWNER })).data.task.completed_at, 'Done completes it in its project too');
+  r = await place(col(b, 'To do'));
+  assert.equal((await call(env, `/api/tasks/${t.id}`, { as: OWNER })).data.task.completed_at, null, 'out of Done reopens it');
+  // Completed elsewhere: it shows in Done
+  await call(env, `/api/tasks/${t.id}`, { method: 'PATCH', as: OWNER, body: { status: 'done' } });
+  assert.equal((await board(env, STAFF)).tasks.find((x) => x.id === t.id).section_id, col(b, 'Done'));
+  // Refused: someone else's task, a column that isn't on my board, a bad position
+  const other = await task(env, OWNER, { project_id: project, title: 'Not mine', assignee: ADMIN });
+  assert.equal((await place(col(b, 'Doing'), STAFF, 'k', other.id)).status, 400);
+  const ab = await board(env, ADMIN);
+  assert.equal((await place(col(ab, 'Doing'))).status, 400, 'another person’s column');
+  assert.equal((await place(col(b, 'Doing'), STAFF, '!!')).status, 400);
+  assert.equal((await place(col(b, 'Doing'), 'gus.guest@overyondr.com')).status, 404, 'a person who can’t see the task');
+});

@@ -197,6 +197,32 @@ be separate from any projects that they create or are a part of."
 - **Staging:** each fictional person's board starts with a few of their own to-dos (`src/board-demo.js`, only with
   `STAGING = "1"` and a fictional person), from the sample reset or, on a demo that is never reset, on their first visit.
 
+## My work (owner feedback, 21 Dec 2026)
+
+"When I click on my work, I need it to open a board like it does in Asana, not a side bar. When clicking to add a task,
+can we have it expand so we can see all fields in a dialog box pop up? My board needs to house my personal tasks and the
+tasks that I am responsible for in other projects. I can jump to other projects from my board and see the full project
+with all the tasks there. I should be able to add tasks to my board for me without it needing to be a part of a
+project."
+
+- **My tasks opens the board.** `/my` goes to `/board` unless the person chose **List** on the List / My board switch
+  (remembered per browser, `tasks.myView`); `G M` and the sidebar follow the same choice.
+- **One board for all my work.** Besides its own cards, My board shows every project task assigned to its owner that
+  they can see (open, plus completed in the last 7 days; not subtasks, not archived or trashed projects). Each card
+  names its project with a link ("Spring campaign ›") that opens the project with all its tasks. The header counts them
+  ("6 from 3 projects"). Other people never see them through it (the board stays private).
+- **Where a project card sits is mine.** New ones start at the bottom of the first column, soonest due first. Dragging
+  (or Space, arrows, Space) moves it on my board only (`board_places`: email, task, column, rank; `PUT /api/board/place`
+  checks the task is assigned to me and the column is on my board); its project section never changes. Into the Done
+  column completes the task (in its project too, through the normal task update, so its project's rules and alerts
+  apply), out of Done reopens it; a task completed elsewhere shows in Done.
+- **Tasks open as a dialog** on My work (board and list): centred over the page with a backdrop, Tab stays inside,
+  Escape or the backdrop closes it; full screen on phones. Projects keep the side panel.
+- **New task is a full dialog**: name (typing "fri #events !high" still fills the date, priority and tags), notes, where
+  (My board, just me, by default, or a project I can edit), column or section, assignee (projects only), start and due
+  dates, priority and tags. A My board column's "+ Add task" opens it with that column chosen. Personal tasks never need
+  a project.
+
 ## Installable app (PWA)
 
 Manifest (Yondr icon, maskable, shortcuts), a service worker that caches **only the app shell** of each build

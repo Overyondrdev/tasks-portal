@@ -31,7 +31,7 @@ import { features, getAppSettings, putAppSettings } from './appsettings.js';
 import { moveTaskToProject } from './tasks.js';
 import { bad as badReq } from './http.js';
 import { firstRun } from './firstrun.js';
-import { boardData, ensureBoard } from './myboard.js';
+import { boardData, ensureBoard, placeOnBoard } from './myboard.js';
 import { quietly } from './util.js';
 import { tourGet, tourSave } from './tour.js';
 
@@ -55,6 +55,7 @@ route('PUT', 'prefs', async ({ env, user, request }) => ({ prefs: await savePref
 
 // ---- My board: the person's own private board (made on the first visit)
 route('GET', 'board', ({ env, user }) => boardData(env, user));
+route('PUT', 'board/place', async ({ env, ctx, user, request }) => placeOnBoard(env, ctx, user, await readJson(request)));
 
 // ---- workspaces
 route('GET', 'workspaces', async ({ env, user }) => ({ workspaces: await myWorkspaces(env, user) }));

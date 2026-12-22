@@ -17,6 +17,7 @@ const LINK_LABEL = { request: 'Marketing request', asset: 'Asset', asset_review:
 import { assetsSlot, mountTaskAssets, reviewActivity } from './integrations.js';
 
 let pane = null;
+let scrim = null; // the backdrop when a task opens as a dialog (My work)
 let d = null;             // GET /api/tasks/:id
 let opener = null;
 let poll = null;
@@ -71,18 +72,28 @@ export const isOpen = () => !!pane;
 export const openId = () => (d && d.task ? d.task.id : null);
 
 /** Open a task. `onClose` runs when the panel closes (the page updates its URL). */
-export async function openTask(id, { from = document.activeElement, onClose } = {}) {
+export async function openTask(id, { from = document.activeElement, onClose, dialog = false } = {}) {
   opener = from && from !== document.body ? from : opener;
   onCloseCb = onClose || onCloseCb;
   if (!pane) {
     pane = document.createElement('aside');
-    pane.className = 'pane';
+    pane.className = dialog ? 'pane as-dialog' : 'pane';
+    // My work opens a task as a dialog over the board (owner, 21 Dec 2026): centred, with a scrim; the scrim closes it.
+    if (dialog) {
+      pane.setAttribute('role', 'dialog');
+      pane.setAttribute('aria-modal', 'true');
+      scrim = document.createElement('div');
+      scrim.className = 'pane-scrim';
+      scrim.addEventListener('click', () => closeTask());
+      document.body.append(scrim);
+      requestAnimationFrame(() => scrim && scrim.classList.add('in'));
+    }
     pane.id = 'task-pane';
     pane.setAttribute('aria-labelledby', 'pane-title');
     pane.tabIndex = -1;
     render(pane, html`<div class="pane-load"><div class="spinner" role="status" aria-label="Loading the task"></div></div>`);
     document.body.append(pane);
-    document.documentElement.classList.add('pane-open');
+    document.documentElement.classList.add(dialog ? 'pane-dialog' : 'pane-open');
     requestAnimationFrame(() => pane && pane.classList.add('in'));
     pane.addEventListener('keydown', onKey);
     pane.addEventListener('click', onClick);
@@ -116,7 +127,8 @@ export function closeTask({ silent = false } = {}) {
   const p = pane;
   pane = null;
   d = null;
-  document.documentElement.classList.remove('pane-open');
+  if (scrim) { const sc = scrim; scrim = null; sc.classList.remove('in'); setTimeout(() => sc.remove(), 180); }
+  document.documentElement.classList.remove('pane-open', 'pane-dialog');
   p.classList.remove('in');
   setTimeout(() => p.remove(), 180);
   if (opener && document.contains(opener)) opener.focus();
@@ -384,6 +396,15 @@ async function act(fn, ok) {
 // ---------------------------------------------------------------- events
 
 function onKey(e) {
+  // As a dialog, Tab stays inside it.
+  if (e.key === 'Tab' && pane && pane.classList.contains('as-dialog')) {
+    const f = [...pane.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')].filter((x) => x.offsetParent !== null);
+    if (f.length) {
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === pane)) { e.preventDefault(); last.focus(); return; }
+      if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); return; }
+    }
+  }
   if (e.key === 'Escape') {
     if (e.defaultPrevented) return; // a menu or the mention list inside the panel handled it
     if (e.target.closest('.mention-wrap') && !$('#mention-list', pane).hidden) return;

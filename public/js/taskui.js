@@ -46,11 +46,12 @@ export const effortPill = (t) => (t.effort == null ? '' : html`<span class="effo
 /** A board card. `mine`: on My board (always yours: no avatar). */
 export function card(t, { canEdit = true, flash = null, select = null, mine = false } = {}) {
   return html`<article class="card-task${t.completed_at ? ' done' : ''}${flash ? ' flash' : ''}" data-drag="${t.id}" data-open="${t.id}" tabindex="0"
-      aria-label="${t.title}${t.due_date ? `, due ${dueLabel(t.due_date, today())}` : ''}${t.assignee && !mine ? `, ${nameOf(t.assignee)}` : ''}"
+      aria-label="${t.title}${t.from_project ? `, in ${t.from_project.name}` : ''}${t.due_date ? `, due ${dueLabel(t.due_date, today())}` : ''}${t.assignee && !mine ? `, ${nameOf(t.assignee)}` : ''}"
       aria-roledescription="${canEdit ? 'Draggable task' : 'Task'}" aria-describedby="dnd-help">
     <div class="ct-top">${completeBtn(t, { disabled: !canEdit })}<h3 class="ct-title">${t.title}</h3>${select || ''}</div>
     ${t.tags.length || t.priority !== 'none' || t.effort != null ? html`<div class="ct-tags">${priorityPill(t.priority)}${effortPill(t)}${tagChips(t.tags, 2)}</div>` : ''}
     <div class="ct-foot">${dueChip(t)}<span class="ct-meta">${metaIcons(t)}</span>${t.assignee && !mine ? avatar(t.assignee, { size: 'sm' }) : ''}</div>
+    ${t.from_project ? html`<a class="ct-proj" href="/p/${t.from_project.id}/${t.from_project.default_view || 'board'}" data-link data-jump title="Open the project “${t.from_project.name}”">${projectDot(t.from_project.color)}<span>${t.from_project.name}</span>${icon('chevron-right', 12)}</a>` : ''}
     ${flash ? html`<p class="ct-flash" role="status">${avatar(flash.by, { size: 'xs' })}<span>Updated by ${nameOf(flash.by).split(' ')[0]} just now</span></p>` : ''}
   </article>`;
 }

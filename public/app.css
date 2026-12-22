@@ -93,6 +93,7 @@ select.input, .sel { appearance: none; -webkit-appearance: none; padding-right: 
 .sel.sm { min-height: 36px; width: auto; }
 .sel.set { border-color: var(--forest); font-weight: var(--y-w); }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .row-inline { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; margin: 8px 0; }
 .check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--forest); flex: none; }
@@ -596,7 +597,7 @@ dialog.dlg::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3p
 }
 @media (max-width: 640px) {
   dialog.dlg, dialog.dlg.wide, .pal-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
-  .row2 { grid-template-columns: 1fr; }
+  .row2, .row3 { grid-template-columns: 1fr; }
   .prop { grid-template-columns: 96px minmax(0, 1fr); }
   .cal.month .cal-dow { display: none; }
   .cal.month .cal-grid, .cal.week .cal-grid { grid-template-columns: 1fr; }
@@ -1146,3 +1147,22 @@ dialog.dlg::backdrop { background: light-dark(rgb(250 251 247 / .55), rgb(20 22 
 .profile-head > .y-av { --y-av: 56px; font-size: 19px; flex: none; }
 .profile-who { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .profile-head { align-items: flex-start; } .profile-head > .y-av { --y-av: 44px; font-size: 16px; } }
+
+/* My work (owner, 21 Dec 2026): a task opens as a dialog over the board, not the side panel */
+.pane.as-dialog { top: 50%; left: 50%; right: auto; bottom: auto; width: min(880px, calc(100vw - 32px)); height: min(88dvh, 920px); max-width: none; border: 1px solid var(--mist); border-radius: 18px; overflow: hidden; transform: translate(-50%, calc(-50% + 12px)); box-shadow: 0 30px 80px -30px rgb(28 48 11 / .45); z-index: 70; }
+.pane.as-dialog.in { transform: translate(-50%, -50%); }
+.pane-scrim { position: fixed; inset: 0; background: rgb(28 32 20 / .38); z-index: 69; opacity: 0; transition: opacity .18s var(--ease); }
+.pane-scrim.in { opacity: 1; }
+html.pane-dialog { overflow: hidden; }
+@media (max-width: 640px) { .pane.as-dialog { width: 100vw; height: 100dvh; border-radius: 0; border: 0; } }
+@media (prefers-reduced-motion: reduce) { .pane.as-dialog, .pane-scrim { transition: none; } }
+
+/* My work: a project task's card names its project, one click to open it */
+.ct-proj { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 8px; padding: 3px 8px 3px 6px; border-radius: 999px; background: var(--paper, #f6f8ee); border: 1px solid var(--mist); color: var(--forest); font-size: 12.5px; font-weight: var(--y-w); text-decoration: none; }
+.ct-proj span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-proj:hover, .ct-proj:focus-visible { border-color: var(--forest); }
+.board-sub { margin-left: 8px; color: var(--muted, #5b5f52); font-size: 14px; }
+
+/* My board: a column's “+ Add task” opens the full New task dialog in that column */
+.col-add-btn { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--muted, #5b5f52); padding: 10px 12px; border-radius: 10px; font: inherit; cursor: pointer; }
+.col-add-btn:hover, .col-add-btn:focus-visible { background: var(--paper, #f6f8ee); color: var(--forest); }

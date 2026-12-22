@@ -10,9 +10,10 @@
 // once make one board (the loser's guarded inserts do nothing). A personal list from before (My Tasks quick add)
 // becomes the board, with its tasks: completed ones go to Done.
 import { bad } from './http.js';
-import { byRank, rankAfter } from '../public/js/rank.js';
+import { byRank, isRank, rankAfter } from '../public/js/rank.js';
 import { newId, nowIso, quietly } from './util.js';
-import { projectData } from './tasks.js';
+import { hydrate, projectData, updateTask } from './tasks.js';
+import { taskAccess, visibleProjects } from './access.js';
 import { seedBoardDemo } from './board-demo.js';
 
 export const BOARD_NAME = 'My board';
@@ -90,9 +91,78 @@ export async function ensureBoard(env, user) {
   return { ...row, created };
 }
 
-/** GET /api/board: the person's board (made on the first visit), as a project's views read it, plus its Done column. */
+// ---------------------------------------------------------------- My work (owner, 21 Dec 2026)
+// "My board needs to house my personal tasks and the tasks that I am responsible for in other projects. I can jump to
+// other projects from my board." The board also shows every open project task assigned to its owner (and the ones
+// completed in the last 7 days), each with its project. Where such a card sits is the owner's own view, kept in
+// board_places; the task stays in its project's section. Moving one into the Done column completes it (in its project
+// too), out of it reopens it; a project task completed elsewhere shows in Done.
+
+const RECENT_DAYS = 7;
+
+/** The project tasks assigned to `user` that their board shows, shaped like board cards (section_id, rank = the place). */
+async function assignedCards(env, user, b, sections, own = []) {
+  const since = new Date(Date.now() - RECENT_DAYS * 86400000).toISOString();
+  const [projects, { results }, places] = await Promise.all([
+    visibleProjects(env, user),
+    env.DB.prepare(`SELECT * FROM tasks WHERE assignee_email = ? AND project_id != ? AND parent_id IS NULL AND trashed_at IS NULL
+      AND (completed_at IS NULL OR completed_at > ?) ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date, rank LIMIT 500`).bind(user.email, b.project_id, since).all(),
+    env.DB.prepare('SELECT task_id, section_id, rank FROM board_places WHERE email = ?').bind(user.email).all(),
+  ]);
+  const proj = new Map(projects.filter((p) => !p.is_personal && !p.archived_at && !p.trashed_at).map((p) => [p.id, p]));
+  const rows = results.filter((t) => proj.has(t.project_id));
+  if (!rows.length) return [];
+  const cards = await hydrate(env, rows);
+  const live = new Set(sections.map((x) => x.id));
+  const done = b.done_section_id && live.has(b.done_section_id) ? b.done_section_id : null;
+  const first = sections.find((x) => x.id !== done);
+  const place = new Map(places.results.map((r) => [r.task_id, r]));
+  // Cards without a place go at the bottom of their column, soonest due first (the query's order).
+  const lastRank = new Map();
+  for (const t of own) if (!t.parent_id && (!lastRank.has(t.section_id) || t.rank > lastRank.get(t.section_id))) lastRank.set(t.section_id, t.rank);
+  return cards.map((t) => {
+    const p = place.get(t.id);
+    let section = p && live.has(p.section_id) ? p.section_id : first ? first.id : null;
+    if (t.completed_at && done) section = done;
+    else if (!t.completed_at && section === done) section = first ? first.id : section;
+    let rank = p && p.section_id === section ? p.rank : null;
+    if (!rank) rank = rankAfter(lastRank.get(section) || null);
+    if (!lastRank.has(section) || rank > lastRank.get(section)) lastRank.set(section, rank);
+    const pr = proj.get(t.project_id);
+    return { ...t, section_id: section, rank, from_project: { id: pr.id, name: pr.name, color: pr.color || null, default_view: pr.default_view || 'board' } };
+  });
+}
+
+/** GET /api/board: the person's board (made on the first visit), as a project's views read it, plus its Done column,
+ * plus the project tasks assigned to them (`from_project` on each). */
 export async function boardData(env, user) {
   const b = await ensureBoard(env, user);
   const data = await projectData(env, user, b.project_id);
-  return { ...data, board: { done_section_id: b.done_section_id || null, created: b.created } };
+  const assigned = await quietly('my work', () => assignedCards(env, user, b, data.sections, data.tasks), []);
+  return { ...data, tasks: [...data.tasks, ...assigned], board: { done_section_id: b.done_section_id || null, created: b.created } };
+}
+
+/**
+ * PUT /api/board/place { task_id, section_id, rank }: put a project task assigned to me in a column of my board. Into
+ * Done completes it, out of Done reopens it (both through updateTask, so its project's rules and alerts apply).
+ */
+export async function placeOnBoard(env, ctx, user, body) {
+  const b = await ensureBoard(env, user);
+  const taskId = String(body.task_id || '').slice(0, 40);
+  const sectionId = String(body.section_id || '').slice(0, 40);
+  const rank = String(body.rank || '').slice(0, 64);
+  if (!isRank(rank)) throw bad('Give the card a position.');
+  const { task } = await taskAccess(env, user, taskId, 'view');
+  if (task.project_id === b.project_id) throw bad('Cards of your own move with the board itself.');
+  if (task.assignee_email !== user.email || task.parent_id) throw bad('Only tasks assigned to you go on your board.');
+  const sec = await env.DB.prepare('SELECT id FROM sections WHERE id = ? AND project_id = ? AND archived_at IS NULL').bind(sectionId, b.project_id).first();
+  if (!sec) throw bad('That column is not on your board.');
+  const done = b.done_section_id || null;
+  if (done && sectionId === done && !task.completed_at) await updateTask(env, ctx, user, task.id, { status: 'done' });
+  else if (done && sectionId !== done && task.completed_at) await updateTask(env, ctx, user, task.id, { status: 'todo' });
+  await env.DB.prepare(`INSERT INTO board_places (email, task_id, section_id, rank, updated_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (email, task_id) DO UPDATE SET section_id = excluded.section_id, rank = excluded.rank, updated_at = excluded.updated_at`)
+    .bind(user.email, task.id, sectionId, rank, nowIso()).run();
+  const data = await boardData(env, user);
+  return { task: data.tasks.find((t) => t.id === task.id) || null };
 }

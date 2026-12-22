@@ -29,7 +29,7 @@ let myPrefetch = null;
 
 async function boot() {
   setupPwa();
-  if (/^\/(my)?$/.test(location.pathname)) myPrefetch = api('my-tasks').catch(() => null);
+  if (/^\/(my)?$/.test(location.pathname) && local.get('tasks.myView', 'board') === 'list') myPrefetch = api('my-tasks').catch(() => null);
   try {
     state.me = await api('me');
   } catch (e) {
@@ -63,15 +63,15 @@ async function boot() {
 // full tour (its text then goes in Help).
 const TOUR_VERSION = 1;
 const toMyTasks = async () => {
-  if (location.pathname !== '/my') { history.pushState(null, '', '/my'); await route(); }
+  if (location.pathname !== '/my' && location.pathname !== '/board') { history.pushState(null, '', '/my'); await route(); }
   for (let i = 0; i < 40 && !$('main [data-open]'); i++) await new Promise((r) => setTimeout(r, 50));
   return true;
 };
 const TOUR_STEPS = [
-  { id: 'my', target: '[data-nav="my"]', title: 'Your day starts here', body: 'My tasks shows everything assigned to you, in every project.', since: 1 },
-  { id: 'board', target: '[data-nav="board"]', title: 'Your own board', body: 'Your private to-dos in To do, Doing and Done. Only you see it.', since: 1 },
+  { id: 'my', target: '[data-nav="my"]', title: 'Your day starts here', body: 'My tasks opens your board: your own to-dos and everything assigned to you, in every project.', since: 1 },
+  { id: 'board', target: '[data-nav="board"]', title: 'Your own board', body: 'To do, Doing and Done. Each project task links to its project. Only you see it.', since: 1 },
   { id: 'projects', target: '.y-sb-nav [data-y-id^="p-"], [data-nav-projects]', title: 'Drag to move work', body: 'Open a project as a board and drag cards between columns. On a phone, press and hold.', since: 1 },
-  { id: 'panel', target: 'main [data-open]', before: toMyTasks, title: 'Everything about a task', body: 'Click a task to open its panel: dates, files, comments and subtasks.', since: 1 },
+  { id: 'panel', target: 'main [data-open]', before: toMyTasks, title: 'Everything about a task', body: 'Click a task to open it: dates, files, comments and subtasks.', since: 1 },
   { id: 'inbox', target: '[data-nav="inbox"]', title: 'Only what needs you', body: 'The Inbox collects mentions, replies and due dates. Workload shows who has room.', since: 1 },
 ];
 let tour = null, tourFrom = null;
@@ -179,6 +179,8 @@ function wireShell() {
   fitNav();
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[data-link]');
+    // My work's List / Board switch: remembered, so My tasks opens the view the person chose (the board by default).
+    if (a && a.dataset.myview) local.set('tasks.myView', a.dataset.myview);
     if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0 && a.origin === location.origin) {
       e.preventDefault();
       closeSide();
@@ -237,11 +239,12 @@ function withoutTask(href = location.pathname + location.search) {
 }
 
 /** Open a task in the panel over the current page (Back closes it). */
-function showTask(id) {
+function showTask(id, { dialog = false } = {}) {
   const u = new URL(location.href);
   if (u.searchParams.get('task') !== id) { u.searchParams.set('task', id); history.pushState(null, '', u.pathname + u.search); }
-  openTask(id, { onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
+  openTask(id, { dialog, onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
 }
+const asDialog = () => location.pathname === '/board' || location.pathname === '/my';
 
 const TEAM_PAGES = ['/workload', '/calendar', '/portfolio'];
 /** Ask the server again who I am and what I can open (after something disappeared), and redraw the sidebar. */
@@ -262,11 +265,13 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   const task = taskParam();
   // Only the task panel changed (Back/Forward or a click on a card): leave the page as it is.
   if (key === current.key && pop) {
-    if (task && task !== openId()) openTask(task, { onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
+    if (task && task !== openId()) openTask(task, { dialog: asDialog(), onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
     if (!task && isOpen()) closeTask({ silent: true });
     return;
   }
   if (path === '/' || path === '/index.html') { history.replaceState(null, '', '/my'); return route(); }
+  // My tasks opens as a board, like Asana's (owner, 21 Dec 2026), unless the person switched to the list.
+  if (path === '/my' && local.get('tasks.myView', 'board') !== 'list') { history.replaceState(null, '', `/board${location.search}`); return route(); }
   // Settings became Your profile (your picture at the foot of the sidebar): old links and emails still get there.
   if (path === '/settings') { history.replaceState(null, '', `/profile${location.search}${location.hash}`); return route(); }
   const t = path.match(/^\/t\/([\w-]+)$/);
@@ -276,7 +281,8 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
   teardown();
   document.body.removeAttribute('data-sidebar'); // boards and timelines set it again (routeProject)
   drawShell();
-  const ctx = { openTask: showTask, go };
+  // On My work (the board and the list) a task opens in a dialog, not the side panel (owner, 21 Dec 2026).
+  const ctx = { openTask: (path === '/board' || path === '/my') ? (id) => showTask(id, { dialog: true }) : showTask, go };
   try {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });
     else if (path === '/board') await routeProject(path, ctx, keepFocus, { board: true });
@@ -318,7 +324,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
       <a class="btn primary" href="/my" data-link>Go to My Tasks</a></div>`);
   }
   myPrefetch = null;
-  if (task && task !== openId()) openTask(task, { onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
+  if (task && task !== openId()) openTask(task, { dialog: asDialog(), onClose: () => { if (taskParam()) history.pushState(null, '', withoutTask()); } });
   if (!keepFocus) {
     const h = $('#page-title');
     if (h && !task) h.focus({ preventScroll: true });
@@ -350,7 +356,8 @@ async function routeProject(path, ctx, keepFocus, { board = false } = {}) {
   current.key = withoutTask();
   P.view = view;
   // Boards and timelines are wide canvases: the sidebar stays the rail there, even when pinned (UI kit, handbook 13).
-  if (view === 'board' || view === 'timeline') document.body.setAttribute('data-sidebar', 'rail'); else document.body.removeAttribute('data-sidebar');
+  // My board is where My tasks opens (owner, 21 Dec 2026), so it keeps the person's sidebar choice like My tasks did.
+  if (!board && (view === 'board' || view === 'timeline')) document.body.setAttribute('data-sidebar', 'rail'); else document.body.removeAttribute('data-sidebar');
   const f = readFilters();
   const focusFilter = keepFocus && document.activeElement && document.activeElement.id === 'f-q';
   const caret = focusFilter ? document.activeElement.selectionStart : 0;
@@ -406,7 +413,7 @@ function notFoundPage() {
 // ---------------------------------------------------------------- changes from anywhere
 
 onChange(async (what, data) => {
-  if (what === 'quick-add') quickAdd({ projectId: P.data && (location.pathname.startsWith('/p/') || location.pathname === '/board') && P.canEdit ? P.data.project.id : null, title: (data && data.title) || '', go });
+  if (what === 'quick-add') quickAdd({ projectId: P.data && (location.pathname.startsWith('/p/') || location.pathname === '/board') && P.canEdit ? P.data.project.id : null, sectionId: (data && data.sectionId) || null, title: (data && data.title) || '', go });
   else if (what === 'new-project') newProjectDialog(go);
   else if (what === 'new-workspace') newWorkspaceDialog(go);
   else if (what === 'workspace' || what === 'workspace-new') {
@@ -424,6 +431,9 @@ onChange(async (what, data) => {
       if (i >= 0) P.data.tasks[i] = { ...P.data.tasks[i], ...data }; else P.data.tasks.push(data);
       P.rerender();
     }
+    // My board also holds my project tasks: a change to one (or a new one assigned to me) reloads the board.
+    if (P.data && location.pathname === '/board' && data.project_id !== P.data.project.id
+      && ((P.task(data.id) && P.task(data.id).from_project) || (what === 'task-created' && data.assignee === state.me.email))) { await loadBoard(); P.rerender(); }
     if (location.pathname === '/my' && (syncTask(data) || what === 'task-created')) refreshMyTasks().catch(() => {});
     resetContentCalendar();
   } else if (what === 'task-trashed' || what === 'task-restored' || what === 'task-moved') {

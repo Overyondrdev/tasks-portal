@@ -27,7 +27,10 @@ test('first visit: the board is made, with To do, Doing and Done, and stays the 
   const b = await req(page).get('/api/board');
   expect(b.project.id).toBe(a.project.id);
   // Quick add on the board's column, then rename a column from its menu.
-  await column(page, 'To do').getByPlaceholder('+ Add task').fill('Water the office plants');
+  // A column's "+ Add task" opens the full New task dialog in that column (owner, 21 Dec 2026).
+  await column(page, 'To do').getByRole('button', { name: /Add task/ }).click();
+  await expect(page.locator('#qd-section')).toHaveValue(await column(page, 'To do').locator('[data-col-new]').getAttribute('data-col-new'));
+  await page.locator('#qd-title').fill('Water the office plants');
   await page.keyboard.press('Enter');
   await expect(card(page, 'Water the office plants')).toBeVisible();
   await page.getByRole('button', { name: 'Column actions: Doing' }).click();
@@ -88,6 +91,7 @@ test('privacy: the app owner (and a workspace admin) can’t open someone else�
 test('My Tasks lists the board’s cards, tagged My board (a setting, on by default)', async ({ browser }) => {
   await reset();
   const page = await pageAs(browser, P.member);
+  await page.addInitScript(() => localStorage.setItem('tasks.myView', '"list"')); // My tasks opens the board unless List was chosen
   await page.goto('/my');
   await settle(page);
   const row = page.locator('.mt-row', { hasText: 'Outline the January newsletter' });
@@ -115,7 +119,7 @@ test('My Tasks lists the board’s cards, tagged My board (a setting, on by defa
   await page.context().close();
 });
 
-test('move a card into a project: it leaves the board and becomes a project task', async ({ browser }) => {
+test('move a card into a project: it becomes a project task, still on My work under its project', async ({ browser }) => {
   await reset();
   const page = await pageAs(browser, P.member);
   const spring = (await projects(page))['Spring campaign'];
@@ -128,7 +132,8 @@ test('move a card into a project: it leaves the board and becomes a project task
   await page.locator('#mv-proj').selectOption(spring.id);
   await page.locator('dialog[open]').getByRole('button', { name: 'Move' }).click();
   await expect(page.getByText('Moved to Spring campaign.')).toBeVisible();
-  await expect(card(page, 'Collect quotes for the case study')).toHaveCount(0);
+  // Still assigned to me, so it stays on my board, now naming its project (My work, owner 21 Dec 2026).
+  await expect(card(page, 'Collect quotes for the case study').locator('.ct-proj')).toContainText('Spring campaign');
   const d = await req(page).get(`/api/projects/${spring.id}`);
   expect(d.tasks.some((t) => t.title === 'Collect quotes for the case study')).toBe(true);
   // A project task can't go onto the board.

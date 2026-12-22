@@ -65,6 +65,14 @@ people, the sample workspace and the role tools.
   in the Worker). Listed in My Tasks with a "My board" tag (setting `board_in_my_tasks`, on by default), in its owner's
   Workload row and Content calendar only. A card can move into a project; project tasks never move onto a board. Not a
   project: not in project lists, the Portfolio, templates, automations, custom fields or the Requests link.
+- **My work** (owner, 21 Dec 2026; docs/SPEC.md "My work"): **My tasks opens the board** (Asana-style), unless the person
+  chose List on its List / My board switch (remembered in the browser). The board also holds **every project task
+  assigned to its owner** (open, plus done in the last 7 days), each card naming its project with a link that opens the
+  project. Where such a card sits is the owner's own view (`board_places`, SCHEMA_VERSION 8; `PUT /api/board/place`):
+  the task stays in its project's section; into Done completes it in its project, out of Done reopens it. On My work a
+  task opens as a **dialog** over the board, not the side panel. **New task** (Q, the sidebar, Add task, a column's
+  "+ Add task") is a dialog with every field: name, notes, where (My board, just me, by default, or a project), column
+  or section, assignee (projects), start and due dates, priority and tags.
 - **Alerts and email** (docs/SPEC.md "Alerts"): the Inbox is the single place. Email follows the platform's email rule
   (handbook 06 "Emails to people"; `src/emailrule.js`) and each person's **Email settings** (in place on **Your profile**,
   `/profile#email`, which their picture at the foot of the sidebar opens; owner, 20 Dec 2026; the old `/settings` and
@@ -255,7 +263,7 @@ workspace and the Settings → Integrations defaults (`src/firstrun.js`). The st
 `GET projects/:id/changes?since=` · `POST projects/:id/sections` · `PATCH sections/:id` · `POST tasks` ·
 `GET tasks?assignee=&due=&priority=&tag=&status=&done=&text=` · `GET|PATCH tasks/:id` · `POST tasks/:id/(complete|trash|restore|followers|deps|checklist|comments|attachments)` ·
 `PATCH checklist/:id` · `PATCH comments/:id` · `POST comments/:id/reactions` · `POST attachments/:id/trash` ·
-`GET my-tasks` · `GET board` (My board, made on the first visit) · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
+`GET my-tasks` · `GET board` (My board, made on the first visit, with the project tasks assigned to me) · `PUT board/place` (where one of those sits on my board) · `GET search?q=` · `GET inbox?filter=` · `GET inbox/count` · `POST inbox/read` ·
 `POST inbox/:id/unread` · `POST inbox/archive` · `GET|POST filters` · `POST filters/:id/archive` ·
 `POST integrations/requests` · `GET ops/health` (token) · `GET|PUT ops/roles` (app owners, from Ops).
 
@@ -270,7 +278,7 @@ Phase 2: `POST tasks/bulk` · `POST bulk/:id/undo` · `POST tasks/:id/move` · `
 
 ## Tour
 
-The Tasks tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): the UI kit's `public/yondr-tour.js` and `yondr-tour.css` (unchanged copies, CI compares), replacing the seven-step `public/js/tour.js`. Shown **once, on a person's first visit**, tracked by login in D1 (`tour_progress`, SCHEMA_VERSION 6; `GET`/`POST /api/tour`, `src/tour.js`); Skip and Escape count as seen; **Tour** in the sidebar, Settings and Help replay it. Step 4 opens My tasks; the tour returns to where it started. Boards and timelines set `data-sidebar="rail"`: the kit's sidebar stays the rail there, even when pinned.
+The Tasks tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): the UI kit's `public/yondr-tour.js` and `yondr-tour.css` (unchanged copies, CI compares), replacing the seven-step `public/js/tour.js`. Shown **once, on a person's first visit**, tracked by login in D1 (`tour_progress`, SCHEMA_VERSION 6; `GET`/`POST /api/tour`, `src/tour.js`); Skip and Escape count as seen; **Tour** in the sidebar, Settings and Help replay it. Step 4 opens My tasks; the tour returns to where it started. Project boards and timelines set `data-sidebar="rail"`: the kit's sidebar stays the rail there, even when pinned (My board, where My tasks opens, keeps the person's choice).
 
 | # | Who | Title | Text |
 | --- | --- | --- | --- |

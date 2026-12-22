@@ -65,7 +65,7 @@ function draw(main, openTask) {
           <span class="sr">${open.length} open in all.</span></p>
       </div>
       <div class="ph-actions">
-        <nav class="y-seg" aria-label="My work"><a href="/my" data-link aria-current="page">${icon('list', 15)}<span>List</span></a><a href="/board" data-link>${icon('board', 15)}<span>My board</span></a></nav>
+        <nav class="y-seg" aria-label="My work"><a href="/my" data-link data-myview="list" aria-current="page">${icon('list', 15)}<span>List</span></a><a href="/board" data-link data-myview="board">${icon('board', 15)}<span>My board</span></a></nav>
       </div>
     </div>
     ${state.me.features && state.me.features.ai && !noWorkspace ? html`<button type="button" class="linkish small ai-btn" data-catch-up>${icon('sparkle', 14)}<span>What changed while I was away?</span></button>` : ''}
