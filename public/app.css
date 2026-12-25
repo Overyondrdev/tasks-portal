@@ -149,7 +149,6 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .menu-pop button { display: flex; width: 100%; align-items: center; text-align: left; padding: 9px 10px; border-radius: 8px; border: 0; background: none; color: var(--forest); font-weight: var(--y-w); font-size: 14.5px; min-height: 36px; }
 .menu-pop button:hover, .menu-pop button:focus-visible { background: var(--mist); }
 .menu-pop button.danger { color: var(--danger); }
-.tabs { position: relative; display: flex; gap: 2px; border-bottom: 2px solid var(--stone); margin: 18px 0 12px; overflow-x: auto; scrollbar-width: none; }
 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 10px 12px; font-weight: var(--y-w); font-size: 15px; color: var(--moss); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap; }
 .tab:focus-visible { outline-offset: -3px; }
 .tab[aria-current="page"] { color: var(--forest); border-bottom-color: var(--forest); }
@@ -942,7 +941,7 @@ kbd { font: var(--y-w-strong) 11px/1 var(--y-font); border-color: var(--y-rule);
 @media (max-width: 720px) { .page-head { padding-top: 22px; } .proj-head > .filterbar { justify-content: flex-start; flex-basis: 100%; } }
 
 /* view tabs as the kit's segmented control (a Lichen pill for the current view) */
-.tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1.5px solid var(--y-rule); border-radius: var(--y-r-pill); background: var(--y-surface); margin: 14px 0 0; max-width: 100%; }
+.tabs { position: relative; display: inline-flex; gap: 2px; padding: 3px; border: 1.5px solid var(--y-rule); border-radius: var(--y-r-pill); background: var(--y-surface); margin: 14px 0 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; } /* one rule (was two with different layouts; 25 Dec 2026) */
 .tab { height: 34px; padding: 0 12px; margin: 0; border: 0; border-radius: var(--y-r-pill); color: var(--y-sub); font: var(--y-w) 14px/1 var(--y-font); }
 .tab:hover { color: var(--y-head); }
 .tab[aria-current="page"] { background: var(--y-select); color: var(--y-on-select); }
