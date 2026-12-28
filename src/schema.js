@@ -10,7 +10,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
 import { TOUR_TABLE } from './tour.js';
-export const SCHEMA_VERSION = 8; // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026)
+export const SCHEMA_VERSION = 11; // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026); 11: task_escalations, request_step_tasks (28 Dec 2026; 9 and 10 were used on staging first)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -305,6 +305,11 @@ export const SCHEMA = [
   // My work (SCHEMA_VERSION 8, owner 21 Dec 2026): where a project task assigned to a person sits on their own board.
   // Only that person's view: the task itself stays in its project's section.
   `CREATE TABLE IF NOT EXISTS board_places (email TEXT NOT NULL, task_id TEXT NOT NULL, section_id TEXT NOT NULL, rank TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (email, task_id))`,
+  // The marketing task framework (SCHEMA_VERSION 11, owner 28 Dec 2026): a request step's team lead, told once when the
+  // step is LEAD_ESCALATION_DAYS working days late (src/jobs.js leadEscalations). sent_at: when they were told.
+  `CREATE TABLE IF NOT EXISTS task_escalations (task_id TEXT PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL, sent_at TEXT)`,
+  // Which task each request step became (src/integrations/requests.js addSteps), so a retry adds only what's missing.
+  `CREATE TABLE IF NOT EXISTS request_step_tasks (link_id TEXT NOT NULL, step_key TEXT NOT NULL, task_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (link_id, step_key))`,
   // ---------------------------------------------------------------- the tour (SCHEMA_VERSION 6)
   // Which version of the tour each person has seen (src/tour.js, handbook 13 "Tours").
   TOUR_TABLE,

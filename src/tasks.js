@@ -302,7 +302,9 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
     if (stmts.length) await env.DB.batch(stmts);
   }
   await logActivity(env, user.email, row, 'created', { ...(parent ? { parent: parent.id } : {}), ...(via.length ? { rule: via[via.length - 1] } : {}) });
-  if (assignee && assignee !== user.email) {
+  // `quiet`: a request step that waits for an earlier one (src/integrations/requests.js) tells its person when it's
+  // their turn (the unblocked alert), not now.
+  if (assignee && assignee !== user.email && !b.quiet) {
     await notifyTask(env, ctx, { task: row, kind: assignKind(row), actor: user.email, recipients: [assignee], snippet: row.title });
   }
   if (b.assignee_name && assignee) await rememberPeople(env, [{ email: assignee, name: b.assignee_name }]);

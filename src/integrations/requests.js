@@ -20,10 +20,11 @@
 import { projectAccess } from '../access.js';
 import { bad, forbidden, HttpError, notFound } from '../http.js';
 import { createProject, myWorkspaces, setProjectMember, templates as listTemplates } from '../projects.js';
-import { createTask, logActivity, updateTask } from '../tasks.js';
+import { setAutomation } from '../automations.js';
+import { addSection, createTask, logActivity, updateTask } from '../tasks.js';
 import { notifyProject } from '../inbox.js';
 import { builtIn } from '../templates.js';
-import { audit, cleanEmails, nowIso, parseJson, str } from '../util.js';
+import { audit, cleanEmails, nowIso, parseJson, quietly, str } from '../util.js';
 import { isIsoDate } from '../../public/js/dates.js';
 import { upsertLink } from '../links.js';
 import { rememberAsset } from './assets.js';
@@ -76,7 +77,31 @@ export function cleanRequest(b, env = {}) {
       const asset = f && f.kind === 'library' && /^[a-z0-9]{1,40}$/.test(String(f.asset_id || '')) ? f.asset_id : null;
       return url ? { kind: asset ? 'library' : 'file', name: str(f.name, 200) || 'File', url, ...(asset ? { asset_id: asset } : {}) } : null;
     }).filter(Boolean),
+    steps: cleanSteps(b.steps, env),
   };
+}
+
+const STEP_TEAMS = { P: 'Product Marketing', G: 'Growth Marketing', B: 'Brand Marketing', Q: 'Requester', X: 'Outside marketing', L: 'Marketing lead' };
+/**
+ * The marketing task framework's steps (Marketing Requests public/js/shared/flows.js, planned by its schedule.js):
+ * [{ key, team, title, detail?, assignee?, start_date?, due_date?, after?, escalate_to? }], in order. Pure.
+ */
+export function cleanSteps(v, env = {}) {
+  return (Array.isArray(v) ? v : []).slice(0, 30).map((x) => {
+    if (!x || typeof x !== 'object') return null;
+    const title = str(x.title, 200);
+    const team = Object.prototype.hasOwnProperty.call(STEP_TEAMS, x.team) ? x.team : null;
+    if (!title || !team) return null;
+    return {
+      key: /^[a-z_]{1,40}$/.test(String(x.key || '')) ? x.key : null,
+      team, title, detail: str(x.detail, 500) || '',
+      assignee: cleanEmails(x.assignee ? [x.assignee] : [], env)[0] || null,
+      start_date: isIsoDate(x.start_date) ? x.start_date : null,
+      due_date: isIsoDate(x.due_date) ? x.due_date : null,
+      after: !!x.after,
+      escalate_to: cleanEmails(x.escalate_to ? [x.escalate_to] : [], env)[0] || null,
+    };
+  }).filter(Boolean);
 }
 
 /** The template for a request type: the owners' choice, the '*' default, else Campaign launch. */
@@ -116,7 +141,10 @@ export async function linkRequest(env, ctx, body) {
   let id;
   try {
     ({ id } = await createProject(env, actor, {
-      workspace_id: workspaceId, name: b.title, template: builtIn(tpl) || /^[a-z0-9]{6,40}$/.test(tpl) ? tpl : DEFAULT_TEMPLATE,
+      workspace_id: workspaceId, name: b.title,
+      // The marketing task framework sends the request's own steps: no template then (Settings → Integrations
+      // templates are for requests without steps, e.g. sent before the framework).
+      template: b.steps.length ? null : builtIn(tpl) || /^[a-z0-9]{6,40}$/.test(tpl) ? tpl : DEFAULT_TEMPLATE,
       description, source: 'requests', source_ref: b.link_id,
     }));
   } catch (e) {
@@ -149,9 +177,76 @@ export async function linkRequest(env, ctx, body) {
     .bind(b.link_id, id, b.request_ref, b.url, b.type_id, b.type_name, deliver.id, JSON.stringify(b.brief), JSON.stringify(b.files), b.requester,
       b.approver, JSON.stringify(b.assignees), b.due_date, ts, ts).run();
   await linkItems(env, actor, deliver.id, b);
-  await audit(env.DB, b.approver, 'integration.requests.create', id, { request: b.request_ref, template: tpl, via: 'marketing-requests' });
+  if (b.steps.length) await addSteps(env, ctx, actor, id, lead, b);
+  await audit(env.DB, b.approver, 'integration.requests.create', id, { request: b.request_ref, template: b.steps.length ? 'steps' : tpl, steps: b.steps.length, via: 'marketing-requests' });
   return [{ project_id: id, created: true, url: appUrl(env, `/p/${id}`) }, 201];
 }
+
+/**
+ * The request's steps as tasks (the marketing task framework): one section per team, each task with its person and
+ * dates, each waiting for the one before ("blocked by"), so finishing a step tells the next person it's their turn
+ * (the unblocked alert). Only the first step's person hears about it now; the others hear when it's their turn.
+ * Requester, outside and lead steps go to the owner, who chases them. The owner runs the project (its owner gets the
+ * overdue alerts too), and each team's lead is told when a step is LEAD_ESCALATION_DAYS working days late.
+ */
+async function addSteps(env, ctx, actor, projectId, owner, b) {
+  const ts = nowIso();
+  // Resumable: each step's task is recorded (request_step_tasks), so a retry after a failure part-way adds only the
+  // steps still missing, in place, and never a second copy.
+  const { results: made } = await env.DB.prepare('SELECT step_key, task_id FROM request_step_tasks WHERE link_id = ?').bind(b.link_id).all();
+  const done = new Map(made.map((m) => [m.step_key, m.task_id]));
+  const { results: secs } = await env.DB.prepare('SELECT id, name FROM sections WHERE project_id = ? AND archived_at IS NULL').bind(projectId).all();
+  const byName = new Map(secs.map((x) => [x.name, x.id]));
+  const sections = {};
+  for (const t of ['P', 'G', 'B', 'Q', 'X', 'L']) {
+    if (!b.steps.some((s) => s.team === t)) continue;
+    const name = t === 'Q' || t === 'X' ? 'Requester and outside' : STEP_TEAMS[t];
+    if (!byName.has(name)) byName.set(name, await addSection(env, projectId, name, null));
+    sections[t] = byName.get(name);
+  }
+  const people = new Set(b.steps.map((s) => s.assignee).filter((e) => e && e !== owner));
+  for (const e of people) await addPerson(env, actor, projectId, e, 'member');
+  for (const e of new Set(b.steps.map((s) => s.escalate_to).filter((e) => e && e !== owner && !people.has(e)))) await addPerson(env, actor, projectId, e, 'viewer');
+  if (owner) {
+    await env.DB.prepare('UPDATE projects SET owner_email = ? WHERE id = ?').bind(owner, projectId).run();
+    await quietly('overdue rule', () => setAutomation(env, { ...actor, email: owner }, projectId, 'overdue_alert', { enabled: true, config: { owner: true } }), null);
+  }
+  let prev = null;
+  let first = !done.size;
+  for (const [i, s] of b.steps.entries()) {
+    const key = s.key || `step${i}`;
+    if (done.has(key)) {
+      if (!s.after && done.get(key)) prev = done.get(key);
+      first = false;
+      continue;
+    }
+    // Claim the step first: two calls at once (a retry while the first is still working) never both make it.
+    const claim = await env.DB.prepare("INSERT OR IGNORE INTO request_step_tasks (link_id, step_key, task_id, created_at) VALUES (?, ?, '', ?)").bind(b.link_id, key, ts).run();
+    if (!claim.meta || claim.meta.changes !== 1) {
+      const other = await env.DB.prepare('SELECT task_id FROM request_step_tasks WHERE link_id = ? AND step_key = ?').bind(b.link_id, key).first();
+      if (other && other.task_id && !s.after) prev = other.task_id;
+      first = false;
+      continue;
+    }
+    const who = s.team === 'Q' ? 'the requester' : s.team === 'X' ? 'someone outside marketing' : null;
+    const assignee = TEAM_IS_MARKETING[s.team] && s.assignee ? s.assignee : owner;
+    const task = await createTask(env, ctx, actor, {
+      project_id: projectId, section_id: sections[s.team] || sections.Q, title: who ? `${s.title} (${who})` : s.title,
+      description: [s.detail, who ? `This step is done by ${who}; you chase it and tick it off.` : '', s.after ? 'After delivery.' : '', b.url ? `Request ${b.request_ref}: ${b.url}` : '']
+        .filter(Boolean).join('\n\n'),
+      assignee: assignee || null, start_date: s.start_date, due_date: s.due_date, quiet: !first,
+    });
+    await env.DB.prepare('UPDATE request_step_tasks SET task_id = ? WHERE link_id = ? AND step_key = ?').bind(task.id, b.link_id, key).run();
+    // Each step waits for the one before (the unblocked alert is "your turn"); steps after delivery wait for nothing.
+    if (prev && !s.after) await env.DB.prepare('INSERT OR IGNORE INTO task_deps (task_id, blocked_by, created_by, created_at) VALUES (?, ?, ?, ?)').bind(task.id, prev, actor.email, ts).run();
+    if (s.escalate_to && TEAM_IS_MARKETING[s.team]) {
+      await env.DB.prepare('INSERT OR IGNORE INTO task_escalations (task_id, email, created_at) VALUES (?, ?, ?)').bind(task.id, s.escalate_to, ts).run();
+    }
+    if (!s.after) prev = task.id;
+    first = false;
+  }
+}
+const TEAM_IS_MARKETING = { P: true, G: true, B: true };
 
 /** The request, its files and its Asset Library references as linked items on the Deliver task (docs/SPEC.md). */
 async function linkItems(env, actor, taskId, b) {
@@ -182,6 +277,8 @@ async function updateLinked(env, ctx, row, b) {
   }
   if (b.requester && b.requester !== row.requester) await addPerson(env, actor, project.id, b.requester, 'viewer');
   if (row.deliver_task_id) await linkItems(env, actor, row.deliver_task_id, b).catch((e) => console.error('request links', e && e.message));
+  // The request's steps: any still missing (a first try that failed part-way) are added now.
+  if (b.steps.length) await addSteps(env, ctx, actor, project.id, had[0] || b.assignees[0] || null, b);
   await env.DB.prepare('UPDATE request_links SET assignees = ?, files = ?, brief = ?, updated_at = ? WHERE link_id = ?')
     .bind(JSON.stringify([...new Set([...had, ...b.assignees])]), JSON.stringify(b.files), JSON.stringify(b.brief), nowIso(), row.link_id).run();
   return out;

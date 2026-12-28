@@ -42,6 +42,7 @@ export function resetJobsCache() { lastTry = 0; }
 export async function runJobs(env, ctx, now = new Date()) {
   const out = {};
   out.alerts = await quietly('alerts', () => dueAlerts(env, ctx, now), 0);
+  out.escalations = await quietly('escalations', () => leadEscalations(env, ctx, now), 0);
   out.emails = await quietly('emails', () => sendPendingEmails(env, now), 0);
   out.reminders = await quietly('reminders', () => askReminders(env, ctx, now), 0);
   out.digests = await quietly('digest', () => digests(env, now), 0);
@@ -49,6 +50,34 @@ export async function runJobs(env, ctx, now = new Date()) {
   out.status = await quietly('status', () => statusReminders(env, ctx, now), 0);
   out.push = await quietly('push', () => pushPending(env, now), 0);
   return out;
+}
+
+/** Working days after a request step's due date before its team's lead is told (Marketing Requests flows.js). */
+export const LEAD_ESCALATION_DAYS = 3;
+const workingDaysAfter = (from, to) => {
+  let n = 0;
+  for (let d = new Date(`${from}T00:00:00Z`); ; ) {
+    d = new Date(d.getTime() + 86400000);
+    if (d.toISOString().slice(0, 10) > to) return n;
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) n++;
+  }
+};
+
+/** A request step LEAD_ESCALATION_DAYS working days late and still open: its team's lead gets it in their Inbox, once. */
+export async function leadEscalations(env, ctx, now = new Date()) {
+  const today = todayIn('America/New_York', now);
+  const { results } = await env.DB.prepare(`SELECT t.*, e.email AS lead FROM task_escalations e JOIN tasks t ON t.id = e.task_id JOIN projects p ON p.id = t.project_id
+    WHERE e.sent_at IS NULL AND t.completed_at IS NULL AND t.trashed_at IS NULL AND t.due_date IS NOT NULL AND t.due_date < ?
+    AND p.archived_at IS NULL AND p.trashed_at IS NULL LIMIT 500`).bind(today).all();
+  let n = 0;
+  for (const t of results) {
+    if (workingDaysAfter(t.due_date, today) < LEAD_ESCALATION_DAYS) continue;
+    const r = await env.DB.prepare('UPDATE task_escalations SET sent_at = ? WHERE task_id = ? AND sent_at IS NULL').bind(nowIso(), t.id).run();
+    if (!r.meta || r.meta.changes !== 1) continue;
+    await notifyTask(env, ctx, { task: t, kind: 'overdue', actor: null, recipients: [t.lead], snippet: `${LEAD_ESCALATION_DAYS} working days late (was due ${t.due_date})${t.assignee_email ? `, with ${t.assignee_email}` : ''}` });
+    n++;
+  }
+  return n;
 }
 
 /** "Due soon" and "overdue" for open, assigned tasks due between 3 days ago and 2 days ahead. */

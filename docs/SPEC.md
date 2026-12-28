@@ -81,8 +81,8 @@ decision 20 Dec 2026; `src/emailrule.js`): **an email has to need the person**; 
 | mentioned | people @mentioned who can see the task | **Mentioned**: 10 minutes later if still unread; 3+ = one email; on by default, can be switched off |
 | assigned | the new assignee (outside Review: no reply needed) | no (Inbox; roundup if chosen) |
 | comment | collaborators (never also as "mentioned") | no |
-| due_soon / overdue | the assignee, once per task and due date, in their time zone | no (roundup if chosen) |
-| unblocked | the assignee, when the last task theirs waited for is done | no |
+| due_soon / overdue | the assignee, once per task and due date, in their time zone (overdue: also the project owner when its rule's option is on; on for request-step projects). A request step's team lead, once, at 3 working days late (`leadEscalations`) | no (roundup if chosen) |
+| unblocked | the assignee, when the last task theirs waited for is done (for request steps: "your turn") | no |
 | completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |
 | status_due | a project's owner, on the weekly day they chose, when there's no status update that week (a project item, no task) | no |
 | request_delivered | a project's admins, when its Marketing Request was delivered while tasks are still open: close them or archive the project (a project item, once per delivery) | no |
@@ -285,7 +285,7 @@ Storage: table `task_links` (additive), unique index on (`task_id`, `type`, `ref
 
 ## Integrations (Marketing Requests, Asset Library reviews)
 
-Wired: docs/LINKED-TOOLS.md. An approved request becomes a project (workspace and template per request type in
+Wired: docs/LINKED-TOOLS.md. An approved request with the marketing task framework's `steps` becomes a project of those steps (assigned, dated, chained; the team lead is told at 3 working days late; LINKED-TOOLS "Steps"); otherwise it becomes a project (workspace and template per request type in
 Settings → Integrations; brief read only; file links; people) through the binding-only entrypoint `RequestsLink`,
 idempotent per request; Requests shows progress as the viewer and marks the request "ready to deliver" when the
 project is complete. Back the other way, a request delivered, cancelled or reopened in Requests tells Tasks

@@ -22,6 +22,17 @@ approval), it becomes a **project** here:
 
 A later assignment in Requests (Assign, Start work, the type's default owner) is sent again and joins the same project.
 
+**Steps (the marketing task framework, owner 28 Dec 2026).** When Requests sends `steps` (its flows.js, planned from the
+team's workload), the project gets the request's own steps instead of a template: one task per step in a section per
+team (Product / Growth / Brand Marketing, Requester and outside), each with its person, start and due date. Each step is
+"blocked by" the one before, so finishing it tells the next person it's their turn (the unblocked alert); only the first
+step's person (and the Deliver task's) hears at creation (`quiet` on the others). Requester and outside steps go to the
+owner (the first assignee), who chases them; the owner becomes the project owner and gets the overdue alerts too. A step
+with `escalate_to` (its team's lead) tells that lead once when it is 3 working days late (`task_escalations`,
+`leadEscalations` in src/jobs.js, an `overdue` Inbox item). Resumable and race-safe: each step is claimed in
+`request_step_tasks` before its task is made, so a retry or a second call at once adds only what is missing. Steps:
+`[{ key, team: P|G|B|Q|X|L, title, detail?, assignee?, start_date?, due_date?, after?, escalate_to? }]` (`cleanSteps`).
+
 **How it connects.** Requests calls over its `TASKS` service binding (production `yondr-tasks`, staging
 `yondr-tasks-staging`) to the named entrypoint **`RequestsLink`** (`src/integrations/entrypoint.js`, exported from
 `src/index.js`). Cloudflare routes the public hostname to the default export only, so a named entrypoint is reachable
