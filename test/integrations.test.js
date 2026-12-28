@@ -305,3 +305,69 @@ test('staging: the other twins\' fictional people are accepted with their keys, 
   assert.equal((await me(prod, 'sam.requester@overyondr.com', 'https://tasks.overyondrdev.com')).status, 401);
   void session;
 });
+
+test('Requests → project with steps (the marketing task framework): one task per step, its person and dates, each waiting for the one before; only the first person hears now; the lead hears at 3 working days late', async () => {
+  const env = await makeEnv();
+  await configured(env);
+  const steps = [
+    { key: 'confirm', team: 'P', title: 'Confirm piece and use', assignee: STAFF, start_date: '2026-12-29', due_date: '2026-12-29', escalate_to: OWNER },
+    { key: 'design', team: 'B', title: 'Design the layout', assignee: ADMIN, start_date: '2026-12-30', due_date: '2026-12-31', escalate_to: OWNER },
+    { key: 'review', team: 'Q', title: 'Review the draft', start_date: '2027-01-01', due_date: '2027-01-04' },
+    { key: 'report', team: 'G', title: 'Report at 30 days', assignee: ADMIN, after: true },
+  ];
+  const r = await link(env, '/link/requests', REQ({ steps }));
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const pid = r.data.project_id;
+  const p = env.DB.sqlite.prepare('SELECT * FROM projects WHERE id = ?').get(pid);
+  assert.equal(p.owner_email, STAFF, 'the owner runs the project');
+  const t = Object.fromEntries(env.DB.sqlite.prepare('SELECT * FROM tasks WHERE project_id = ?').all(pid).map((x) => [x.title, x]));
+  assert.deepEqual(Object.keys(t).sort(), ['Confirm piece and use', 'Deliver: Spring flyer', 'Design the layout', 'Report at 30 days', 'Review the draft (the requester)']);
+  assert.deepEqual([t['Design the layout'].assignee_email, t['Design the layout'].due_date], [ADMIN, '2026-12-31']);
+  assert.equal(t['Review the draft (the requester)'].assignee_email, STAFF, 'the owner chases requester steps');
+  const deps = env.DB.sqlite.prepare('SELECT task_id, blocked_by FROM task_deps').all();
+  assert.deepEqual(deps.map((d) => [d.task_id, d.blocked_by]).sort(), [
+    [t['Design the layout'].id, t['Confirm piece and use'].id],
+    [t['Review the draft (the requester)'].id, t['Design the layout'].id],
+  ].sort());
+  const roles = Object.fromEntries(env.DB.sqlite.prepare('SELECT email, role FROM project_members WHERE project_id = ?').all(pid).map((m) => [m.email, m.role]));
+  assert.equal(roles[ADMIN], 'member');
+  assert.equal(roles[OWNER], 'viewer', 'the lead can see the project');
+  // Only the Deliver task and the first step tell their person now; ADMIN's steps wait for their turn.
+  const inbox = env.DB.sqlite.prepare("SELECT recipient FROM notifications WHERE recipient = ?").all(ADMIN);
+  assert.equal(inbox.length, 0, JSON.stringify(env.DB.sqlite.prepare("SELECT kinds, snippet, project_id, task_id FROM notifications WHERE recipient = ?").all(ADMIN)));
+  // No template: the project holds only the request's steps (and Deliver).
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE project_id = ?').get(pid).n, 5);
+  // The lead: told once, 3 working days after the due date (Thu 31 Dec → Tue 5 Jan).
+  const { leadEscalations } = await import('../src/jobs.js');
+  const ctx = { waitUntil() {} };
+  assert.equal(await leadEscalations(env, ctx, new Date('2026-12-31T15:00:00Z')), 0, 'two working days late: not yet');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-01-04T15:00:00Z')), 1, 'the first step (due Tue 29 Dec) is 4 working days late');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-01-05T15:00:00Z')), 1, 'the design step (due Thu 31 Dec) reaches 3');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-01-06T15:00:00Z')), 0, 'once');
+  assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM notifications WHERE recipient = ? AND task_id = ?").get(OWNER, t['Design the layout'].id));
+});
+
+test('cleanSteps keeps only known teams, valid dates and Yondr people', async () => {
+  const { cleanSteps } = await import('../src/integrations/requests.js');
+  const out = cleanSteps([{ team: 'B', title: 'Design', assignee: 'x@gmail.com', due_date: 'soon' }, { team: 'Z', title: 'Nope' }, { team: 'P', title: '' }]);
+  assert.deepEqual(out.map((s) => [s.team, s.assignee, s.due_date]), [['B', null, null]]);
+});
+
+test('steps are resumable: a re-send after a part-way failure adds only the missing steps, never a second copy', async () => {
+  const env = await makeEnv();
+  await configured(env);
+  const steps = [
+    { key: 'confirm', team: 'P', title: 'Confirm', assignee: STAFF, due_date: '2026-12-29' },
+    { key: 'design', team: 'B', title: 'Design', assignee: ADMIN, due_date: '2026-12-31' },
+  ];
+  const r = await link(env, '/link/requests', REQ({ steps: steps.slice(0, 1) }));
+  assert.equal(r.status, 201);
+  const again = await link(env, '/link/requests', REQ({ steps }));
+  assert.equal(again.status, 200);
+  const titles = env.DB.sqlite.prepare('SELECT title FROM tasks WHERE project_id = ? ORDER BY title').all(r.data.project_id).map((t) => t.title);
+  assert.deepEqual(titles, ['Confirm', 'Deliver: Spring flyer', 'Design']);
+  const third = await link(env, '/link/requests', REQ({ steps }));
+  assert.equal(third.status, 200);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE project_id = ?').get(r.data.project_id).n, 3);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM sections WHERE project_id = ? AND name = 'Brand Marketing'").get(r.data.project_id).n, 1);
+});
