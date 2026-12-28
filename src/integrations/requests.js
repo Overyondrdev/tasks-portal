@@ -206,7 +206,8 @@ async function addSteps(env, ctx, actor, projectId, owner, b) {
   }
   const people = new Set(b.steps.map((s) => s.assignee).filter((e) => e && e !== owner));
   for (const e of people) await addPerson(env, actor, projectId, e, 'member');
-  for (const e of new Set(b.steps.map((s) => s.escalate_to).filter((e) => e && e !== owner && !people.has(e)))) await addPerson(env, actor, projectId, e, 'viewer');
+  // Team leads oversee and step in when they choose (owner, 28 Dec 2026): members, so they can take or hand off a step.
+  for (const e of new Set(b.steps.map((s) => s.escalate_to).filter((e) => e && e !== owner && !people.has(e)))) await addPerson(env, actor, projectId, e, 'member');
   if (owner) {
     await env.DB.prepare('UPDATE projects SET owner_email = ? WHERE id = ?').bind(owner, projectId).run();
     await quietly('overdue rule', () => setAutomation(env, { ...actor, email: owner }, projectId, 'overdue_alert', { enabled: true, config: { owner: true } }), null);

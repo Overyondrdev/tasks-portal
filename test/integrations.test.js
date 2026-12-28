@@ -331,7 +331,7 @@ test('Requests → project with steps (the marketing task framework): one task p
   ].sort());
   const roles = Object.fromEntries(env.DB.sqlite.prepare('SELECT email, role FROM project_members WHERE project_id = ?').all(pid).map((m) => [m.email, m.role]));
   assert.equal(roles[ADMIN], 'member');
-  assert.equal(roles[OWNER], 'viewer', 'the lead can see the project');
+  assert.equal(roles[OWNER], 'member', 'the lead can take or hand off a step');
   // Only the Deliver task and the first step tell their person now; ADMIN's steps wait for their turn.
   const inbox = env.DB.sqlite.prepare("SELECT recipient FROM notifications WHERE recipient = ?").all(ADMIN);
   assert.equal(inbox.length, 0, JSON.stringify(env.DB.sqlite.prepare("SELECT kinds, snippet, project_id, task_id FROM notifications WHERE recipient = ?").all(ADMIN)));
