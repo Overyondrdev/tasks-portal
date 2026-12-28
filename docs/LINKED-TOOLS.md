@@ -28,7 +28,7 @@ team (Product / Growth / Brand Marketing, Requester and outside), each with its 
 "blocked by" the one before, so finishing it tells the next person it's their turn (the unblocked alert); only the first
 step's person (and the Deliver task's) hears at creation (`quiet` on the others). Requester and outside steps go to the
 owner (the first assignee), who chases them; the owner becomes the project owner and gets the overdue alerts too. A step
-with `escalate_to` (its team's lead) tells that lead once when it is 3 working days late (`task_escalations`,
+with `escalate_to` (its team's lead, a project member so they can take or hand off a step) tells that lead once when it is 3 working days late (working days: no weekends, US federal holidays or 25 Dec–1 Jan; `src/holidays.js`, a copy of Marketing Requests' `public/js/shared/holidays.js`) (`task_escalations`,
 `leadEscalations` in src/jobs.js, an `overdue` Inbox item). Resumable and race-safe: each step is claimed in
 `request_step_tasks` before its task is made, so a retry or a second call at once adds only what is missing. Steps:
 `[{ key, team: P|G|B|Q|X|L, title, detail?, assignee?, start_date?, due_date?, after?, escalate_to? }]` (`cleanSteps`).

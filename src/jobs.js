@@ -17,6 +17,7 @@ import { prefsFor } from './prefs.js';
 import { askReminders, easternDate, emailKindOf, inSlot, sendPendingEmails, unsubscribeHeaders } from './emailrule.js';
 import { addDays, dueLabel, todayIn } from '../public/js/dates.js';
 import { nowIso, quietly } from './util.js';
+import { isWorkingDay } from './holidays.js';
 
 const EVERY_MS = 5 * 60000;
 let lastTry = 0;
@@ -52,14 +53,15 @@ export async function runJobs(env, ctx, now = new Date()) {
   return out;
 }
 
-/** Working days after a request step's due date before its team's lead is told (Marketing Requests flows.js). */
+/** Working days (weekends, US federal holidays and Christmas to New Year excluded; src/holidays.js) after a request
+ * step's due date before its team's lead is told (Marketing Requests flows.js). */
 export const LEAD_ESCALATION_DAYS = 3;
 const workingDaysAfter = (from, to) => {
   let n = 0;
   for (let d = new Date(`${from}T00:00:00Z`); ; ) {
     d = new Date(d.getTime() + 86400000);
     if (d.toISOString().slice(0, 10) > to) return n;
-    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) n++;
+    if (isWorkingDay(d.toISOString().slice(0, 10))) n++;
   }
 };
 
