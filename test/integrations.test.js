@@ -310,9 +310,9 @@ test('Requests → project with steps (the marketing task framework): one task p
   const env = await makeEnv();
   await configured(env);
   const steps = [
-    { key: 'confirm', team: 'P', title: 'Confirm piece and use', assignee: STAFF, start_date: '2026-12-29', due_date: '2026-12-29', escalate_to: OWNER },
-    { key: 'design', team: 'B', title: 'Design the layout', assignee: ADMIN, start_date: '2026-12-30', due_date: '2026-12-31', escalate_to: OWNER },
-    { key: 'review', team: 'Q', title: 'Review the draft', start_date: '2027-01-01', due_date: '2027-01-04' },
+    { key: 'confirm', team: 'P', title: 'Confirm piece and use', assignee: STAFF, start_date: '2027-03-02', due_date: '2027-03-02', escalate_to: OWNER },
+    { key: 'design', team: 'B', title: 'Design the layout', assignee: ADMIN, start_date: '2027-03-03', due_date: '2027-03-04', escalate_to: OWNER },
+    { key: 'review', team: 'Q', title: 'Review the draft', start_date: '2027-03-05', due_date: '2027-03-08' },
     { key: 'report', team: 'G', title: 'Report at 30 days', assignee: ADMIN, after: true },
   ];
   const r = await link(env, '/link/requests', REQ({ steps }));
@@ -322,7 +322,7 @@ test('Requests → project with steps (the marketing task framework): one task p
   assert.equal(p.owner_email, STAFF, 'the owner runs the project');
   const t = Object.fromEntries(env.DB.sqlite.prepare('SELECT * FROM tasks WHERE project_id = ?').all(pid).map((x) => [x.title, x]));
   assert.deepEqual(Object.keys(t).sort(), ['Confirm piece and use', 'Deliver: Spring flyer', 'Design the layout', 'Report at 30 days', 'Review the draft (the requester)']);
-  assert.deepEqual([t['Design the layout'].assignee_email, t['Design the layout'].due_date], [ADMIN, '2026-12-31']);
+  assert.deepEqual([t['Design the layout'].assignee_email, t['Design the layout'].due_date], [ADMIN, '2027-03-04']);
   assert.equal(t['Review the draft (the requester)'].assignee_email, STAFF, 'the owner chases requester steps');
   const deps = env.DB.sqlite.prepare('SELECT task_id, blocked_by FROM task_deps').all();
   assert.deepEqual(deps.map((d) => [d.task_id, d.blocked_by]).sort(), [
@@ -340,10 +340,10 @@ test('Requests → project with steps (the marketing task framework): one task p
   // The lead: told once, 3 working days after the due date (Thu 31 Dec → Tue 5 Jan).
   const { leadEscalations } = await import('../src/jobs.js');
   const ctx = { waitUntil() {} };
-  assert.equal(await leadEscalations(env, ctx, new Date('2026-12-31T15:00:00Z')), 0, 'two working days late: not yet');
-  assert.equal(await leadEscalations(env, ctx, new Date('2027-01-04T15:00:00Z')), 1, 'the first step (due Tue 29 Dec) is 4 working days late');
-  assert.equal(await leadEscalations(env, ctx, new Date('2027-01-05T15:00:00Z')), 1, 'the design step (due Thu 31 Dec) reaches 3');
-  assert.equal(await leadEscalations(env, ctx, new Date('2027-01-06T15:00:00Z')), 0, 'once');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-03-04T15:00:00Z')), 0, 'two working days late: not yet');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-03-05T15:00:00Z')), 1, 'the first step (due Tue 2 Mar) is 3 working days late');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-03-09T15:00:00Z')), 1, 'the design step (due Thu 4 Mar) reaches 3 on Tue 9 Mar');
+  assert.equal(await leadEscalations(env, ctx, new Date('2027-03-10T15:00:00Z')), 0, 'once');
   assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM notifications WHERE recipient = ? AND task_id = ?").get(OWNER, t['Design the layout'].id));
 });
 
@@ -370,4 +370,11 @@ test('steps are resumable: a re-send after a part-way failure adds only the miss
   assert.equal(third.status, 200);
   assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE project_id = ?').get(r.data.project_id).n, 3);
   assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM sections WHERE project_id = ? AND name = 'Brand Marketing'").get(r.data.project_id).n, 1);
+});
+
+test('working days: US federal holidays and Christmas to New Year are closed (src/holidays.js)', async () => {
+  const { isWorkingDay } = await import('../src/holidays.js');
+  assert.equal(isWorkingDay('2026-12-24'), true);
+  for (const d of ['2026-12-25', '2026-12-28', '2026-12-31', '2027-01-01', '2027-01-18', '2027-07-05', '2027-11-25']) assert.equal(isWorkingDay(d), false, d);
+  assert.equal(isWorkingDay('2027-01-04'), true);
 });
