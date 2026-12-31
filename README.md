@@ -59,7 +59,8 @@ people, the sample workspace and the role tools.
   and dates only for people under you in your reporting line (`src/asks.js`; lines from Marketing Requests' `/api/team`,
   `src/lines.js`); anyone else is asked for help and says yes, passes it on or says no. Dates come from workload, never
   from people (`src/fit.js`: when each person can really finish; a daily check flags work that will miss its date to
-  the person's manager). **What's on someone's plate** (Workload, Hand-offs, the ask/assign check): their work in order,
+  the person's manager). **The expert sizes the work**: only the person doing a task (or their manager adjusting it)
+  says how big it is; nobody asking for help guesses it. **What's on someone's plate** (Workload, Hand-offs, the ask/assign check): their work in order,
   when each will really be done and why the date matters. `/handoffs` lists what's asked of you, what you asked and (managers) what's asked of your team. **Ask for
   help** on a My board card turns it into an open workflow you run; anyone can join, you can remove (`src/workflows.js`).
 - **Roles** (docs/SPEC.md "Roles"): app owner/admin; workspace owner/admin/member/guest; project admin/member/viewer;

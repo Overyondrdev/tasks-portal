@@ -16,7 +16,7 @@ import { afterChecklist, afterCreate, afterUpdate, ruleOn } from './automations.
 import { CHANNELS, cleanEffort } from '../public/js/fields.js';
 import { boardOfProject, ensureBoard, firstOpenColumn } from './myboard.js';
 import { getPrefs } from './prefs.js';
-import { asksOn, authorityOf, createAsk, decide, openAsk } from './asks.js';
+import { asksOn, authorityOf, createAsk, decide, maySize, openAsk, SIZE_RULE } from './asks.js';
 import { canDirect, lines } from './lines.js';
 
 const MINE_ONLY = 'Tasks on your board are always yours. Move it into a project to give it to someone.';
@@ -290,6 +290,11 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
   if (!status) throw bad('Pick a status.');
   const rule = b.recurrence ? cleanRule(b.recurrence) : null;
   const effort = 'effort' in b ? effortOrThrow(b.effort) : null;
+  // The expert sizes the work (src/asks.js maySize): not someone creating it for another person.
+  if (effort != null) {
+    const authority = authorityOf(user, project);
+    if (!maySize(authority.exempt ? null : await lines(env, user), authority, assignee, { personal: !!project.is_personal })) throw bad(SIZE_RULE, { code: 'expert_sizes' });
+  }
   const publish = dateOrNull(b.publish_date, 'Go-live date');
   const channel = cleanChannel(b.channel);
 
@@ -423,7 +428,12 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
   const due = 'due_date' in set ? set.due_date : task.due_date;
   if (start && due && start > due) throw bad('The start date must be on or before the due date.');
   if ('priority' in b) { if (!PRIORITIES.includes(b.priority)) throw bad('Pick a priority.'); set.priority = b.priority; }
-  if ('effort' in b) set.effort = effortOrThrow(b.effort);
+  if ('effort' in b) {
+    const e = effortOrThrow(b.effort);
+    const who = 'assignee' in b ? cleanEmails(b.assignee ? [b.assignee] : [], env)[0] || null : task.assignee_email;
+    if (e !== task.effort && !maySize(map, authority, who, { personal: !!project.is_personal })) throw bad(SIZE_RULE, { code: 'expert_sizes' });
+    set.effort = e;
+  }
   if ('publish_date' in b) set.publish_date = dateOrNull(b.publish_date, 'Go-live date');
   if ('channel' in b) set.channel = cleanChannel(b.channel);
   if ('status' in b) { if (!STATUSES.includes(b.status)) throw bad('Pick a status.'); set.status = b.status; }
@@ -517,6 +527,10 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
   // Automations (moved to Review → approver; subtasks done → parent to Review). Never fails the change.
   await quietly('automation', () => afterUpdate(env, ctx, user, task, row, via));
   await sendAsks(row);
+  // Sized (or re-dated): if their queue now misses a due date, their manager hears right away, not tomorrow.
+  if ((('effort' in set && set.effort !== task.effort) || ('due_date' in set && set.due_date !== task.due_date)) && row.assignee_email) {
+    await quietly('risk now', async () => { const { risksFor } = await import('./fit.js'); return risksFor(env, ctx, row.assignee_email); });
+  }
   const fresh = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
   return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null, asked: asks.map((a) => ({ kind: a.kind, to: a.to })) };
 }

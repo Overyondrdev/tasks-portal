@@ -57,9 +57,10 @@ export async function runAsk(btn, ask) {
     } catch (e) { toast(e.message, { error: true }); return false; }
   };
   if (action === 'withdraw') return send({}, () => 'Withdrawn.');
-  const form = (title, fields, yes) => new Promise((resolve) => {
+  const form = (title, fields, yes, setup = null) => new Promise((resolve) => {
     let out = null;
     const { el, close } = dialog({ title, body: html`<form class="ask-form">${fields}<div class="dlg-foot"><button type="button" class="btn" data-no>Cancel</button><button class="btn primary">${yes}</button></div></form>`, onClose: () => resolve(out) });
+    if (setup) setup(el);
     let picked = null;
     el.addEventListener('people:select', (e) => { if (e.detail && e.detail.email) { picked = e.detail.email; if (e.detail.name) state.names.set(e.detail.email, e.detail.name); } });
     el.querySelector('[data-no]').addEventListener('click', close);
@@ -70,7 +71,19 @@ export async function runAsk(btn, ask) {
       close();
     });
   });
-  if (action === 'accept') return send({}, (r) => `It’s yours, due ${fmtDate(r.due_date)} from your workload.${r.late ? ' That’s after the date needed: your manager will see it.' : ''}`);
+  if (action === 'accept') {
+    // You're the expert: you say how big it is, and its date follows from your workload (never the asker's guess).
+    const onBehalf = ask.to !== state.me.email;
+    const v = await form(onBehalf ? `Take it on for ${nameOf(ask.to).split(' ')[0]}` : 'Take it on', html`<div class="field"><label for="ask-size">How big is it?</label>
+      <select id="ask-size" name="effort" class="input" required><option value="">Choose a size</option>${SIZES.map(([val, l]) => html`<option value="${val}">${l}</option>`)}</select></div>
+      <p class="hint" data-due-preview>${onBehalf ? 'You know their work: size it for them.' : 'You’re the one doing it, so your size sets its date.'}</p>`, 'I’ll take it', async (el) => {
+      el.querySelector('#ask-size').addEventListener('change', async (e) => {
+        const p = await loadPlate(ask.to, { task: ask.task ? ask.task.id : null, effort: e.target.value, needed: ask.due_date });
+        if (p && p.landing) render(el.querySelector('[data-due-preview]'), html`Due <b>${fmtDate(p.landing.finish)}</b> from ${onBehalf ? 'their' : 'your'} workload${ask.due_date && p.landing.finish > ask.due_date ? html`, after the ${fmtDate(ask.due_date)} needed: ${onBehalf ? 'their' : 'your'} manager will see it` : ''}.`);
+      });
+    });
+    return v && v.effort ? send({ effort: Number(v.effort) }, (r) => `It’s yours, due ${fmtDate(r.due_date)} from your workload.${r.late ? ' That’s after the date needed: your manager will see it.' : ''}`) : false;
+  }
   if (action === 'pass') {
     const v = await form('Pass the baton', html`<div class="field"><label for="ask-to">Who’s better placed?</label>
       <input id="ask-to" class="input" type="email" data-people placeholder="Start typing a name" autocomplete="off" required /></div>
@@ -122,6 +135,9 @@ export function plateView(p, { compact = false } = {}) {
       <span class="pl-dates">${i.due_date ? html`<span>Due ${fmtDate(i.due_date)}</span>` : html`<span class="muted">No date</span>`}
         <span class="${i.late ? 'pl-late' : 'pl-ok'}">done by ${fmtDate(i.finish)}${i.late ? ' (late)' : ''}</span></span></li>`)}</ol>` : ''}
     ${compact && folded.length > items.length ? html`<p class="hint">and ${folded.length - items.length} more.</p>` : ''}
+    ${p.history && p.history.length ? html`<div class="plate-hist"><p class="plate-sum"><b>How long ${who.split(' ')[0]}’s work really takes</b> (finished in the last 4 months, from starting it to done):</p>
+      <ul>${p.history.map((h) => html`<li><span>${SIZE_NAME[h.effort] || `${h.effort} points`}</span><span>${h.avg_days} working ${h.avg_days === 1 ? 'day' : 'days'} on average</span><span class="muted">${h.n} ${h.n === 1 ? 'task' : 'tasks'}</span></li>`)}</ul>
+      <p class="hint">Sizes are ${who.split(' ')[0]}’s own. If these don’t match, their manager can adjust sizes or the weekly capacity on Workload.</p></div>` : ''}
     <p class="hint">Dates come from ${who.split(' ')[0]}’s workload. ${p.person.manager ? `${p.person.manager_name || nameOf(p.person.manager)} (their manager) and each project’s owners can change them.` : 'Each project’s owners can change them.'}</p></div>`;
 }
 
@@ -136,6 +152,7 @@ export async function openPlate(email, { openTask } = {}) {
   });
 }
 
+const SIZE_NAME = { 1: 'Small', 3: 'Medium', 5: 'Large', 8: 'Extra large' };
 const SIZES = [['1', 'Small (an hour or two)'], ['3', 'Medium (half a day to a day)'], ['5', 'Large (two or three days)'], ['8', 'Extra large (a week)']];
 
 /**
@@ -147,12 +164,10 @@ export function fitDialog({ task, to, mode }) {
   return new Promise((resolve) => {
     let out = null;
     let who = to;
-    let last = null;
     const ask = mode === 'ask';
     const { el, close } = dialog({
       title: ask ? `Ask ${nameOf(to).split(' ')[0]} for help` : `Give it to ${nameOf(to).split(' ')[0]}`,
       body: html`<form class="ask-form">
-        <div class="field"><label for="fit-size">How big is it?</label><select id="fit-size" name="effort" class="input">${SIZES.map(([v, l]) => html`<option value="${v}" ${String(task.effort == null ? 3 : task.effort) === v ? raw('selected') : ''}>${l}</option>`)}</select></div>
         <div class="field"><label for="fit-need">Needed by</label><input id="fit-need" name="needed" class="input" type="date" min="${today()}" value="${task.due_date || ''}" /></div>
         ${ask ? html`<div class="field"><label for="fit-note">A note for them</label><input id="fit-note" name="note" class="input" maxlength="300" placeholder="What you need, in a sentence" /></div>` : ''}
         <div class="fit-out" data-fit aria-live="polite"></div>
@@ -162,21 +177,21 @@ export function fitDialog({ task, to, mode }) {
     const f = el.querySelector('form');
     const show = async () => {
       const v = Object.fromEntries(new FormData(f));
-      const p = await loadPlate(who, { task: task.id, effort: v.effort, needed: v.needed || null });
-      last = p && p.landing ? { email: who, ...p.landing } : null;
+      const p = await loadPlate(who, { task: task.id, needed: v.needed || null });
       const box = el.querySelector('[data-fit]');
       if (!p || !p.landing) { render(box, plateView(p, { compact: true })); return; }
       const l = p.landing;
       const first = nameOf(who).split(' ')[0];
-      render(box, html`<p class="fit-line ${l.fits ? 'ok' : 'late'}">${l.fits ? html`${icon('check', 14)} After the ${l.after ? `${l.after} ${l.after === 1 ? 'task' : 'tasks'} due first` : 'nothing due first'}, ${first}’s work reaches it by <b>${fmtDate(l.finish)}</b>${v.needed ? `, in time for ${fmtDate(v.needed)}` : ''}. That’s the due date it gets.`
-        : html`${icon('alert', 14)} ${first}’s work reaches it on <b>${fmtDate(l.finish)}</b>, after ${fmtDate(v.needed)}: ${l.after} ${l.after === 1 ? 'task is' : 'tasks are'} due first. See why below; ${first}’s manager or the project owners can change what comes first.`}</p>${plateView(p, { compact: true })}`);
+      const clear = l.after ? `The ${l.after} ${l.after === 1 ? 'task' : 'tasks'} due before ${v.needed ? fmtDate(v.needed) : 'it'} ${l.after === 1 ? 'is' : 'are'} done by ${fmtDate(l.start)}` : `Nothing is due before ${v.needed ? fmtDate(v.needed) : 'it'}`;
+      const tight = v.needed && l.start >= v.needed;
+      render(box, html`<p class="fit-line ${tight ? 'late' : 'ok'}">${icon(tight ? 'alert' : 'check', 14)} ${clear}, so ${first} can start it ${l.after ? 'then' : 'now'}. ${first} says how big it is when they take it, and its date follows from that${tight ? `. That leaves no room before ${fmtDate(v.needed)}: ${first}’s manager or the project owners can change what comes first.` : '.'}</p>${plateView(p, { compact: true })}`);
     };
     f.addEventListener('change', show);
     el.querySelector('[data-no]').addEventListener('click', close);
     f.addEventListener('submit', (e) => {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(f));
-      out = { to: who, needed: v.needed || null, effort: Number(v.effort), note: v.note || '', finish: last && last.email === who ? last.finish : null, fits: !!(last && last.fits) };
+      out = { to: who, needed: v.needed || null, note: v.note || '' };
       close();
     });
     show();
@@ -200,7 +215,6 @@ export function askForHelpDialog(task, { go }) {
     title: 'Ask for help',
     body: html`<form class="ask-form"><p class="hint">“${task.title}” becomes a workflow you run. You can let the people you invite change its settings.</p>
       <div class="field"><label for="help-to">Who can help?</label><input id="help-to" class="input" type="email" data-people data-role="ask" placeholder="Start typing a name" autocomplete="off" /></div>
-      <div class="field"><label for="help-size">How big is it?</label><select id="help-size" name="effort" class="input">${SIZES.map(([v, l]) => html`<option value="${v}" ${v === '3' ? raw('selected') : ''}>${l}</option>`)}</select></div>
       <div class="field"><label for="help-due">Needed by</label><input id="help-due" name="due_date" class="input" type="date" min="${today()}" /></div>
       <div data-help-fit aria-live="polite"></div>
       <div class="field"><label for="help-note">A note for them</label><input id="help-note" name="note" class="input" maxlength="300" placeholder="What you need, in a sentence" /></div>
@@ -227,11 +241,11 @@ export function askForHelpDialog(task, { go }) {
   const helpFit = async () => {
     if (!askTo) return;
     const f = Object.fromEntries(new FormData(el.querySelector('form')));
-    const p = await loadPlate(askTo, { effort: f.effort, needed: f.due_date || null });
+    const p = await loadPlate(askTo, { needed: f.due_date || null });
     if (!p) return;
     const l = p.landing;
     const first = nameOf(askTo).split(' ')[0];
-    render(el.querySelector('[data-help-fit]'), html`${l ? html`<p class="fit-line ${l.fits ? 'ok' : 'late'}">${l.fits ? html`${first}’s work reaches it by <b>${fmtDate(l.finish)}</b>.` : html`${first}’s work reaches it on <b>${fmtDate(l.finish)}</b>, after the date needed.`}</p>` : ''}${plateView(p, { compact: true })}`);
+    render(el.querySelector('[data-help-fit]'), html`${l ? html`<p class="fit-line ${f.due_date && l.start >= f.due_date ? 'late' : 'ok'}">${l.after ? `Their ${l.after} ${l.after === 1 ? 'task' : 'tasks'} due first ${l.after === 1 ? 'is' : 'are'} done by ${fmtDate(l.start)}.` : 'Nothing is due before it.'} ${first} sizes it when they take it; its date follows.</p>` : ''}${plateView(p, { compact: true })}`);
   };
   el.querySelector('form').addEventListener('change', helpFit);
   el.addEventListener('click', (e) => {
@@ -244,7 +258,6 @@ export function askForHelpDialog(task, { go }) {
     if (!askTo && !invites.size) { toast('Pick someone to ask or invite.', { error: true }); return; }
     const f = Object.fromEntries(new FormData(e.target));
     try {
-      if (f.effort) await api(`tasks/${task.id}`, { method: 'PATCH', body: { effort: Number(f.effort) } });
       const r = await api(`tasks/${task.id}/share`, { method: 'POST', body: { invite: [...invites.keys()], ...(askTo ? { ask: { to: askTo, due_date: f.due_date || null, note: f.note || '' } } : {}) } });
       close();
       toast(askTo ? `Asked ${nameOf(askTo)} for help. “${task.title}” is now a workflow you run.` : `“${task.title}” is now a workflow you run.`);

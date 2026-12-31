@@ -20,9 +20,14 @@ test('asking your manager for help: they take it on, due when their workload rea
   // Nobody picks the date: it's due when Mira's workload reaches it (src/fit.js), shown on the request.
   await expect(item).toContainText('your work reaches it');
   await item.getByRole('button', { name: 'I’ll take it' }).click();
+  // The expert sizes it (never the person asking); its date follows from her workload.
+  const dlg = mira.getByRole('dialog', { name: 'Take it on' });
+  await dlg.getByLabel('How big is it?').selectOption('3');
+  await expect(dlg).toContainText('from your workload');
+  await dlg.getByRole('button', { name: 'I’ll take it' }).click();
   await expect.poll(async () => {
     const x = (await req(mira).get(`/api/tasks/${t.id}`)).task;
-    return x.assignee === P.manager && /^\d{4}-\d{2}-\d{2}$/.test(x.due_date || '');
+    return x.assignee === P.manager && x.effort === 3 && /^\d{4}-\d{2}-\d{2}$/.test(x.due_date || '');
   }).toBe(true);
 
   // Olive (above Mira) sees what was asked of her team.

@@ -1222,3 +1222,8 @@ html.pane-dialog { overflow: hidden; }
 .pl-late { color: var(--warn); font-weight: var(--y-w); }
 .wl-plate { display: block; margin-top: 2px; }
 @media (max-width: 480px) { .plate-list li { grid-template-columns: minmax(0, 1fr); } .pl-dates { text-align: left; display: flex; gap: 10px; } }
+.size-ask { display: grid; gap: 6px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--ok-bg); border: 1px solid var(--mist); }
+.size-ask p { margin: 0; font-size: 14px; }
+.plate-hist { margin-top: 12px; }
+.plate-hist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.plate-hist li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; font-size: 13px; padding: 6px 10px; background: var(--white); border: 1px solid var(--mist); border-radius: 8px; }

@@ -152,6 +152,8 @@ export function closeTask({ silent = false } = {}) {
 }
 
 const canEdit = () => d && ['edit', 'manage'].includes(d.project.level) && !d.task.trashed_at;
+/** Who says how big it is: the person doing it, or someone above them (src/asks.js maySize). */
+const maySizeIt = (t) => mineOnly() || (t.assignee && (t.assignee === state.me.email || lines.under.includes(t.assignee)));
 /** Someone else's work outside my line: its dates come from their workload (src/fit.js), so I can't change them. */
 const datesLocked = (t) => !mineOnly() && t.assignee && t.assignee !== state.me.email && !lines.under.includes(t.assignee);
 /** A task on My board (or an older personal list): always yours, so no assignee, comments, followers or dependencies. */
@@ -214,6 +216,8 @@ function draw({ focusTitle = false, keep = true } = {}) {
       : html`<p class="pane-title ro${t.completed_at ? ' is-done' : ''}">${t.title}</p>`}
     ${t.completed_at ? html`<p class="done-note">${icon('check', 14)} Done by ${nameOf(t.completed_by)} ${fmtAgo(t.completed_at)}</p>` : ''}
     ${handoffBlock(d.asks, { under: lines.under })}
+    ${!mine && edit && !t.completed_at && t.assignee === state.me.email && t.effort == null ? html`<div class="size-ask" role="group" aria-label="How big is this?"><p>${icon('pulse', 14)} <b>How big is this?</b> You’re doing it, so you say; its dates follow from your workload.</p>
+      <span class="ho-btns">${[[1, 'Small'], [3, 'Medium'], [5, 'Large'], [8, 'Extra large']].map(([n, l]) => html`<button type="button" class="btn sm" data-size="${n}">${l}</button>`)}</span></div>` : ''}
     ${mine && edit && !t.completed_at && !t.parent_id ? html`<p class="help-row"><button type="button" class="btn sm" data-ask-help>${icon('team', 16)} Ask for help</button><span class="hint">Bring people in: this card becomes a workflow you run.</span></p>` : ''}
 
     <div class="props" role="group" aria-label="Task details">
@@ -228,7 +232,7 @@ function draw({ focusTitle = false, keep = true } = {}) {
       ${prop('Priority', 'd-priority', edit ? html`<select id="d-priority" class="input sel bare pr-${t.priority}" data-field="priority">${PRIORITIES.map((p) => html`<option value="${p}" ${t.priority === p ? raw('selected') : ''}>${PRIORITY_LABEL[p]}</option>`)}</select>` : PRIORITY_LABEL[t.priority])}
       ${!t.parent_id && (ctxProject.sections.length > 1 || (mine && ctxProject.sections.length)) ? prop(mine ? 'Column' : 'Section', 'd-section', edit ? html`<select id="d-section" class="input sel bare" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : (ctxProject.sections.find((s) => s.id === t.section_id) || {}).name || '—') : ''}
       ${opt.start ? prop('Start date', 'd-start', edit ? html`<input id="d-start" class="input date bare" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—') : ''}
-      ${opt.effort ? prop('Effort', 'd-effort', edit ? html`<select id="d-effort" class="input sel bare" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized')) : ''}
+      ${opt.effort ? prop('Effort', 'd-effort', edit && maySizeIt(t) ? html`<select id="d-effort" class="input sel bare" data-effort><option value="">Not sized</option>${EFFORT_SIZES.map((x) => html`<option value="${x.points}" ${t.effort === x.points ? raw('selected') : ''}>${effortLabel(x.points)}</option>`)}${t.effort != null && !EFFORT_SIZES.some((x) => x.points === t.effort) ? html`<option value="${t.effort}" selected>${effortLabel(t.effort)}</option>` : ''}</select>` : (t.effort != null ? effortLabel(t.effort) : 'Not sized')) : ''}
       ${opt.live ? prop('Go-live', 'd-live', edit ? html`<input id="d-live" class="input date bare" type="date" data-field="publish_date" value="${t.publish_date || ''}" />` : t.publish_date || '—') : ''}
       ${opt.channel ? prop('Channel', 'd-channel', edit ? html`<select id="d-channel" class="input sel bare" data-field="channel"><option value="">None</option>${CHANNELS.map((c) => html`<option value="${c}" ${t.channel === c ? raw('selected') : ''}>${CHANNEL_LABEL[c]}</option>`)}</select>` : (t.channel ? CHANNEL_LABEL[t.channel] : '—')) : ''}
       ${opt.repeat ? prop('Repeats', 'd-repeat', edit ? html`<select id="d-repeat" class="input sel bare" data-repeat>${['', ...FREQS].map((f) => html`<option value="${f}" ${(t.recurrence ? t.recurrence.freq : '') === f ? raw('selected') : ''}>${f ? describeRule({ freq: f, interval: 1 }) : 'Doesn’t repeat'}</option>`)}</select>` : (t.recurrence ? describeRule(t.recurrence) : 'Doesn’t repeat')) : ''}
@@ -386,11 +390,12 @@ async function save(patch, { reload = false } = {}) {
     const v = await fitDialog({ task: t, to: patch.assignee, mode: asking ? 'ask' : 'assign' });
     if (!v) { draw(); return null; }
     const ask = !(await canGive(v.to));
-    const body = ask ? { assignee: v.to, effort: v.effort, due_date: v.needed, ask_note: v.note } : { assignee: v.to, effort: v.effort, due_date: v.finish || v.needed };
+    // No size from whoever hands it over: the person doing it sizes it (src/asks.js maySize).
+    const body = ask ? { assignee: v.to, due_date: v.needed, ask_note: v.note } : { assignee: v.to, due_date: v.needed };
     try {
       const r = await api(`tasks/${t.id}`, { method: 'PATCH', body, headers: { 'x-quiet-ask': '1' } });
       if ((r.asked || []).length) toast(`Asked ${nameOf(v.to)} for help. It’s theirs once they say yes.`);
-      else toast(`${nameOf(v.to)} has it, due ${v.finish || v.needed || 'when their work allows'}.`);
+      else toast(`${nameOf(v.to)} has it. They’ll size it, and the workload check tells you if it can’t make ${v.needed || 'its date'}.`);
       if (r.task) changed('task', r.task);
       await refresh();
     } catch (e) { toast(e.message, { error: true }); draw(); }
@@ -481,6 +486,8 @@ async function onClick(e) {
     ].filter(Boolean));
   }
   if (b('[data-restore]')) return act(async () => { await api(`tasks/${d.task.id}/restore`, { method: 'POST' }); changed('task-restored', d.task); }, 'Restored.');
+  const sz = b('[data-size]');
+  if (sz) return save({ effort: Number(sz.dataset.size) });
   if (b('[data-ask-help]')) return askForHelpDialog(d.task, { go: (to) => { closeTask(); history.pushState(null, '', to); window.dispatchEvent(new PopStateEvent('popstate')); } });
   const askBtn = b('[data-ask]');
   if (askBtn) {
