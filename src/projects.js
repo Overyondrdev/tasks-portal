@@ -8,6 +8,8 @@ import { byRank, isRank, rankAfter } from '../public/js/rank.js';
 import { cleanRule } from '../public/js/recur.js';
 import { audit, cleanEmails, newId, nowIso, parseJson, str } from './util.js';
 import { rememberPeople } from './people.js';
+import { inMarketing, lines } from './lines.js';
+import { rememberRemoval } from './workflows.js';
 import { projectFields, fieldValues } from './fields.js';
 import { REGIONS, VERTICALS, cleanFieldDef } from '../public/js/fields.js';
 
@@ -119,7 +121,8 @@ export async function createProject(env, user, b) {
   if (!create) throw forbidden('Guests can’t create projects. Ask a workspace admin.');
   const name = str(b.name, 120);
   if (!name) throw bad('Name the project.');
-  const privacy = b.privacy === 'private' ? 'private' : 'workspace';
+  // 'open' only for a workflow made from a My board card (src/workflows.js shareCard).
+  const privacy = b.privacy === 'private' ? 'private' : b.privacy === 'open' && b.source === 'board' ? 'open' : 'workspace';
   const color = COLORS.includes(b.color) ? b.color : 'forest';
   const start = cleanDate(b.start_date, 'Start date') || todayIn('UTC');
   const tpl = b.template ? await loadTemplate(env, user, str(b.template, 40), workspaceId) : null;
@@ -309,6 +312,10 @@ export async function setProjectMember(env, user, id, b) {
   if (!email) throw bad('Pick a Yondr colleague (an @overyondr.com address).');
   const next = b.role === null || b.role === '' ? null : str(b.role, 20);
   if (next && !PROJECT_ROLES.includes(next)) throw bad('Choose Admin, Member or Viewer.');
+  // A project from Marketing Requests is run by marketing: only people in marketing can manage it (owner, 31 Dec 2026).
+  if (next === 'admin' && project.source === 'requests' && !user.integration && !user.seed && !inMarketing(await lines(env, user), email)) {
+    throw bad('Only people in marketing can manage a project from Marketing Requests.', { code: 'marketing_only' });
+  }
   const ts = nowIso();
   const cur = await env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND email = ?').bind(id, email).first();
   if (cur && cur.role === 'admin' && next !== 'admin') {
@@ -327,7 +334,9 @@ export async function setProjectMember(env, user, id, b) {
     ]);
   } else {
     await env.DB.prepare('DELETE FROM project_members WHERE project_id = ? AND email = ?').bind(id, email).run();
+    await rememberRemoval(env, user, project, email);
   }
+  if (next) await env.DB.prepare('DELETE FROM project_removed WHERE project_id = ? AND email = ?').bind(id, email).run();
   if (b.name) await rememberPeople(env, [{ email, name: b.name }]);
   await audit(env.DB, user.email, 'project.member', id, { email, from: cur ? cur.role : null, to: next });
   return { ok: true };

@@ -277,7 +277,7 @@ export function renderHeader(main, view, f, go) {
   <header class="page-head proj-head">
     <div class="ph-row">
       <div class="ph-title">
-        <p class="eyebrow">${projectDot(p.color)} ${state.ws ? state.ws.workspace.name : 'Project'}${p.privacy === 'private' ? html` · ${icon('lock', 12)} Private` : ''}${p.archived_at ? ' · Archived' : ''}</p>
+        <p class="eyebrow">${projectDot(p.color)} ${state.ws ? state.ws.workspace.name : 'Project'}${p.privacy === 'private' ? html` · ${icon('lock', 12)} Private` : ''}${p.privacy === 'open' ? ' · Open workflow' : ''}${p.archived_at ? ' · Archived' : ''}</p>
         <h1 id="page-title" tabindex="-1">${p.name}</h1>
       </div>
       <div class="ph-actions">
@@ -286,6 +286,8 @@ export function renderHeader(main, view, f, go) {
         <div class="menu"><button type="button" class="icon-btn" data-proj-menu aria-haspopup="true" aria-expanded="false" aria-label="Project actions">${icon('more')}</button></div>
       </div>
     </div>
+    ${p.privacy === 'open' && p.level === 'view' ? html`<p class="banner info">${nameOf(p.owner)}’s workflow, started from their board. <button type="button" class="btn sm primary" data-join-wf>Join to help</button></p>` : ''}
+    ${p.privacy === 'open' && p.level !== 'view' ? html`<p class="hint wf-note">${p.owner === state.me.email ? 'Your workflow: anyone in the workspace can join, and you can remove people from Members.' : `${nameOf(p.owner)}’s workflow.`}</p>` : ''}
     ${p.archived_at ? html`<p class="banner warn">This project is archived. ${P.canManage ? html`<button type="button" class="linkish" data-unarchive>Restore it</button>` : 'Ask a project admin to restore it.'}</p>` : ''}
     <nav class="tabs" aria-label="Views">
       ${(p.is_personal ? VIEWS : TABS).map((v) => html`<a href="/p/${p.id}/${v.id}${v.id === 'updates' ? '' : location.search.replace(/[?&]task=[^&]+/, '')}" data-link class="tab" ${v.id === view ? raw('aria-current="page"') : ''}>${icon(v.icon, 16)}<span>${v.label}</span></a>`)}
@@ -343,6 +345,10 @@ export function renderHeader(main, view, f, go) {
   if (add) add.addEventListener('click', () => changed('quick-add'));
   $('[data-members]', main).addEventListener('click', () => membersDialog());
   $('[data-proj-menu]', main).addEventListener('click', (e) => projectMenu(e.currentTarget, go));
+  const joinBtn = $('[data-join-wf]', main);
+  if (joinBtn) joinBtn.addEventListener('click', async () => {
+    try { await api(`projects/${p.id}/join`, { method: 'POST' }); toast('Joined. Pick up a task, or ask how you can help.'); changed('projects'); go(location.pathname); } catch (err) { toast(err.message, { error: true }); }
+  });
   const un = $('[data-unarchive]', main);
   if (un) un.addEventListener('click', async () => { await api(`projects/${p.id}/unarchive`, { method: 'POST' }); toast('Project restored.'); changed('workspace'); go(location.pathname + location.search, { replace: true }); });
   return $('[data-view]', main);

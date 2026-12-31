@@ -66,3 +66,50 @@ export function moveTo(task, { assignee, fromWeek, toWeek }) {
   if (task.due_date && toWeek !== fromWeek) patch.due_date = addDays(task.due_date, 7 * (toWeek - fromWeek));
   return patch;
 }
+
+// ---------------------------------------------------------------- when work will really be done (owner, 31 Dec 2026)
+// "The dates should be based on time and workload and the system needs to manage that correctly. If something isn't
+// going to make the deadline then the system should have found that first." A person works through their open tasks
+// earliest due first (undated last), at their weekly capacity spread over working days (no weekends, US federal
+// holidays or the Christmas–New Year week: isWorkingDay). These are the dates work will really be done.
+
+/** Walk working days from `today` until `points` of work are done at `perDay`; the day it's finished. Pure. */
+export function finishAfter(points, { today, perDay, isWorkingDay, max = 400 }) {
+  let left = Math.max(points, 0);
+  let d = today;
+  for (let i = 0; i < max; i++) {
+    if (isWorkingDay(d)) {
+      left -= perDay;
+      if (left <= 1e-9) return d;
+    }
+    d = addDays(d, 1);
+  }
+  return d;
+}
+
+const order = (a, b) => (a.due_date || '9999') .localeCompare(b.due_date || '9999') || String(a.id).localeCompare(String(b.id));
+
+/**
+ * A person's queue: [{ id, due_date, points, finish, late }] in the order they'd do it. tasks: their open tasks
+ * ({ id, due_date, effort }); capacity: points per week. Pure.
+ */
+export function schedule(tasks, { today, capacity = DEFAULT_CAPACITY, isWorkingDay }) {
+  const perDay = Math.max(Number(capacity) || DEFAULT_CAPACITY, 0.5) / 5;
+  let done = 0;
+  return [...tasks].sort(order).map((t) => {
+    done += pointsOf(t);
+    const finish = finishAfter(done, { today, perDay, isWorkingDay });
+    return { id: t.id, due_date: t.due_date || null, points: pointsOf(t), finish, late: !!t.due_date && finish > t.due_date };
+  });
+}
+
+/**
+ * When could this person finish a new piece of work (`effort` points) needed by `needed`? It goes after their work due
+ * on or before that date (and anything overdue), before later and undated work. { finish, fits }. Pure.
+ */
+export function fitFor(tasks, { effort, needed = null, today, capacity = DEFAULT_CAPACITY, isWorkingDay }) {
+  const perDay = Math.max(Number(capacity) || DEFAULT_CAPACITY, 0.5) / 5;
+  const ahead = tasks.filter((t) => t.due_date && (!needed || t.due_date <= needed)).reduce((n, t) => n + pointsOf(t), 0);
+  const finish = finishAfter(ahead + pointsOf({ effort }), { today, perDay, isWorkingDay });
+  return { finish, fits: !needed || finish <= needed };
+}

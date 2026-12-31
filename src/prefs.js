@@ -13,7 +13,7 @@ export const KINDS = ['assigned', 'mentioned', 'comment', 'due_soon', 'overdue',
   'review_request', 'changes_requested', 'ask_overdue', 'ask_unanswered'];
 /** Kinds that need the person ("needs you" in the Inbox, desktop notifications, the home page). Which of them are
  * emailed is the email rule's call (src/emailrule.js ASK_KINDS / MENTION_KINDS), not this list's. */
-export const ACTION_KINDS = ['assigned', 'mentioned', 'review_request', 'changes_requested', 'ask_overdue'];
+export const ACTION_KINDS = ['assigned', 'mentioned', 'review_request', 'changes_requested', 'ask_overdue', 'task_request', 'at_risk'];
 /** Roundup hours (Eastern): working hours only. */
 export const SUMMARY_HOURS = Array.from({ length: 11 }, (_, i) => 8 + i); // 8:00 … 18:00
 export const ASK_MODES = ['now', 'twice'];

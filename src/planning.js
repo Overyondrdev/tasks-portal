@@ -19,7 +19,7 @@ import { addDays, isIsoDate, todayIn } from '../public/js/dates.js';
 import { audit, cleanEmails, nowIso, parseJson, str } from './util.js';
 
 const capKey = (ws) => `capacity:${ws}`;
-async function capacity(env, ws) {
+export async function capacity(env, ws) {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(capKey(ws)).first();
   const c = row ? parseJson(row.value, {}) : {};
   return { default: Number(c.default) || 10, people: c.people && typeof c.people === 'object' ? c.people : {} };

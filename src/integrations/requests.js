@@ -78,6 +78,8 @@ export function cleanRequest(b, env = {}) {
       return url ? { kind: asset ? 'library' : 'file', name: str(f.name, 200) || 'File', url, ...(asset ? { asset_id: asset } : {}) } : null;
     }).filter(Boolean),
     steps: cleanSteps(b.steps, env),
+    // The lead of the team that owns the request type: they manage the project (owner, 31 Dec 2026).
+    type_owner: cleanEmails(b.type_owner ? [b.type_owner] : [], env)[0] || null,
   };
 }
 
@@ -158,11 +160,14 @@ export async function linkRequest(env, ctx, body) {
   // People: the first assignee runs the project (admin), other assignees are members, the requester follows it
   // (viewer), the approver is recorded and can follow it (viewer).
   const [lead, ...others] = b.assignees;
-  if (lead) await addPerson(env, actor, id, lead, 'admin');
+  // The request type's owner (its team's lead) manages the project's settings and permissions; the person doing the
+  // work runs it day to day as a member (owner, 31 Dec 2026). Without a type owner (no lead set), the first assignee.
+  if (b.type_owner) await addPerson(env, actor, id, b.type_owner, 'admin');
+  if (lead) await addPerson(env, actor, id, lead, b.type_owner && b.type_owner !== lead ? 'member' : 'admin');
   for (const e of others) await addPerson(env, actor, id, e, 'member');
   if (b.requester) await addPerson(env, actor, id, b.requester, 'viewer');
   // The approver was added as admin by createProject; keep them as a viewer unless they are also doing the work.
-  if (!b.assignees.includes(b.approver)) await env.DB.prepare("UPDATE project_members SET role = 'viewer' WHERE project_id = ? AND email = ?").bind(id, b.approver).run();
+  if (!b.assignees.includes(b.approver) && b.approver !== b.type_owner) await env.DB.prepare("UPDATE project_members SET role = 'viewer' WHERE project_id = ? AND email = ?").bind(id, b.approver).run();
 
   const deliver = await createTask(env, ctx, actor, {
     project_id: id, title: `Deliver: ${b.title}`.slice(0, 300), position: 'top', assignee: lead || null, due_date: b.due_date, priority: 'high',

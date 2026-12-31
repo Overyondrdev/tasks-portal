@@ -26,3 +26,22 @@ export const TEST_PEOPLE = {
 
 export const TEST_EMAILS = Object.values(TEST_PEOPLE).map((p) => p.email);
 export const testPerson = (email) => Object.values(TEST_PEOPLE).find((p) => p.email === email) || null;
+
+/**
+ * Staging only: the fictional people's reporting lines (src/lines.js; owner, 31 Dec 2026), consistent with the
+ * Marketing Requests twin's fictional directory where they overlap (Lee leads Dana and Casey; Sam reports to Morgan).
+ * Olive heads marketing; Mira runs the operations side.
+ */
+export const TEST_LINES = [
+  { email: 'olive.owner@overyondr.com', name: 'Olive Owner', manager: null, department: 'Marketing', marketing: 'Brand Marketing lead' },
+  { email: 'lee.lead@overyondr.com', name: 'Lee Lead', manager: 'olive.owner@overyondr.com', department: 'Marketing', marketing: 'Brand Marketing lead' },
+  { email: 'dana.designer@overyondr.com', name: 'Dana Designer', manager: 'lee.lead@overyondr.com', department: 'Marketing', marketing: 'Brand Marketing' },
+  { email: 'casey.copy@overyondr.com', name: 'Casey Copy', manager: 'lee.lead@overyondr.com', department: 'Marketing', marketing: 'Product Marketing' },
+  { email: 'mira.manager@overyondr.com', name: 'Mira Manager', manager: 'olive.owner@overyondr.com', department: 'Marketing', marketing: 'Growth Marketing lead' },
+  { email: 'ari.admin@overyondr.com', name: 'Ari Admin', manager: 'mira.manager@overyondr.com', department: 'Marketing', marketing: 'Growth Marketing' },
+  { email: 'mo.member@overyondr.com', name: 'Mo Member', manager: 'mira.manager@overyondr.com', department: 'Marketing', marketing: 'Product Marketing' },
+  { email: 'mae.maker@overyondr.com', name: 'Mae Maker', manager: 'mira.manager@overyondr.com', department: 'Marketing', marketing: 'Brand Marketing' },
+  { email: 'morgan.manager@overyondr.com', name: 'Morgan Manager', manager: null, department: 'Sales', marketing: null },
+  { email: 'sam.requester@overyondr.com', name: 'Sam Requester', manager: 'morgan.manager@overyondr.com', department: 'Sales', marketing: null },
+  { email: 'gil.guest@overyondr.com', name: 'Gil Guest', manager: 'morgan.manager@overyondr.com', department: 'Sales', marketing: null },
+];

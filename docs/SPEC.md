@@ -223,6 +223,49 @@ project."
   dates, priority and tags. A My board column's "+ Add task" opens it with that column chosen. Personal tasks never need
   a project.
 
+## Hand-offs: ask for help, pass the baton (owner, 31 Dec 2026)
+
+"The main theme here is hand off the baton and ask for help when needed." People plan and track their own work, work
+with whoever they like, and never put work on someone outside their reporting line.
+
+- **The rule** (`src/asks.js`, enforced in the Worker): you can give work and set dates only for people under you in
+  your reporting line (direct and indirect reports). For anyone else, picking them as the assignee **asks them for
+  help** (`task_asks`): the task stays unassigned until they say yes. Nobody can change the dates on someone else's
+  work (`dates_by_workload`) or take it off them, unless they're above them in their line.
+- **Dates come from workload, never from people** (owner, 31 Dec 2026: "If something isn't going to make the deadline
+  then the system should have found that first. The user making the time decision means that the system broke."):
+  `src/fit.js` and `public/js/workload.js` (`schedule`, `fitFor`): each person works through their open tasks earliest
+  due first at their weekly capacity (points, Workload), over working days (no weekends, US federal holidays or the
+  Christmas–New Year week). Before work goes to anyone, the panel asks how big it is and when it's needed and shows
+  when that person can really finish (`GET /api/fit`) and, if they can't make it, the marketing people who can. An
+  accepted request is due on the date their workload gives then (`plan_due`); work given down the line too. **Daily
+  workload check** (`riskCheck` in `src/jobs.js`, at most every 6 hours): a task anyone's queue will finish after its
+  due date is flagged to their manager (`at_risk`, an ask, once per task and due date; `task_risks`).
+- **Answers** (`POST /api/asks/:id`): **I'll take it** (due when their workload reaches it), **Pass it on** (to someone
+  better placed, with who has room shown: a request from the original asker, or straight to them when the person
+  passing manages them), **Say no** (a reason is required), **Withdraw** (the asker). Nobody suggests dates; work given
+  by someone above you can't be declined.
+- **Reporting lines** (`src/lines.js`): from Marketing Requests' `GET /api/team`, asked as the signed-in person over the
+  `REQUESTS` binding (the Who's who source: the people directory with admin-approved managers), refreshed at most
+  every 10 minutes from people's own visits and kept in `people_lines` for automations. No line known → a request
+  (the safe default). Staging uses the fictional `TEST_LINES` (`src/test-people.js`).
+- **Exempt**: Marketing Requests' steps and the Asset Library (an approved request is the go-ahead) and staging's sample
+  data. **Automations** act for the project's owner (assign if the owner manages the person, else ask).
+- **Hand-offs page** (`/handoffs`, sidebar): Asked of me, I asked, and **My team** for managers (everything asked of
+  anyone under them in the last 14 days; they can answer for them: "Yes for Mae", pass it on, say no).
+  The task panel shows a task's open requests with the same buttons. Alerts: `task_request` and `at_risk` are asks
+  (emailed right away, reminders after 2 and 5 working days, closed when answered);
+  `ask_answered`, `invited` are Inbox only.
+- **Workflows** (`src/workflows.js`): My board is yours alone. **Ask for help** on a card (`POST /api/tasks/:id/share`)
+  turns it into an **open workflow** (privacy `open`, source `board`) that you run (admin, owner): the card moves in,
+  the person asked gets a request (or the work, if they're under you) and anyone invited becomes a member. You can
+  make the people you invite admins. Workspace members see open workflows (Hand-offs → Open workflows you can join)
+  and **join without asking** (`POST /api/projects/:id/join`); the owner can remove people from Members, and a removed
+  person can't see or rejoin it unless invited again (`project_removed`).
+- **Projects from Marketing Requests** are managed by the **lead of the request type's owning team** (`type_owner` in
+  the link payload: admin); the person doing the work runs it day to day as a member. Only people in marketing can be
+  made admins of such a project (`marketing_only`).
+
 ## Installable app (PWA)
 
 Manifest (Yondr icon, maskable, shortcuts), a service worker that caches **only the app shell** of each build

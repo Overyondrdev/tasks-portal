@@ -21,7 +21,8 @@ import { SAMPLE_ASSET, SAMPLE_REQUEST } from './staging-roles.js';
 import { ensureBoard } from './myboard.js';
 
 const ctx = { waitUntil() {} };
-const as = (p) => ({ email: p.email, name: p.name, app: p.app });
+// seed: the staging sample's fictional set-up assigns directly (it isn't anyone's decision; src/asks.js).
+const as = (p) => ({ email: p.email, name: p.name, app: p.app, seed: true });
 // The directory's teams for the fictional people (the workload view's Team filter).
 const TEAMS = { 'olive.owner@overyondr.com': 'Marketing', 'ari.admin@overyondr.com': 'Marketing', 'mo.member@overyondr.com': 'Content', 'mae.maker@overyondr.com': 'Design', 'gil.guest@overyondr.com': 'Sales',
   'lee.lead@overyondr.com': 'Marketing', 'dana.designer@overyondr.com': 'Design', 'casey.copy@overyondr.com': 'Content', 'sam.requester@overyondr.com': 'Sales', 'mira.manager@overyondr.com': 'Marketing' };
