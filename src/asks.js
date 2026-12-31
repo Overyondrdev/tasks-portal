@@ -29,6 +29,20 @@ export function authorityOf(user, project) {
 }
 
 /**
+ * Who may say how big a task is (owner, 31 Dec 2026, a platform rule: "The expert will determine the effort and time.
+ * The managers will see the data and then determine if that is correct and therefore adjust the system."): the person
+ * doing it, or someone above them adjusting it. Never the person asking for it. Unassigned work isn't sized yet
+ * (except your own My board). Integrations and staging's sample data are exempt (their steps carry the team's own
+ * estimates). Pure apart from the lines.
+ */
+export function maySize(map, authority, assignee, { personal = false } = {}) {
+  if (authority.exempt || personal) return true;
+  if (!assignee) return false;
+  return assignee === authority.email || canDirect(map, authority.email, assignee);
+}
+export const SIZE_RULE = 'Only the person doing this task says how big it is (their manager can adjust it).';
+
+/**
  * Should `target` get this work directly, or as a request? 'self' | 'assign' | 'ask'. Pure apart from reading the
  * reporting lines (`map`).
  */
@@ -116,7 +130,8 @@ async function applyAccepted(env, ask, due, by) {
 
 /**
  * Answer a request. action:
- *   accept   (the person, or someone above them)  due on the date their workload gives (src/fit.js), worked out now
+ *   accept   (the person, or someone above them)  effort required (the expert's size); due on the date their workload
+ *                                                  gives (src/fit.js), worked out now
  *   decline  (the person, or someone above them)  reason required
  *   pass     (the person, or someone above them)  to: someone better placed (a request from the original asker,
  *                                                  or straight to them when the one passing manages them)
@@ -145,12 +160,15 @@ export async function answerAsk(env, ctx, user, id, b = {}) {
   const forWho = user.email !== ask.to_email ? { on_behalf_of: ask.to_email } : {};
 
   if (action === 'accept' && answerer) {
-    // The due date is when their work really allows it, worked out now (their workload may have moved since the ask).
-    const plan = await fit(env, ask.to_email, { effort: task.effort, needed: ask.due_date, exclude: task.id });
+    // The expert says how big it is (or their manager, answering for them); the due date follows from their workload.
+    const effort = b.effort == null || b.effort === '' ? null : Number(b.effort);
+    if (effort === null || !Number.isFinite(effort) || effort < 0 || effort > 100) throw bad('Say how big it is: you’re the one doing it, so your size sets its date.', { code: 'size_needed' });
+    const plan = await fit(env, ask.to_email, { effort, needed: ask.due_date, exclude: task.id });
     const r = await done('accepted');
     if (!r.meta || r.meta.changes !== 1) throw bad('This request was already answered.');
+    await env.DB.prepare('UPDATE tasks SET effort = ? WHERE id = ?').bind(effort, task.id).run();
     const row = await applyAccepted(env, ask, plan.finish, user.email);
-    await logTask(env, user.email, row, 'ask_accepted', { due: plan.finish, needed: ask.due_date, ...forWho });
+    await logTask(env, user.email, row, 'ask_accepted', { due: plan.finish, needed: ask.due_date, effort, ...forWho });
     await closeEmails(env, ask.task_id, ask.to_email);
     const late = ask.due_date && plan.finish > ask.due_date;
     await notifyTask(env, ctx, { task: row, kind: 'ask_answered', actor: user.email, recipients: [ask.from_email],

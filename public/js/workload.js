@@ -111,5 +111,7 @@ export function fitFor(tasks, { effort, needed = null, today, capacity = DEFAULT
   const perDay = Math.max(Number(capacity) || DEFAULT_CAPACITY, 0.5) / 5;
   const ahead = tasks.filter((t) => t.due_date && (!needed || t.due_date <= needed)).reduce((n, t) => n + pointsOf(t), 0);
   const finish = finishAfter(ahead + pointsOf({ effort }), { today, perDay, isWorkingDay });
-  return { finish, fits: !needed || finish <= needed };
+  // start: when the work due first is done (they can start it then; its size is theirs to say).
+  const start = ahead ? finishAfter(ahead, { today, perDay, isWorkingDay }) : today;
+  return { finish, start, fits: !needed || finish <= needed };
 }

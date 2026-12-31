@@ -9,6 +9,7 @@ import { fill, moveTo } from './workload.js';
 import { fmtDay } from './calendar.js';
 import { VERTICAL_LABEL, VERTICALS, effortLabel } from './fields.js';
 import { popMenu } from './project.js';
+import { openPlate } from './handoffs.js';
 
 let dnd = null;
 let data = null;
@@ -67,7 +68,8 @@ function draw(main, q) {
     <div class="wl-head" aria-hidden="true"><span>Person</span>${weeks.map((i) => html`<span>${weekName(i, data.weeks[i])}<small>${fmtDay(data.weeks[i].start, { month: 'short', day: 'numeric' })} – ${fmtDay(data.weeks[i].end, { month: 'short', day: 'numeric' })}</small></span>`)}</div>
     ${data.rows.map((r) => html`<section class="wl-row${r.over.some(Boolean) ? ' has-over' : ''}" aria-labelledby="wl-${r.email}">
       <div class="wl-who">${avatar(r.email)}<span class="wl-name"><b id="wl-${r.email}">${nameOf(r.email)}${r.email === state.me.email ? ' (you)' : ''}</b><small>${[r.team, `${r.capacity} pts a week`].filter(Boolean).join(' · ')}${r.undated ? ` · ${r.undated} with no date` : ''}</small></span>
-        <button type="button" class="linkish small wl-toggle" data-toggle="${r.email}" aria-expanded="${isOpen(r) ? 'true' : 'false'}">${isOpen(r) ? 'Hide tasks' : 'Show tasks'}</button></div>
+        <button type="button" class="linkish small wl-toggle" data-toggle="${r.email}" aria-expanded="${isOpen(r) ? 'true' : 'false'}">${isOpen(r) ? 'Hide tasks' : 'Show tasks'}</button>
+        <button type="button" class="linkish small wl-plate" data-plate="${r.email}">What’s on ${r.email === state.me.email ? 'my' : `${nameOf(r.email).split(' ')[0]}’s`} plate</button></div>
       ${weeks.map((i) => cell(r, i))}
     </section>`)}
   </div>` : html`<div class="empty teach"><h2>No one to show</h2><p>Try clearing the filters.</p></div>`}`);
@@ -87,6 +89,8 @@ function draw(main, q) {
   main.dataset.wired = '1';
   main.addEventListener('change', (e) => { if (e.target.closest('[data-wlf]')) ctxRef.go(link({ [e.target.name]: e.target.value }), { replace: true }); });
   main.addEventListener('click', (e) => {
+    const pl = e.target.closest('[data-plate]');
+    if (pl) { openPlate(pl.dataset.plate, { openTask: ctxRef && ctxRef.openTask }); return; }
     const t = e.target.closest('[data-toggle]');
     // This listener is added once per page, so it reads the CURRENT state (the button's aria-expanded), never the first
     // draw's snapshot (which made Show/Hide work only once).

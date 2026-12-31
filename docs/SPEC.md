@@ -241,6 +241,23 @@ with whoever they like, and never put work on someone outside their reporting li
   accepted request is due on the date their workload gives then (`plan_due`); work given down the line too. **Daily
   workload check** (`riskCheck` in `src/jobs.js`, at most every 6 hours): a task anyone's queue will finish after its
   due date is flagged to their manager (`at_risk`, an ask, once per task and due date; `task_risks`).
+- **The expert sizes the work** (owner, 31 Dec 2026, a platform rule: "The expert will determine the effort and time.
+  The managers will see the data and then determine if that is correct and therefore adjust the system."): only the
+  person doing a task, or someone above them adjusting it, can set its effort (`maySize` in `src/asks.js`; otherwise
+  400 `expert_sizes`). Asking for help or handing work over never carries a size: you say when it's needed, and Tasks
+  shows when the person can start it (their work due first). **I'll take it** asks the person how big it is
+  (`size_needed` without one) and its due date follows from their workload. Work given to someone unsized asks them in
+  the panel ("How big is this?"); sizing it re-checks their queue at once, so their manager hears straight away if a
+  date won't be made. The plate shows the person and their managers **how long their work really takes** by size
+  (finished work, last 4 months, from starting it to done), so managers can adjust sizes or capacity.
+- **A person's plate** (owner, 31 Dec 2026: "allowing people to see the summary of what's on that person's plate is a
+  better way to show the workload"; `GET /api/plate?email=`, `src/fit.js plate`): their open work in the order they'll
+  do it, each with its due date, when their workload really gets it done (late ones marked) and **why its date
+  matters** (goes live, the Marketing Request and who it's for, what waits on it, priority, the project's due date),
+  plus who can change those dates (their manager, each project's owners). Work in projects the viewer can't see, and
+  their own to-dos, fold into one "own to-dos and private work" line (dates and size only). Shown on Workload ("What's
+  on …'s plate"), on Hand-offs, and in the check before work goes to someone (with where the new work would land). The
+  "who has room" suggestions are gone (a small team: understanding beats routing).
 - **Answers** (`POST /api/asks/:id`): **I'll take it** (due when their workload reaches it), **Pass it on** (to someone
   better placed, with who has room shown: a request from the original asker, or straight to them when the person
   passing manages them), **Say no** (a reason is required), **Withdraw** (the asker). Nobody suggests dates; work given

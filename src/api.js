@@ -16,7 +16,7 @@ import {
   taskDetail, trashTask, updateChecklistItem, updateTask,
 } from './tasks.js';
 import { namesFor, rememberPeople, touchPerson } from './people.js';
-import { newId, nowIso, parseJson, str } from './util.js';
+import { cleanEmails, newId, nowIso, parseJson, str } from './util.js';
 import { todayIn } from '../public/js/dates.js';
 import { createField, updateField } from './fields.js';
 import { removeLink, updateLink, upsertLink } from './links.js';
@@ -35,7 +35,7 @@ import { boardData, ensureBoard, placeOnBoard } from './myboard.js';
 import { quietly } from './util.js';
 import { tourGet, tourSave } from './tour.js';
 import { answerAsk, listAsks } from './asks.js';
-import { fitCheck } from './fit.js';
+import { fitCheck, plate } from './fit.js';
 import { joinable, joinProject, shareCard } from './workflows.js';
 import { chainAbove, inMarketing, lines, under } from './lines.js';
 
@@ -97,6 +97,12 @@ route('GET', 'tasks/:id', async ({ env, user, p }) => {
 route('PATCH', 'tasks/:id', async ({ env, ctx, user, p, request }) => updateTask(env, ctx, user, p.id, await readJson(request)));
 // Ask, don't assign (src/asks.js) and workflows from My board (src/workflows.js).
 route('GET', 'fit', ({ env, user, url }) => fitCheck(env, user, Object.fromEntries(url.searchParams)));
+// A person's plate (src/fit.js): GET /api/plate?email=&effort=&needed=&task=
+route('GET', 'plate', async ({ env, user, url }) => {
+  const email = cleanEmails([url.searchParams.get('email') || ''], env)[0];
+  if (!email) throw bad('Pick a Yondr colleague.');
+  return plate(env, user, email, Object.fromEntries(url.searchParams));
+});
 route('POST', 'tasks/:id/share', async ({ env, ctx, user, p, request }) => [await shareCard(env, ctx, user, p.id, await readJson(request)), 201]);
 route('GET', 'asks', async ({ env, user }) => {
   const r = await listAsks(env, user);

@@ -46,9 +46,14 @@ test('down the line it is theirs; anyone else gets a request, due on the date th
   assert.equal((await post(env, `/api/asks/${a.id}`, NEWBIE, { action: 'accept' })).status, 404, 'not theirs to see');
   // Their date is the one their workload gives (src/fit.js), never a date someone picks.
   assert.ok(a.plan_due, 'the request knows when they can really finish');
-  const ok = await post(env, `/api/asks/${a.id}`, ADMIN, { action: 'accept', due_date: '2030-01-01' });
+  // The expert sizes it when they take it; without a size there's no date.
+  const unsized = await post(env, `/api/asks/${a.id}`, ADMIN, { action: 'accept' });
+  assert.equal(unsized.status, 400);
+  assert.equal(unsized.data.code, 'size_needed');
+  const ok = await post(env, `/api/asks/${a.id}`, ADMIN, { action: 'accept', effort: 3, due_date: '2030-01-01' });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   assert.equal(row(env, t.id).assignee_email, ADMIN);
+  assert.equal(row(env, t.id).effort, 3, 'their size');
   assert.equal(row(env, t.id).due_date, ok.data.due_date, 'due on the system’s date');
   assert.notEqual(row(env, t.id).due_date, '2030-01-01', 'a date someone sends is ignored');
   assert.equal(asks(env)[0].status, 'accepted');
@@ -194,8 +199,8 @@ test('when work will really be done (pure): a queue at capacity over working day
   const q = schedule([{ id: 'b', due_date: '2027-01-06', effort: 8 }, { id: 'a', due_date: '2027-01-05', effort: 3 }, { id: 'c', due_date: null, effort: 1 }], { today, capacity: 10, isWorkingDay });
   assert.deepEqual(q.map((x) => [x.id, x.finish, x.late]), [['a', '2027-01-05', false], ['b', '2027-01-11', true], ['c', '2027-01-11', false]]);
   const busy = [{ id: 'x', due_date: '2027-01-08', effort: 8 }];
-  assert.deepEqual(fitFor(busy, { effort: 3, needed: '2027-01-08', today, capacity: 10, isWorkingDay }), { finish: '2027-01-11', fits: false }, 'work due first goes first');
-  assert.deepEqual(fitFor(busy, { effort: 3, needed: '2027-01-06', today, capacity: 10, isWorkingDay }), { finish: '2027-01-05', fits: true }, 'work due later waits');
+  assert.deepEqual(fitFor(busy, { effort: 3, needed: '2027-01-08', today, capacity: 10, isWorkingDay }), { finish: '2027-01-11', start: '2027-01-07', fits: false }, 'work due first goes first');
+  assert.deepEqual(fitFor(busy, { effort: 3, needed: '2027-01-06', today, capacity: 10, isWorkingDay }), { finish: '2027-01-05', start: today, fits: true }, 'work due later waits');
 });
 
 test('the system finds who has room before anything is sent, and flags work that will miss its date', async () => {
@@ -213,4 +218,45 @@ test('the system finds who has room before anything is sent, and flags work that
   assert.ok(n >= 1);
   assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM notifications WHERE recipient = ? AND kinds LIKE '%at_risk%'").get(OWNER), 'their manager hears first');
   assert.equal(await workloadRisks(env, { waitUntil() {} }), 0, 'once per task and due date');
+});
+
+test('a person’s plate: what they’re on, in order, when each is really done, why the date matters; private work stays private', async () => {
+  const env = await makeEnv();
+  const { ws, project } = await world(env);
+  await call(env, '/api/integrations/settings', { method: 'PUT', as: OWNER, body: { requests: { workspace_id: ws } } });
+  await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: OWNER, body: { email: NEWBIE, role: 'member' } });
+  const first = await task(env, OWNER, { project_id: project, title: 'Launch email', assignee: ADMIN, effort: 5, due_date: '2027-01-06', priority: 'urgent' });
+  const later = await task(env, OWNER, { project_id: project, title: 'Blog post', assignee: ADMIN, effort: 3, due_date: '2027-01-20' });
+  await call(env, `/api/tasks/${later.id}/deps`, { method: 'POST', as: OWNER, body: { blocked_by: first.id } });
+  const priv = (await call(env, '/api/projects', { method: 'POST', as: OWNER, body: { workspace_id: ws, name: 'Board stuff', privacy: 'private' } })).data.id;
+  await task(env, OWNER, { project_id: priv, title: 'Secret plan', assignee: ADMIN, effort: 1, due_date: '2027-01-10' });
+  const p = (await call(env, `/api/plate?email=${encodeURIComponent(ADMIN)}&effort=3&needed=2027-01-08`, { as: NEWBIE })).data;
+  assert.deepEqual(p.items.map((i) => i.title), ['Launch email', 'Private work', 'Blog post'], 'in the order they’ll do it; private work hidden');
+  const launch = p.items[0];
+  assert.ok(launch.why.includes('Urgent'));
+  assert.ok(launch.why.some((w) => /1 task waits on it/.test(w)), 'what waits on it');
+  assert.ok(launch.finish && launch.due_date === '2027-01-06');
+  assert.equal(p.items[1].id, null, 'no title or link for work in a project you can’t see');
+  assert.equal(p.person.manager, OWNER, 'who can change it: their manager');
+  assert.ok(p.landing && typeof p.landing.fits === 'boolean' && p.landing.after === 1, 'where new work would land');
+  assert.equal(p.total_points, 9);
+});
+
+test('who says how big it is: the person doing it (or someone above them), never the person asking', async () => {
+  const env = await makeEnv();
+  const { ws, project } = await world(env);
+  await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: OWNER, body: { email: NEWBIE, role: 'member' } });
+  const t = await task(env, ADMIN, { project_id: project, title: 'Brochure', assignee: STAFF });
+  const peer = await patch(env, `/api/tasks/${t.id}`, NEWBIE, { effort: 1 });
+  assert.equal(peer.status, 400);
+  assert.equal(peer.data.code, 'expert_sizes');
+  assert.equal((await patch(env, `/api/tasks/${t.id}`, STAFF, { effort: 5 })).status, 200, 'the person doing it');
+  assert.equal((await patch(env, `/api/tasks/${t.id}`, ADMIN, { effort: 3 })).status, 200, 'their manager adjusting it');
+  const ask = await call(env, '/api/tasks', { method: 'POST', as: STAFF, body: { project_id: project, title: 'Ask with a size', assignee: OUTSIDER, effort: 8 } });
+  assert.equal(ask.status, 400, 'asking someone for help never carries your guess of its size');
+  assert.equal(ask.data.code, 'expert_sizes');
+  const unassigned = await call(env, '/api/tasks', { method: 'POST', as: STAFF, body: { project_id: project, title: 'Nobody yet', effort: 3 } });
+  assert.equal(unassigned.status, 400, 'unassigned work is sized by whoever takes it');
+  const board = await call(env, '/api/tasks', { method: 'POST', as: STAFF, body: { title: 'My own thing', effort: 3 } });
+  assert.equal(board.status, 201, 'your own board: you’re the expert');
 });
