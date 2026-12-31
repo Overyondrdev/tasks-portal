@@ -216,7 +216,8 @@ function draw({ focusTitle = false, keep = true } = {}) {
       : html`<p class="pane-title ro${t.completed_at ? ' is-done' : ''}">${t.title}</p>`}
     ${t.completed_at ? html`<p class="done-note">${icon('check', 14)} Done by ${nameOf(t.completed_by)} ${fmtAgo(t.completed_at)}</p>` : ''}
     ${handoffBlock(d.asks, { under: lines.under })}
-    ${!mine && edit && !t.completed_at && t.assignee === state.me.email && t.effort == null ? html`<div class="size-ask" role="group" aria-label="How big is this?"><p>${icon('pulse', 14)} <b>How big is this?</b> You’re doing it, so you say; its dates follow from your workload.</p>
+    ${!mine && t.effort_source === 'learned' && t.effort_basis ? html`<p class="hint size-note">${icon('pulse', 12)} Size learned from ${t.effort_basis}.${maySizeIt(t) ? ' Change it under Effort if this one is different.' : ''}</p>` : ''}
+    ${!mine && edit && !t.completed_at && t.assignee === state.me.email && t.effort == null ? html`<div class="size-ask" role="group" aria-label="How big is this?"><p>${icon('pulse', 14)} <b>How big is this?</b> There’s no similar work to learn from yet, so you say; its dates follow from your workload.</p>
       <span class="ho-btns">${[[1, 'Small'], [3, 'Medium'], [5, 'Large'], [8, 'Extra large']].map(([n, l]) => html`<button type="button" class="btn sm" data-size="${n}">${l}</button>`)}</span></div>` : ''}
     ${mine && edit && !t.completed_at && !t.parent_id ? html`<p class="help-row"><button type="button" class="btn sm" data-ask-help>${icon('team', 16)} Ask for help</button><span class="hint">Bring people in: this card becomes a workflow you run.</span></p>` : ''}
 

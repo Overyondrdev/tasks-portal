@@ -20,6 +20,8 @@
 import { projectAccess } from '../access.js';
 import { bad, forbidden, HttpError, notFound } from '../http.js';
 import { createProject, myWorkspaces, setProjectMember, templates as listTemplates } from '../projects.js';
+import { fillEstimate } from '../learn.js';
+import { capacityFor } from '../fit.js';
 import { setAutomation } from '../automations.js';
 import { addSection, createTask, logActivity, updateTask } from '../tasks.js';
 import { notifyProject } from '../inbox.js';
@@ -243,6 +245,8 @@ async function addSteps(env, ctx, actor, projectId, owner, b) {
       assignee: assignee || null, start_date: s.start_date, due_date: s.due_date, quiet: !first,
     });
     await env.DB.prepare('UPDATE request_step_tasks SET task_id = ? WHERE link_id = ? AND step_key = ?').bind(task.id, b.link_id, key).run();
+    // Repeat work: the same step of the same kind of request, as it really went before (src/learn.js).
+    if (s.assignee) await quietly('estimate', () => fillEstimate(env, task.id, capacityFor(env)), null);
     // Each step waits for the one before (the unblocked alert is "your turn"); steps after delivery wait for nothing.
     if (prev && !s.after) await env.DB.prepare('INSERT OR IGNORE INTO task_deps (task_id, blocked_by, created_by, created_at) VALUES (?, ?, ?, ?)').bind(task.id, prev, actor.email, ts).run();
     if (s.escalate_to && TEAM_IS_MARKETING[s.team]) {

@@ -18,6 +18,8 @@ import { boardOfProject, ensureBoard, firstOpenColumn } from './myboard.js';
 import { getPrefs } from './prefs.js';
 import { asksOn, authorityOf, createAsk, decide, maySize, openAsk, SIZE_RULE } from './asks.js';
 import { canDirect, lines } from './lines.js';
+import { fillEstimate } from './learn.js';
+import { capacityFor } from './fit.js';
 
 const MINE_ONLY = 'Tasks on your board are always yours. Move it into a project to give it to someone.';
 
@@ -51,7 +53,7 @@ export function shape(t, extra = {}) {
     tags: extra.tags || [],
     subtasks: c.subtasks || 0, subtasks_done: c.subtasks_done || 0, comments: c.comments || 0, attachments: c.attachments || 0,
     checklist: c.checklist || 0, checklist_done: c.checklist_done || 0, blocked: (c.blocked_by_open || 0) > 0,
-    effort: t.effort == null ? null : t.effort, publish_date: t.publish_date || null, channel: t.channel || null,
+    effort: t.effort == null ? null : t.effort, effort_source: t.effort_source || null, effort_basis: t.effort_basis || null, publish_date: t.publish_date || null, channel: t.channel || null,
     fields: extra.fields || {}, links: extra.links || 0,
   };
 }
@@ -325,6 +327,9 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
     ...(assignee ? [env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(id, assignee, user.email, ts)] : []),
     env.DB.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(ts, projectId),
   ]);
+  if (effort != null) await env.DB.prepare("UPDATE tasks SET effort_source = 'set' WHERE id = ?").bind(id).run();
+  // Work that has a person and no size gets the size similar finished work says (src/learn.js).
+  if (effort == null && assignee) await quietly('estimate', () => fillEstimate(env, id, capacityFor(env)), null);
   let row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
   if (b.fields && typeof b.fields === 'object') {
     const { stmts } = await fieldStatements(env, user, row, b.fields, ts);
@@ -433,6 +438,8 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
     const who = 'assignee' in b ? cleanEmails(b.assignee ? [b.assignee] : [], env)[0] || null : task.assignee_email;
     if (e !== task.effort && !maySize(map, authority, who, { personal: !!project.is_personal })) throw bad(SIZE_RULE, { code: 'expert_sizes' });
     set.effort = e;
+    // Set by a person (the one doing it, or their manager): it replaces a learned size (src/learn.js).
+    if (e !== task.effort || task.effort_source === 'learned') { set.effort_source = e == null ? null : 'set'; set.effort_basis = null; }
   }
   if ('publish_date' in b) set.publish_date = dateOrNull(b.publish_date, 'Go-live date');
   if ('channel' in b) set.channel = cleanChannel(b.channel);
@@ -505,6 +512,9 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
     return { task: (await hydrate(env, [task]))[0], changed: false, asked: asks.map((a) => ({ kind: a.kind, to: a.to })) };
   }
   await env.DB.batch(stmts);
+  if (set.assignee_email && set.assignee_email !== task.assignee_email && (task.effort == null || task.effort_source === 'learned') && !('effort' in set)) {
+    await quietly('estimate', () => fillEstimate(env, id, capacityFor(env)), null);
+  }
   const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
 
   // History: one entry per meaningful change (moves within a column are not history). A change made by a rule is
