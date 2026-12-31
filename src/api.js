@@ -35,7 +35,9 @@ import { boardData, ensureBoard, placeOnBoard } from './myboard.js';
 import { quietly } from './util.js';
 import { tourGet, tourSave } from './tour.js';
 import { answerAsk, listAsks } from './asks.js';
-import { fitCheck, plate } from './fit.js';
+import { capacityFor, fitCheck, plate } from './fit.js';
+import { estimate, pointsFor } from './learn.js';
+import { taskAccess } from './access.js';
 import { joinable, joinProject, shareCard } from './workflows.js';
 import { chainAbove, inMarketing, lines, under } from './lines.js';
 
@@ -97,6 +99,13 @@ route('GET', 'tasks/:id', async ({ env, user, p }) => {
 route('PATCH', 'tasks/:id', async ({ env, ctx, user, p, request }) => updateTask(env, ctx, user, p.id, await readJson(request)));
 // Ask, don't assign (src/asks.js) and workflows from My board (src/workflows.js).
 route('GET', 'fit', ({ env, user, url }) => fitCheck(env, user, Object.fromEntries(url.searchParams)));
+// What similar finished work says a task takes, for a person (src/learn.js): { days, n, basis, own, points } or null.
+route('GET', 'estimate', async ({ env, user, url }) => {
+  const { task } = await taskAccess(env, user, str(url.searchParams.get('task'), 40), 'view');
+  const who = cleanEmails([url.searchParams.get('who') || ''], env)[0] || task.assignee_email || user.email;
+  const est = await estimate(env, task, who);
+  return { estimate: est ? { ...est, points: pointsFor(est.days, await capacityFor(env)(who)) } : null };
+});
 // A person's plate (src/fit.js): GET /api/plate?email=&effort=&needed=&task=
 route('GET', 'plate', async ({ env, user, url }) => {
   const email = cleanEmails([url.searchParams.get('email') || ''], env)[0];

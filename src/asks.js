@@ -16,7 +16,8 @@ import { isIsoDate } from '../public/js/dates.js';
 import { canDirect, chainAbove, lines, under } from './lines.js';
 import { cleanEmails, newId, nowIso, str } from './util.js';
 import { namesFor } from './people.js';
-import { fit } from './fit.js';
+import { capacityFor, fit } from './fit.js';
+import { estimate, pointsFor } from './learn.js';
 
 export const ASK_STATUSES = ['pending', 'accepted', 'declined', 'passed', 'withdrawn'];
 const OPEN = 'pending';
@@ -161,12 +162,19 @@ export async function answerAsk(env, ctx, user, id, b = {}) {
 
   if (action === 'accept' && answerer) {
     // The expert says how big it is (or their manager, answering for them); the due date follows from their workload.
-    const effort = b.effort == null || b.effort === '' ? null : Number(b.effort);
-    if (effort === null || !Number.isFinite(effort) || effort < 0 || effort > 100) throw bad('Say how big it is: you’re the one doing it, so your size sets its date.', { code: 'size_needed' });
+    // The size: what they say, else what similar finished work says (src/learn.js); asked only without history.
+    let effort = b.effort == null || b.effort === '' ? null : Number(b.effort);
+    let learned = null;
+    if (effort === null) {
+      const est = await estimate(env, task, ask.to_email);
+      if (est) { learned = est; effort = pointsFor(est.days, await capacityFor(env)(ask.to_email)); }
+    }
+    if (effort === null || !Number.isFinite(effort) || effort < 0 || effort > 100) throw bad('There’s no history for work like this yet: say how big it is, and its date follows.', { code: 'size_needed' });
     const plan = await fit(env, ask.to_email, { effort, needed: ask.due_date, exclude: task.id });
     const r = await done('accepted');
     if (!r.meta || r.meta.changes !== 1) throw bad('This request was already answered.');
-    await env.DB.prepare('UPDATE tasks SET effort = ? WHERE id = ?').bind(effort, task.id).run();
+    await env.DB.prepare('UPDATE tasks SET effort = ?, effort_source = ?, effort_basis = ? WHERE id = ?')
+      .bind(effort, learned ? 'learned' : 'set', learned ? `${learned.n} ${learned.basis}: usually about ${learned.days} working days` : null, task.id).run();
     const row = await applyAccepted(env, ask, plan.finish, user.email);
     await logTask(env, user.email, row, 'ask_accepted', { due: plan.finish, needed: ask.due_date, effort, ...forWho });
     await closeEmails(env, ask.task_id, ask.to_email);

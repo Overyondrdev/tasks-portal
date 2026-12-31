@@ -241,6 +241,18 @@ with whoever they like, and never put work on someone outside their reporting li
   accepted request is due on the date their workload gives then (`plan_due`); work given down the line too. **Daily
   workload check** (`riskCheck` in `src/jobs.js`, at most every 6 hours): a task anyone's queue will finish after its
   due date is flagged to their manager (`at_risk`, an ask, once per task and due date; `task_risks`).
+- **Sizes and capacity are learned** (owner, 31 Dec 2026: "we should already know the capacity and the size of the
+  task… learn their speed and workload based on turnaround times… most tasks are repeatable and we can learn from
+  similar and repeat tasks"; `src/learn.js`). Turnaround = working days from Doing (else when it became theirs) to
+  done, finished work of the last 180 days. **Size**: the same Marketing Requests step of the same request type first
+  (repeat work), else tasks with a similar title (shared words ≥ 50 %); the person's own history when they have two or
+  more. The median turnaround becomes points at their pace (days × weekly capacity / 5), stored as `effort_source =
+  'learned'` with `effort_basis` ("3 similar tasks: usually about 2 working days"). Filled when work gets a person
+  (new task, reassignment, request steps), on **I'll take it** (no size asked when there's history) and daily for
+  anything still unsized. A size a person sets (`effort_source = 'set'`) always wins; nobody is asked for a size when
+  there's history. **Capacity**: a manager's setting for the person, else what they really finish in a week (median
+  of the last 8 weeks with work, 4 at least), else the workspace default; the plate says which
+  (`capacity_source`). `GET /api/estimate?task=&who=` shows the estimate.
 - **The expert sizes the work** (owner, 31 Dec 2026, a platform rule: "The expert will determine the effort and time.
   The managers will see the data and then determine if that is correct and therefore adjust the system."): only the
   person doing a task, or someone above them adjusting it, can set its effort (`maySize` in `src/asks.js`; otherwise

@@ -60,7 +60,9 @@ people, the sample workspace and the role tools.
   `src/lines.js`); anyone else is asked for help and says yes, passes it on or says no. Dates come from workload, never
   from people (`src/fit.js`: when each person can really finish; a daily check flags work that will miss its date to
   the person's manager). **The expert sizes the work**: only the person doing a task (or their manager adjusting it)
-  says how big it is; nobody asking for help guesses it. **What's on someone's plate** (Workload, Hand-offs, the ask/assign check): their work in order,
+  says how big it is; nobody asking for help guesses it. **Learned from history** (`src/learn.js`): sizes come from
+  similar and repeat finished work at the person's pace, capacity from what they really finish in a week; people are
+  asked only when there's no history, and a size they set wins. **What's on someone's plate** (Workload, Hand-offs, the ask/assign check): their work in order,
   when each will really be done and why the date matters. `/handoffs` lists what's asked of you, what you asked and (managers) what's asked of your team. **Ask for
   help** on a My board card turns it into an open workflow you run; anyone can join, you can remove (`src/workflows.js`).
 - **Roles** (docs/SPEC.md "Roles"): app owner/admin; workspace owner/admin/member/guest; project admin/member/viewer;

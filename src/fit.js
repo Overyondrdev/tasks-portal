@@ -13,6 +13,7 @@ import { chainAbove, inMarketing, lines } from './lines.js';
 import { notifyTask } from './inbox.js';
 import { getSetting } from './integrations/requests.js';
 import { addDays, todayIn } from '../public/js/dates.js';
+import { fillEstimate, learnedCapacity } from './learn.js';
 import { nowIso, quietly } from './util.js';
 
 export const ZONE = 'America/New_York';
@@ -26,12 +27,20 @@ async function openWork(env, email) {
 }
 
 /** Their weekly capacity in points: the marketing workspace's setting for them, else its default. */
-async function capacityOf(env, email) {
+/**
+ * Their weekly capacity in points and where it comes from: a manager's setting for them (Workload) first, else what
+ * they really finish in a week (src/learn.js, the last 8 weeks), else the workspace default.
+ */
+export async function capacityInfo(env, email) {
   const ws = await getSetting(env, 'requests_workspace_id').catch(() => null);
-  if (!ws) return DEFAULT_CAPACITY;
-  const c = await capacity(env, ws);
-  return Number(c.people[email]) || c.default || DEFAULT_CAPACITY;
+  const c = ws ? await capacity(env, ws) : { default: DEFAULT_CAPACITY, people: {} };
+  if (Number(c.people[email])) return { points: Number(c.people[email]), source: 'set' };
+  const learned = await learnedCapacity(env, email).catch(() => null);
+  if (learned) return { points: learned, source: 'learned' };
+  return { points: c.default || DEFAULT_CAPACITY, source: 'default' };
 }
+async function capacityOf(env, email) { return (await capacityInfo(env, email)).points; }
+export const capacityFor = (env) => (email) => capacityOf(env, email);
 
 /** When can `email` finish `effort` points of new work needed by `needed`? { email, finish, fits }. */
 export async function fit(env, email, { effort = null, needed = null, exclude = null } = {}) {
@@ -69,7 +78,16 @@ export async function fitCheck(env, user, q) {
  * Daily: walk each marketing person's queue; a task that will finish after its due date is flagged to their manager
  * (once per task and due date), so the work is moved or handed on before it's late.
  */
+/** Daily: give every unsized open task its learned size (src/learn.js), so the dates use it. */
+export async function fillEstimates(env) {
+  const { results } = await env.DB.prepare('SELECT id FROM tasks WHERE effort IS NULL AND assignee_email IS NOT NULL AND completed_at IS NULL AND trashed_at IS NULL LIMIT 500').all();
+  let n = 0;
+  for (const r of results) if (await quietly('estimate', () => fillEstimate(env, r.id, capacityFor(env)), null)) n++;
+  return n;
+}
+
 export async function workloadRisks(env, ctx) {
+  await quietly('fill estimates', () => fillEstimates(env), 0);
   const map = await lines(env, null);
   let flagged = 0;
   for (const [email] of map) if (inMarketing(map, email)) flagged += await risksFor(env, ctx, email, map);
@@ -146,7 +164,7 @@ async function sizeHistory(env, email) {
 
 export async function plate(env, user, email, q = {}) {
   const map = await lines(env, user);
-  const { results } = await env.DB.prepare(`SELECT t.id, t.title, t.due_date, t.effort, t.priority, t.publish_date, t.project_id, t.status,
+  const { results } = await env.DB.prepare(`SELECT t.id, t.title, t.due_date, t.effort, t.effort_source, t.effort_basis, t.priority, t.publish_date, t.project_id, t.status,
       p.name AS project_name, p.due_date AS project_due, p.privacy, p.is_personal
     FROM tasks t JOIN projects p ON p.id = t.project_id
     WHERE t.assignee_email = ? AND t.completed_at IS NULL AND t.trashed_at IS NULL AND p.trashed_at IS NULL AND p.archived_at IS NULL AND p.is_template = 0`).bind(email).all();
@@ -163,7 +181,8 @@ export async function plate(env, user, email, q = {}) {
     const { results: l } = await env.DB.prepare(`SELECT project_id, request_ref, type_name, requester, due_date FROM request_links WHERE project_id IN (${pids.map(() => '?').join(',')})`).bind(...pids).all();
     for (const r of l) links.set(r.project_id, { ...r, requester_name: map.get(r.requester)?.name || null });
   }
-  const cap = await capacityOf(env, email);
+  const capInfo = await capacityInfo(env, email);
+  const cap = capInfo.points;
   const queue = schedule(results, { today: today(), capacity: cap, isWorkingDay });
   const byId = new Map(results.map((r) => [r.id, r]));
   const mine = email === user.email;
@@ -171,7 +190,8 @@ export async function plate(env, user, email, q = {}) {
     const t = byId.get(x.id);
     const open = mine || (seen.has(t.project_id) && !t.is_personal);
     return open
-      ? { id: t.id, title: t.title, project_id: t.project_id, project_name: t.is_personal ? 'My board' : t.project_name, due_date: x.due_date, finish: x.finish, late: x.late, points: x.points, status: t.status, why: whyOf(t, links, waiting) }
+      ? { id: t.id, title: t.title, project_id: t.project_id, project_name: t.is_personal ? 'My board' : t.project_name, due_date: x.due_date, finish: x.finish, late: x.late, points: x.points, status: t.status, why: whyOf(t, links, waiting),
+        size: t.effort == null ? 'unsized' : t.effort_source === 'learned' ? 'learned' : 'set', size_basis: t.effort_source === 'learned' ? t.effort_basis : null }
       : { id: null, title: t.is_personal ? 'Their own to-do' : 'Private work', project_name: null, due_date: x.due_date, finish: x.finish, late: x.late, points: x.points, why: [] };
   });
   const total = items.reduce((n, i) => n + i.points, 0);
@@ -190,7 +210,7 @@ export async function plate(env, user, email, q = {}) {
   return {
     history,
     person: { email, name: map.get(email)?.name || null, manager, manager_name: manager ? map.get(manager)?.name || null : null },
-    capacity: cap, total_points: total, weeks_of_work: Math.round((total / cap) * 10) / 10,
+    capacity: cap, capacity_source: capInfo.source, total_points: total, weeks_of_work: Math.round((total / cap) * 10) / 10,
     late: items.filter((i) => i.late).length, items, landing,
   };
 }

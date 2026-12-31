@@ -72,17 +72,28 @@ export async function runAsk(btn, ask) {
     });
   });
   if (action === 'accept') {
-    // You're the expert: you say how big it is, and its date follows from your workload (never the asker's guess).
+    // The size comes from similar finished work (src/learn.js) when there is any; you can change it if this one is
+    // different. Asked only when there's no history. Its date follows from your workload.
     const onBehalf = ask.to !== state.me.email;
-    const v = await form(onBehalf ? `Take it on for ${nameOf(ask.to).split(' ')[0]}` : 'Take it on', html`<div class="field"><label for="ask-size">How big is it?</label>
-      <select id="ask-size" name="effort" class="input" required><option value="">Choose a size</option>${SIZES.map(([val, l]) => html`<option value="${val}">${l}</option>`)}</select></div>
-      <p class="hint" data-due-preview>${onBehalf ? 'You know their work: size it for them.' : 'You’re the one doing it, so your size sets its date.'}</p>`, 'I’ll take it', async (el) => {
-      el.querySelector('#ask-size').addEventListener('change', async (e) => {
-        const p = await loadPlate(ask.to, { task: ask.task ? ask.task.id : null, effort: e.target.value, needed: ask.due_date });
+    const taskId = ask.task ? ask.task.id : ask.task_id;
+    const est = taskId ? (await api(`estimate?task=${encodeURIComponent(taskId)}&who=${encodeURIComponent(ask.to)}`).catch(() => ({}))).estimate : null;
+    const near = (p) => SIZES.reduce((best, [v]) => (Math.abs(Number(v) - p) < Math.abs(Number(best) - p) ? v : best), SIZES[0][0]);
+    const v = await form(onBehalf ? `Take it on for ${nameOf(ask.to).split(' ')[0]}` : 'Take it on', html`${est ? html`<p class="fit-line ok">${icon('pulse', 14)} From ${est.own ? `${onBehalf ? 'their' : 'your'} own ` : ''}${est.n} ${est.basis}: usually about <b>${est.days} working ${est.days === 1 ? 'day' : 'days'}</b>.</p>` : ''}
+      <div class="field"><label for="ask-size">How big is it?</label>
+      <select id="ask-size" name="effort" class="input" ${est ? '' : raw('required')}>${est ? '' : html`<option value="">Choose a size</option>`}${SIZES.map(([val, l]) => html`<option value="${val}" ${est && near(est.points) === val ? raw('selected') : ''}>${l}</option>`)}</select>
+      <p class="hint">${est ? 'Change it only if this one is different.' : 'There’s no history for work like this yet, so say how big it is.'}</p></div>
+      <p class="hint" data-due-preview></p>`, 'I’ll take it', async (el) => {
+      const preview = async (val) => {
+        const p = await loadPlate(ask.to, { task: taskId, effort: val, needed: ask.due_date });
         if (p && p.landing) render(el.querySelector('[data-due-preview]'), html`Due <b>${fmtDate(p.landing.finish)}</b> from ${onBehalf ? 'their' : 'your'} workload${ask.due_date && p.landing.finish > ask.due_date ? html`, after the ${fmtDate(ask.due_date)} needed: ${onBehalf ? 'their' : 'your'} manager will see it` : ''}.`);
-      });
+      };
+      const sel = el.querySelector('#ask-size');
+      sel.addEventListener('change', (e) => preview(e.target.value));
+      if (sel.value) preview(sel.value);
     });
-    return v && v.effort ? send({ effort: Number(v.effort) }, (r) => `It’s yours, due ${fmtDate(r.due_date)} from your workload.${r.late ? ' That’s after the date needed: your manager will see it.' : ''}`) : false;
+    if (!v) return false;
+    const changed = !est || (v.effort && v.effort !== near(est.points));
+    return send(changed && v.effort ? { effort: Number(v.effort) } : {}, (r) => `It’s yours, due ${fmtDate(r.due_date)} from your workload.${r.late ? ' That’s after the date needed: your manager will see it.' : ''}`);
   }
   if (action === 'pass') {
     const v = await form('Pass the baton', html`<div class="field"><label for="ask-to">Who’s better placed?</label>
@@ -125,13 +136,14 @@ export function plateView(p, { compact = false } = {}) {
   const items = compact ? folded.slice(0, 6) : folded;
   const nice = (w) => w.replace(/\d{4}-\d{2}-\d{2}/g, (d) => fmtDate(d));
   const sum = p.items.length
-    ? `${p.items.length} open ${p.items.length === 1 ? 'task' : 'tasks'}, about ${p.weeks_of_work} ${p.weeks_of_work === 1 ? 'week' : 'weeks'} of work at ${p.capacity} points a week${p.late ? `; ${p.late} won’t make ${p.late === 1 ? 'its date' : 'their dates'}` : ''}.`
+    ? `${p.items.length} open ${p.items.length === 1 ? 'task' : 'tasks'}, about ${p.weeks_of_work} ${p.weeks_of_work === 1 ? 'week' : 'weeks'} of work at ${p.capacity} points a week (${p.capacity_source === 'learned' ? 'what they really finish, last 8 weeks' : p.capacity_source === 'set' ? 'set by their manager' : 'the team default until there’s history'})${p.late ? `; ${p.late} won’t make ${p.late === 1 ? 'its date' : 'their dates'}` : ''}.`
     : 'Nothing open right now.';
   return html`<div class="plate"><p class="plate-sum"><b>On ${who.split(' ')[0]}’s plate:</b> ${sum}</p>
     ${items.length ? html`<ol class="plate-list">${items.map((i) => html`<li class="${i.late ? 'is-late' : ''}">
       <span class="pl-main">${i.id ? html`<button type="button" class="linkish pl-title" data-open="${i.id}">${i.title}</button>` : html`<span class="pl-title muted">${i.title}${i.n > 1 ? ` (${i.n})` : ''}</span>`}
         ${i.project_name ? html`<span class="pl-proj">${i.project_name}</span>` : ''}
-        ${i.why.length ? html`<span class="pl-why">${i.why.map(nice).join(' · ')}</span>` : ''}</span>
+        ${i.why.length ? html`<span class="pl-why">${i.why.map(nice).join(' · ')}</span>` : ''}
+        ${i.size === 'learned' ? html`<span class="pl-proj" title="${i.size_basis || ''}">Size learned: ${i.size_basis || 'from similar tasks'}</span>` : i.size === 'unsized' ? html`<span class="pl-proj">Not sized yet (no similar work to learn from)</span>` : ''}</span>
       <span class="pl-dates">${i.due_date ? html`<span>Due ${fmtDate(i.due_date)}</span>` : html`<span class="muted">No date</span>`}
         <span class="${i.late ? 'pl-late' : 'pl-ok'}">done by ${fmtDate(i.finish)}${i.late ? ' (late)' : ''}</span></span></li>`)}</ol>` : ''}
     ${compact && folded.length > items.length ? html`<p class="hint">and ${folded.length - items.length} more.</p>` : ''}
