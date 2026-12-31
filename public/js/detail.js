@@ -15,7 +15,7 @@ import { ruleName } from './rules.js';
 
 const LINK_LABEL = { request: 'Marketing request', asset: 'Asset', asset_review: 'Asset review', feedback: 'Feedback' };
 import { assetsSlot, mountTaskAssets, reviewActivity } from './integrations.js';
-import { askForHelpDialog, canGive, handoffBlock, myLines, runAsk } from './handoffs.js';
+import { askForHelpDialog, canGive, fitDialog, handoffBlock, myLines, runAsk } from './handoffs.js';
 
 let pane = null;
 let scrim = null; // the backdrop when a task opens as a dialog (My work)
@@ -152,8 +152,8 @@ export function closeTask({ silent = false } = {}) {
 }
 
 const canEdit = () => d && ['edit', 'manage'].includes(d.project.level) && !d.task.trashed_at;
-/** Work someone above me gave me: I can't move its date myself, I ask (src/asks.js askForDate). */
-const givenToMe = (t) => !mineOnly() && t.assignee === state.me.email && t.due_date && !t.completed_at && lines.above.length > 0;
+/** Someone else's work outside my line: its dates come from their workload (src/fit.js), so I can't change them. */
+const datesLocked = (t) => !mineOnly() && t.assignee && t.assignee !== state.me.email && !lines.under.includes(t.assignee);
 /** A task on My board (or an older personal list): always yours, so no assignee, comments, followers or dependencies. */
 const mineOnly = () => d && d.project.is_personal;
 const BOARD_HIDES = ['effort', 'live', 'channel', 'deps', 'follow'];
@@ -222,9 +222,9 @@ function draw({ focusTitle = false, keep = true } = {}) {
         <input id="d-assignee" class="input bare" type="email" data-people data-pick="assignee" placeholder="${t.assignee ? nameOf(t.assignee) : 'Pick someone'}" value="" autocomplete="off" aria-describedby="d-assignee-now" />
         <span id="d-assignee-now" class="sr">${t.assignee ? `Assigned to ${nameOf(t.assignee)}` : 'No one'}</span>
         ${!t.assignee ? html`<button type="button" class="chip-btn" data-assign-me>Me</button>` : html`<button type="button" class="icon-btn xs" data-unassign aria-label="Remove the assignee">${icon('x', 14)}</button>`}</div>` : html`${t.assignee ? avatar(t.assignee, { size: 'sm' }) : ''}<span>${t.assignee ? nameOf(t.assignee) : 'No one'}</span>`)}
-      ${prop('Due date', 'd-due', edit ? html`<input id="d-due" class="input date bare${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}${t.due_date ? '' : ' no-date'}" type="date" data-field="due_date" value="${t.due_date || ''}" />
+      ${prop('Due date', 'd-due', edit && !datesLocked(t) ? html`<input id="d-due" class="input date bare${t.due_date && t.due_date < td && !t.completed_at ? ' overdue' : ''}${t.due_date ? '' : ' no-date'}" type="date" data-field="due_date" value="${t.due_date || ''}" />
         ${t.due_date ? '' : html`<button type="button" class="chip-btn" data-due="0">Today</button><button type="button" class="chip-btn" data-due="1">Tomorrow</button>`}
-        ${givenToMe(t) ? html`<button type="button" class="chip-btn" data-ask-date>Can’t make it?</button>` : ''}` : html`${dueChip(t, { empty: true })}${givenToMe(t) ? html`<button type="button" class="chip-btn" data-ask-date>Can’t make it?</button>` : ''}`)}
+` : html`${dueChip(t, { empty: true })}${datesLocked(t) && t.due_date ? html`<span class="hint">From ${nameOf(t.assignee).split(' ')[0]}’s workload</span>` : ''}`)}
       ${prop('Priority', 'd-priority', edit ? html`<select id="d-priority" class="input sel bare pr-${t.priority}" data-field="priority">${PRIORITIES.map((p) => html`<option value="${p}" ${t.priority === p ? raw('selected') : ''}>${PRIORITY_LABEL[p]}</option>`)}</select>` : PRIORITY_LABEL[t.priority])}
       ${!t.parent_id && (ctxProject.sections.length > 1 || (mine && ctxProject.sections.length)) ? prop(mine ? 'Column' : 'Section', 'd-section', edit ? html`<select id="d-section" class="input sel bare" data-field="section_id">${ctxProject.sections.map((s) => html`<option value="${s.id}" ${t.section_id === s.id ? raw('selected') : ''}>${s.name}</option>`)}</select>` : (ctxProject.sections.find((s) => s.id === t.section_id) || {}).name || '—') : ''}
       ${opt.start ? prop('Start date', 'd-start', edit ? html`<input id="d-start" class="input date bare" type="date" data-field="start_date" value="${t.start_date || ''}" ${t.due_date ? raw(`max="${t.due_date}"`) : ''} />` : t.start_date || '—') : ''}
@@ -378,14 +378,20 @@ function moveToProjectDialog() {
 async function save(patch, { reload = false } = {}) {
   const t = d.task;
   const before = JSON.parse(JSON.stringify(t));
-  // Someone outside my reporting line: they're asked, not assigned (src/asks.js), so nothing changes until they say yes.
-  const asking = ('assignee' in patch && patch.assignee && !(await canGive(patch.assignee)))
-    || (('due_date' in patch || 'start_date' in patch) && t.assignee && !(await canGive(t.assignee)));
-  if (asking) {
+  // Work going to someone else: how big it is and when it's needed, then the system shows when they can really finish
+  // (src/fit.js). Outside my line they're asked (nothing is theirs until they say yes); under me it's theirs, due on the
+  // date their workload gives. Nobody picks the date.
+  if ('assignee' in patch && patch.assignee && patch.assignee !== state.me.email && !patch.effort_set) {
+    const asking = !(await canGive(patch.assignee));
+    const v = await fitDialog({ task: t, to: patch.assignee, mode: asking ? 'ask' : 'assign' });
+    if (!v) { draw(); return null; }
+    const ask = !(await canGive(v.to));
+    const body = ask ? { assignee: v.to, effort: v.effort, due_date: v.needed, ask_note: v.note } : { assignee: v.to, effort: v.effort, due_date: v.finish || v.needed };
     try {
-      const r = await api(`tasks/${t.id}`, { method: 'PATCH', body: patch, headers: { 'x-quiet-ask': '1' } });
-      for (const a of r.asked || []) toast(a.kind === 'task' ? `Asked ${nameOf(a.to)} for help. It’s theirs once they say yes.` : `Sent to ${nameOf(a.to)}: the date changes if they agree.`);
-      if (!(r.asked || []).length && r.task) changed('task', r.task);
+      const r = await api(`tasks/${t.id}`, { method: 'PATCH', body, headers: { 'x-quiet-ask': '1' } });
+      if ((r.asked || []).length) toast(`Asked ${nameOf(v.to)} for help. It’s theirs once they say yes.`);
+      else toast(`${nameOf(v.to)} has it, due ${v.finish || v.needed || 'when their work allows'}.`);
+      if (r.task) changed('task', r.task);
       await refresh();
     } catch (e) { toast(e.message, { error: true }); draw(); }
     return null;
@@ -407,25 +413,6 @@ async function save(patch, { reload = false } = {}) {
     return null;
   }
 }
-/** "Can't make it?": ask whoever gave me this task for another due date. */
-function askNewDate() {
-  const t = d.task;
-  const { el, close } = dialog({ title: 'Ask for another date', body: html`<form class="ask-form"><p class="hint">Work given to you can’t be turned down, but you can ask for more time.</p>
-    <div class="field"><label for="nd-due">A date you can make</label><input id="nd-due" class="input" type="date" required min="${today()}" value="${t.due_date || ''}" /></div>
-    <div class="field"><label for="nd-note">Why (optional)</label><input id="nd-note" class="input" maxlength="300" placeholder="e.g. Waiting on the printer’s proof" /></div>
-    <div class="dlg-foot"><button type="button" class="btn" data-no>Cancel</button><button class="btn primary">Ask</button></div></form>` });
-  el.querySelector('[data-no]').addEventListener('click', close);
-  el.querySelector('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api(`tasks/${t.id}/ask-date`, { method: 'POST', body: { due_date: el.querySelector('#nd-due').value, note: el.querySelector('#nd-note').value } });
-      close();
-      toast(`Asked ${nameOf(r.to)}. The date changes if they agree.`);
-      await refresh();
-    } catch (err) { toast(err.message, { error: true }); }
-  });
-}
-
 async function refresh() {
   if (!d) return;
   const id = d.task.id;
@@ -501,7 +488,6 @@ async function onClick(e) {
     if (a && (await runAsk(askBtn, a))) await refresh();
     return;
   }
-  if (b('[data-ask-date]')) return askNewDate();
   if (b('[data-assign-me]')) return save({ assignee: state.me.email });
   if (b('[data-unassign]')) return save({ assignee: null });
   const due = b('[data-due]');

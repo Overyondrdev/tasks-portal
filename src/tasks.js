@@ -395,11 +395,9 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
   if (('due_date' in b || 'start_date' in b) && !authority.exempt) {
     const who = 'assignee' in b ? cleanEmails(b.assignee ? [b.assignee] : [], env)[0] || null : task.assignee_email;
     if (who && who !== authority.email && !canDirect(map, authority.email, who)) {
-      // Someone else's task: your date is a request to them (the start date is theirs to plan).
-      if ('due_date' in b && dateOrNull(b.due_date, 'Due date') !== task.due_date && b.due_date) asks.push({ kind: 'date', to: who, due: dateOrNull(b.due_date, 'Due date') });
-      b = { ...b };
-      delete b.due_date;
-      delete b.start_date;
+      // Someone else's work: its dates come from their workload (src/fit.js), not from anyone's call (owner, 31 Dec 2026).
+      const changes = ('due_date' in b && dateOrNull(b.due_date, 'Due date') !== task.due_date) || ('start_date' in b && dateOrNull(b.start_date, 'Start date') !== task.start_date);
+      if (changes) throw bad('Dates on someone else’s work come from their workload. If it has to move, their manager can rebalance it.', { code: 'dates_by_workload' });
     }
   }
   // The asker changing their wished-for date on a request still waiting: the request changes, not the task.

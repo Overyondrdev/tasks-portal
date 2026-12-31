@@ -10,7 +10,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
 import { TOUR_TABLE } from './tour.js';
-export const SCHEMA_VERSION = 12; // 12: people_lines, task_asks, project_removed (31 Dec 2026: ask, don't assign) // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026); 11: task_escalations, request_step_tasks (28 Dec 2026; 9 and 10 were used on staging first)
+export const SCHEMA_VERSION = 13; // 12: people_lines, task_asks, project_removed (31 Dec 2026: hand-offs; staging first); 13: task_risks, task_asks.plan_due (dates from workload) // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026); 11: task_escalations, request_step_tasks (28 Dec 2026; 9 and 10 were used on staging first)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -310,9 +310,9 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS task_escalations (task_id TEXT PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL, sent_at TEXT)`,
   // Ask, don't assign (owner, 31 Dec 2026; src/lines.js, src/asks.js). Reporting lines as Marketing Requests last told us.
   `CREATE TABLE IF NOT EXISTS people_lines (email TEXT PRIMARY KEY, name TEXT, manager TEXT, department TEXT, marketing TEXT, refreshed_at TEXT NOT NULL)`,
-  // A request to someone outside your reporting line: take this task (kind 'task') or this date (kind 'date'). Nothing
-  // is theirs until they accept. status: pending | accepted | declined | passed | withdrawn. counter_due: a date the
-  // person suggested back (then the asker decides). Kept, never deleted.
+  // A request to someone outside your reporting line to take a task (kind 'task'). Nothing is theirs until they accept.
+  // due_date: when the asker needs it; plan_due (ADDED_COLUMNS, 13): when the person can really finish it (src/fit.js,
+  // their workload), the date it gets when accepted. status: pending | accepted | declined | passed | withdrawn. Kept, never deleted.
   `CREATE TABLE IF NOT EXISTS task_asks (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,
@@ -322,7 +322,6 @@ export const SCHEMA = [
     due_date TEXT,
     note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'pending',
-    counter_due TEXT,
     reason TEXT,
     answered_by TEXT,
     passed_from TEXT,
@@ -331,6 +330,8 @@ export const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS task_asks_to ON task_asks (to_email, status)`,
   `CREATE INDEX IF NOT EXISTS task_asks_task ON task_asks (task_id, status)`,
+  // A task the daily workload check found will miss its due date (src/fit.js workloadRisks): flagged once per due date.
+  `CREATE TABLE IF NOT EXISTS task_risks (task_id TEXT NOT NULL, due_date TEXT NOT NULL, finish TEXT NOT NULL, flagged_at TEXT NOT NULL, PRIMARY KEY (task_id, due_date))`,
   // An open workflow's owner removed this person: they can't see or rejoin it unless invited again.
   `CREATE TABLE IF NOT EXISTS project_removed (project_id TEXT NOT NULL, email TEXT NOT NULL, removed_by TEXT NOT NULL, removed_at TEXT NOT NULL, PRIMARY KEY (project_id, email))`,
   // Which task each request step became (src/integrations/requests.js addSteps), so a retry adds only what's missing.
@@ -385,6 +386,8 @@ export const ADDED_COLUMNS = [
   ['request_links', 'request_state', 'TEXT'],
   ['request_links', 'request_state_at', 'TEXT'],
   ['request_links', 'request_archived_at', 'TEXT'],
+  // 13 (31 Dec 2026): when the person asked can really finish (src/fit.js); staging's version-12 table had none.
+  ['task_asks', 'plan_due', 'TEXT'],
 ]
 
 async function addMissingColumns(db) {

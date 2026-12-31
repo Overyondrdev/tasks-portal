@@ -57,8 +57,9 @@ people, the sample workspace and the role tools.
   sign-in, API → 401. No Cloudflare Access. `workers_dev` and `preview_urls` are false.
 - **Hand-offs** (docs/SPEC.md "Hand-offs"; owner, 31 Dec 2026: "hand off the baton and ask for help when needed"): work
   and dates only for people under you in your reporting line (`src/asks.js`; lines from Marketing Requests' `/api/team`,
-  `src/lines.js`); anyone else is asked for help and says yes with their own date, suggests a date, passes it on or
-  says no. `/handoffs` lists what's asked of you, what you asked and (managers) what's asked of your team. **Ask for
+  `src/lines.js`); anyone else is asked for help and says yes, passes it on or says no. Dates come from workload, never
+  from people (`src/fit.js`: when each person can really finish; who has room; a daily check flags work that will miss
+  its date to the person's manager). `/handoffs` lists what's asked of you, what you asked and (managers) what's asked of your team. **Ask for
   help** on a My board card turns it into an open workflow you run; anyone can join, you can remove (`src/workflows.js`).
 - **Roles** (docs/SPEC.md "Roles"): app owner/admin; workspace owner/admin/member/guest; project admin/member/viewer;
   private projects; **My board**, each person's own private board (only its owner can open it: not admins, not app

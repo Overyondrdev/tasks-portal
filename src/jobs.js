@@ -17,6 +17,7 @@ import { prefsFor } from './prefs.js';
 import { askReminders, easternDate, emailKindOf, inSlot, sendPendingEmails, unsubscribeHeaders } from './emailrule.js';
 import { addDays, dueLabel, todayIn } from '../public/js/dates.js';
 import { nowIso, quietly } from './util.js';
+import { workloadRisks } from './fit.js';
 import { isWorkingDay } from './holidays.js';
 
 const EVERY_MS = 5 * 60000;
@@ -44,6 +45,7 @@ export async function runJobs(env, ctx, now = new Date()) {
   const out = {};
   out.alerts = await quietly('alerts', () => dueAlerts(env, ctx, now), 0);
   out.escalations = await quietly('escalations', () => leadEscalations(env, ctx, now), 0);
+  out.risks = await quietly('workload risks', () => riskCheck(env, ctx, now), 0);
   out.emails = await quietly('emails', () => sendPendingEmails(env, now), 0);
   out.reminders = await quietly('reminders', () => askReminders(env, ctx, now), 0);
   out.digests = await quietly('digest', () => digests(env, now), 0);
@@ -66,6 +68,14 @@ const workingDaysAfter = (from, to) => {
 };
 
 /** A request step LEAD_ESCALATION_DAYS working days late and still open: its team's lead gets it in their Inbox, once. */
+/** The daily workload check (src/fit.js): at most every 6 hours, so a manager hears before work is late. */
+export async function riskCheck(env, ctx, now = new Date()) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'risks_at'").first().catch(() => null);
+  if (row && now.getTime() - Date.parse(row.value) < 6 * 3600_000) return 0;
+  await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('risks_at', ?, 'jobs', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(now.toISOString(), now.toISOString()).run();
+  return workloadRisks(env, ctx);
+}
+
 export async function leadEscalations(env, ctx, now = new Date()) {
   const today = todayIn('America/New_York', now);
   const { results } = await env.DB.prepare(`SELECT t.*, e.email AS lead FROM task_escalations e JOIN tasks t ON t.id = e.task_id JOIN projects p ON p.id = t.project_id
@@ -168,4 +178,4 @@ export async function digests(env, now = new Date()) {
 
 const SUMMARY_LINE = { assigned: 'Assigned to you', mentioned: 'You were mentioned', comment: 'New reply', due_soon: 'Due soon', overdue: 'Overdue', unblocked: 'Ready to start',
   completed: 'Done', status_due: 'Status update due', request_delivered: 'Request delivered', review_request: 'Review it', changes_requested: 'Changes requested',
-  ask_overdue: 'Still waiting for you', ask_unanswered: 'Your ask is unanswered', assign_request: 'Asked to assign it', task_request: 'Asked to take it', date_request: 'New date asked', ask_counter: 'Another date suggested', ask_answered: 'Request answered', joined: 'Joined your workflow', dates_moved: 'Dates moved', blocker_moved: 'Check its dates' };
+  ask_overdue: 'Still waiting for you', ask_unanswered: 'Your ask is unanswered', assign_request: 'Asked to assign it', task_request: 'Asked for help', at_risk: 'Won’t make its date', ask_answered: 'Request answered', joined: 'Joined your workflow', dates_moved: 'Dates moved', blocker_moved: 'Check its dates' };

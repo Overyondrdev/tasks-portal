@@ -1,11 +1,11 @@
 // Ask, don't assign (owner, 31 Dec 2026): "individuals can't be mandating work for people that aren't under them. If
 // someone is a direct report then they can mandate work, other than that, it's a request."
 //
-//   You may give work and dates to anyone under you in your reporting line (skip levels too; src/lines.js). For anyone
-//   else, "Assign" sends a request (task_asks, kind 'task'): nothing is theirs until they accept, with the date they
-//   agree. A new date on someone else's task is a date request (kind 'date'). The person can accept, suggest another
-//   date (then the asker decides), pass it on, or decline with a reason. Work given by someone above you is never a
-//   request, so it can't be declined: "Can't make this date" sends a date request back up instead.
+//   You may give work to anyone under you in your reporting line (skip levels too; src/lines.js). For anyone else,
+//   "Assign" sends a request (task_asks, kind 'task'): nothing is theirs until they accept. Dates are never someone's
+//   call (owner, 31 Dec 2026: "dates should be based on time and workload"): the asker says when they need it, the
+//   system works out when the person can really finish (src/fit.js), and that is the due date once they accept. The
+//   person can accept, pass it on, or decline with a reason. Work given by someone above you can't be declined.
 //   Their managers see these on the Requests page (My team) and can answer for them.
 //   Marketing Requests' steps, the Asset Library and staging's sample data assign directly (an approved request is the
 //   go-ahead); automations act for the project's owner.
@@ -16,6 +16,7 @@ import { isIsoDate } from '../public/js/dates.js';
 import { canDirect, chainAbove, lines, under } from './lines.js';
 import { cleanEmails, newId, nowIso, str } from './util.js';
 import { namesFor } from './people.js';
+import { fit } from './fit.js';
 
 export const ASK_STATUSES = ['pending', 'accepted', 'declined', 'passed', 'withdrawn'];
 const OPEN = 'pending';
@@ -57,26 +58,27 @@ export async function openAsk(env, taskId, kind) {
 }
 
 /**
- * Send a request. kind 'task': take this task (by `due`, the date the asker would like). kind 'date': move this task's
- * due date to `due`. One open request of a kind per task: a new one replaces the earlier (withdrawn).
+ * Send a request to take this task. `due`: when the asker needs it; the person's workload gives the real date
+ * (plan_due). One open request per task: a new one replaces the earlier (withdrawn).
  */
 export async function createAsk(env, ctx, { from, task, project, kind, to, due = null, note = '', passedFrom = null }) {
-  if (!['task', 'date'].includes(kind)) throw bad('Unknown request.');
+  if (kind !== 'task') throw bad('Unknown request.');
   if (!to || to === from) throw bad('Pick someone else to ask.');
   if (due && !isIsoDate(due)) throw bad('Pick a date like 2027-01-15.');
-  if (kind === 'date' && !due) throw bad('Pick the date you’d like.');
+  // When they can really finish it, from their workload (not anyone's guess).
+  const plan = await fit(env, to, { effort: task.effort, needed: due, exclude: task.id });
   const ts = nowIso();
   const prev = await openAsk(env, task.id, kind);
   const id = newId();
   await env.DB.batch([
     ...(prev ? [env.DB.prepare("UPDATE task_asks SET status = 'withdrawn', answered_at = ?, answered_by = ? WHERE id = ?").bind(ts, from, prev.id)] : []),
-    env.DB.prepare(`INSERT INTO task_asks (id, task_id, kind, from_email, to_email, due_date, note, status, passed_from, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).bind(id, task.id, kind, from, to, due, str(note, 1000), passedFrom, ts),
+    env.DB.prepare(`INSERT INTO task_asks (id, task_id, kind, from_email, to_email, due_date, plan_due, note, status, passed_from, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).bind(id, task.id, kind, from, to, due, plan.finish, str(note, 1000), passedFrom, ts),
   ]);
   if (prev) await closeEmails(env, task.id, prev.to_email);
   await letSee(env, project, to, from);
-  await logTask(env, from, task, kind === 'task' ? 'asked' : 'date_asked', { to, due });
-  await notifyTask(env, ctx, { task, kind: kind === 'task' ? 'task_request' : 'date_request', actor: from, asker: from, recipients: [to], snippet: note || task.title });
+  await logTask(env, from, task, 'asked', { to, due, plan: plan.finish });
+  await notifyTask(env, ctx, { task, kind: 'task_request', actor: from, asker: from, recipients: [to], snippet: note || task.title });
   return id;
 }
 
@@ -91,7 +93,7 @@ async function logTask(env, actor, task, action, detail) {
 async function closeEmails(env, taskId, recipient) {
   try {
     await env.DB.prepare(`UPDATE email_queue SET resolved_at = ? WHERE task_id = ? AND recipient = ? AND kind = 'ask'
-      AND event IN ('task_request', 'date_request', 'ask_counter') AND resolved_at IS NULL`).bind(nowIso(), taskId, recipient).run();
+      AND event IN ('task_request') AND resolved_at IS NULL`).bind(nowIso(), taskId, recipient).run();
   } catch { /* the queue may not have the row */ }
 }
 
@@ -105,22 +107,16 @@ async function applyAccepted(env, ask, due, by) {
   const ts = nowIso();
   const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(ask.task_id).first();
   if (!task || task.trashed_at) throw notFound('That task is gone.');
-  if (ask.kind === 'task') {
-    await env.DB.batch([
-      env.DB.prepare('UPDATE tasks SET assignee_email = ?, due_date = COALESCE(?, due_date), updated_at = ?, updated_by = ? WHERE id = ?').bind(ask.to_email, due, ts, by, task.id),
-      env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(task.id, ask.to_email, by, ts),
-    ]);
-  } else {
-    await env.DB.prepare('UPDATE tasks SET due_date = ?, updated_at = ?, updated_by = ? WHERE id = ?').bind(due, ts, by, task.id).run();
-  }
+  await env.DB.batch([
+    env.DB.prepare('UPDATE tasks SET assignee_email = ?, due_date = COALESCE(?, due_date), updated_at = ?, updated_by = ? WHERE id = ?').bind(ask.to_email, due, ts, by, task.id),
+    env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(task.id, ask.to_email, by, ts),
+  ]);
   return env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(task.id).first();
 }
 
 /**
  * Answer a request. action:
- *   accept   (the person, or someone above them)  optional due_date (their own date; default the one asked for)
- *   suggest  (the person, or someone above them)  due_date: a date they can do; then the asker decides
- *   take     (the asker)                          accept the suggested date
+ *   accept   (the person, or someone above them)  due on the date their workload gives (src/fit.js), worked out now
  *   decline  (the person, or someone above them)  reason required
  *   pass     (the person, or someone above them)  to: someone better placed (a request from the original asker,
  *                                                  or straight to them when the one passing manages them)
@@ -144,40 +140,22 @@ export async function answerAsk(env, ctx, user, id, b = {}) {
   });
   const action = String(b.action || '');
   const ts = nowIso();
-  const done = (status, extra = {}) => env.DB.prepare(`UPDATE task_asks SET status = ?, answered_at = ?, answered_by = ?, reason = COALESCE(?, reason),
-    counter_due = COALESCE(?, counter_due) WHERE id = ? AND status = 'pending'`).bind(status, ts, user.email, extra.reason || null, extra.counter || null, ask.id).run();
-  const date = b.due_date ? String(b.due_date) : null;
-  if (date && !isIsoDate(date)) throw bad('Pick a date like 2027-01-15.');
+  const done = (status, extra = {}) => env.DB.prepare(`UPDATE task_asks SET status = ?, answered_at = ?, answered_by = ?, reason = COALESCE(?, reason)
+    WHERE id = ? AND status = 'pending'`).bind(status, ts, user.email, extra.reason || null, ask.id).run();
   const forWho = user.email !== ask.to_email ? { on_behalf_of: ask.to_email } : {};
 
   if (action === 'accept' && answerer) {
-    const due = date || ask.counter_due || ask.due_date;
-    if (ask.kind === 'date' && !due) throw bad('Pick the date.');
+    // The due date is when their work really allows it, worked out now (their workload may have moved since the ask).
+    const plan = await fit(env, ask.to_email, { effort: task.effort, needed: ask.due_date, exclude: task.id });
     const r = await done('accepted');
     if (!r.meta || r.meta.changes !== 1) throw bad('This request was already answered.');
-    const row = await applyAccepted(env, ask, due, user.email);
-    await logTask(env, user.email, row, ask.kind === 'task' ? 'ask_accepted' : 'date_accepted', { due, ...forWho });
+    const row = await applyAccepted(env, ask, plan.finish, user.email);
+    await logTask(env, user.email, row, 'ask_accepted', { due: plan.finish, needed: ask.due_date, ...forWho });
     await closeEmails(env, ask.task_id, ask.to_email);
-    await notifyTask(env, ctx, { task: row, kind: 'ask_answered', actor: user.email, recipients: [ask.from_email], snippet: `Accepted${due ? `, due ${due}` : ''}: ${row.title}` });
-    return { ok: true, status: 'accepted' };
-  }
-  if (action === 'suggest' && answerer) {
-    if (!date) throw bad('Pick the date you can do.');
-    await env.DB.prepare("UPDATE task_asks SET counter_due = ?, answered_by = ? WHERE id = ? AND status = 'pending'").bind(date, user.email, ask.id).run();
-    await closeEmails(env, ask.task_id, ask.to_email);
-    await logTask(env, user.email, task, 'date_suggested', { due: date, ...forWho });
-    await notifyTask(env, ctx, { task, kind: 'ask_counter', actor: user.email, asker: user.email, recipients: [ask.from_email], snippet: `Suggests ${date} instead: ${task.title}` });
-    return { ok: true, status: 'pending', counter_due: date };
-  }
-  if (action === 'take' && asker) {
-    if (!ask.counter_due) throw bad('There’s no suggested date to take.');
-    const r = await done('accepted');
-    if (!r.meta || r.meta.changes !== 1) throw bad('This request was already answered.');
-    const row = await applyAccepted(env, ask, ask.counter_due, user.email);
-    await logTask(env, user.email, row, 'ask_accepted', { due: ask.counter_due });
-    await closeEmails(env, ask.task_id, ask.from_email);
-    await notifyTask(env, ctx, { task: row, kind: 'ask_answered', actor: user.email, recipients: [ask.to_email], snippet: `Agreed: ${ask.counter_due}. ${row.title}` });
-    return { ok: true, status: 'accepted' };
+    const late = ask.due_date && plan.finish > ask.due_date;
+    await notifyTask(env, ctx, { task: row, kind: 'ask_answered', actor: user.email, recipients: [ask.from_email],
+      snippet: late ? `Taken; their work reaches it on ${plan.finish}, after your ${ask.due_date}.` : `Taken: due ${plan.finish}. ${row.title}` });
+    return { ok: true, status: 'accepted', due_date: plan.finish, late: !!late };
   }
   if (action === 'decline' && answerer) {
     const reason = str(b.reason, 500);
@@ -213,23 +191,6 @@ export async function answerAsk(env, ctx, user, id, b = {}) {
   throw forbidden('You can’t do that with this request.');
 }
 
-/**
- * "Can't make this date": the person doing a task asks for another due date. It goes to whoever gave it to them if
- * they're above them, else to their manager. Pure request: the date changes only if it's accepted.
- */
-export async function askForDate(env, ctx, user, taskId, b = {}) {
-  const { task, project } = await taskAccess(env, user, str(taskId, 40), 'view');
-  if (task.assignee_email !== user.email) throw bad('Only the person doing the task can ask for a new date.');
-  const map = await lines(env, user);
-  const giver = await env.DB.prepare("SELECT actor FROM activity WHERE task_id = ? AND action IN ('assigned', 'ask_passed') ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
-  const above = chainAbove(map, user.email);
-  const to = giver && above.includes(giver.actor) ? giver.actor : above[0];
-  if (!to) throw bad('Nobody is set as your manager yet, so change the date yourself.');
-  const due = b.due_date ? String(b.due_date) : null;
-  const id = await createAsk(env, ctx, { from: user.email, task, project, kind: 'date', to, due, note: str(b.note, 1000) });
-  return { ok: true, ask: id, to };
-}
-
 /** Requests for the Requests page: asked of me, I asked, and (managers) asked of my team. */
 export async function listAsks(env, user) {
   const map = await lines(env, user);
@@ -246,7 +207,7 @@ export async function listAsks(env, user) {
   ]);
   const names = await namesFor(env, [...mine, ...sent, ...theirs].flatMap((a) => [a.from_email, a.to_email, a.answered_by]).filter(Boolean));
   const shape = (a) => ({
-    id: a.id, kind: a.kind, status: a.status, from: a.from_email, to: a.to_email, due_date: a.due_date, counter_due: a.counter_due, note: a.note,
+    id: a.id, kind: a.kind, status: a.status, from: a.from_email, to: a.to_email, due_date: a.due_date, plan_due: a.plan_due, note: a.note,
     reason: a.reason, answered_by: a.answered_by, created_at: a.created_at, answered_at: a.answered_at,
     task: { id: a.task_id, title: a.title, project_id: a.project_id, project_name: a.project_name, due_date: a.task_due, done: !!a.completed_at },
     from_name: names.get(a.from_email) || null, to_name: names.get(a.to_email) || null,
@@ -257,6 +218,6 @@ export async function listAsks(env, user) {
 /** The open requests on one task (the task panel shows them). */
 export async function asksOn(env, taskId) {
   const { results } = await env.DB.prepare("SELECT * FROM task_asks WHERE task_id = ? AND status = 'pending' ORDER BY created_at").bind(taskId).all();
-  return results.map((a) => ({ id: a.id, kind: a.kind, from: a.from_email, to: a.to_email, due_date: a.due_date, counter_due: a.counter_due, note: a.note, created_at: a.created_at }));
+  return results.map((a) => ({ id: a.id, kind: a.kind, from: a.from_email, to: a.to_email, due_date: a.due_date, plan_due: a.plan_due, note: a.note, created_at: a.created_at }));
 }
 

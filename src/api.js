@@ -34,7 +34,8 @@ import { firstRun } from './firstrun.js';
 import { boardData, ensureBoard, placeOnBoard } from './myboard.js';
 import { quietly } from './util.js';
 import { tourGet, tourSave } from './tour.js';
-import { answerAsk, askForDate, listAsks } from './asks.js';
+import { answerAsk, listAsks } from './asks.js';
+import { fitCheck } from './fit.js';
 import { joinable, joinProject, shareCard } from './workflows.js';
 import { chainAbove, inMarketing, lines, under } from './lines.js';
 
@@ -95,7 +96,7 @@ route('GET', 'tasks/:id', async ({ env, user, p }) => {
 });
 route('PATCH', 'tasks/:id', async ({ env, ctx, user, p, request }) => updateTask(env, ctx, user, p.id, await readJson(request)));
 // Ask, don't assign (src/asks.js) and workflows from My board (src/workflows.js).
-route('POST', 'tasks/:id/ask-date', async ({ env, ctx, user, p, request }) => askForDate(env, ctx, user, p.id, await readJson(request)));
+route('GET', 'fit', ({ env, user, url }) => fitCheck(env, user, Object.fromEntries(url.searchParams)));
 route('POST', 'tasks/:id/share', async ({ env, ctx, user, p, request }) => [await shareCard(env, ctx, user, p.id, await readJson(request)), 201]);
 route('GET', 'asks', async ({ env, user }) => {
   const r = await listAsks(env, user);

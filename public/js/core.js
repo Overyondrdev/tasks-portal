@@ -101,7 +101,7 @@ export async function api(path, { method = 'GET', body, raw: rawBody, headers = 
   // A change that became a request (src/asks.js: someone else's task outside your line): say so everywhere (list,
   // calendar, timeline, board), and put the task back as it really is.
   if (method === 'PATCH' && /^tasks\/[\w-]+$/.test(path) && Array.isArray(data.asked) && data.asked.length && !headers['x-quiet-ask']) {
-    for (const a of data.asked) toast(a.kind === 'task' ? `Asked ${nameOf(a.to)} for help. It’s theirs once they say yes.` : `Sent to ${nameOf(a.to)} as a request: the date changes if they agree.`);
+    for (const a of data.asked) toast(`Asked ${nameOf(a.to)} for help. It’s theirs once they say yes.`);
     if (data.task) changed('task', data.task);
   }
   return data;

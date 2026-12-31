@@ -25,7 +25,7 @@ test('the rule (pure): only people above someone in their line may give them wor
   assert.equal(decide(new Map(), { exempt: true }, NEWBIE), 'assign', 'Marketing Requests steps are the go-ahead');
 });
 
-test('down the line it is theirs; anyone else gets a request, accepted with their own date', async () => {
+test('down the line it is theirs; anyone else gets a request, due on the date their workload gives', async () => {
   const env = await makeEnv();
   const { project } = await world(env);
   const mine = await task(env, ADMIN, { project_id: project, title: 'Board pack', assignee: STAFF, due_date: '2027-02-01' });
@@ -44,40 +44,36 @@ test('down the line it is theirs; anyone else gets a request, accepted with thei
   // Only the person asked (or someone above them) answers; the asker can't accept for them.
   assert.equal((await post(env, `/api/asks/${a.id}`, STAFF, { action: 'accept' })).status, 403);
   assert.equal((await post(env, `/api/asks/${a.id}`, NEWBIE, { action: 'accept' })).status, 404, 'not theirs to see');
-  const ok = await post(env, `/api/asks/${a.id}`, ADMIN, { action: 'accept', due_date: '2027-01-24' });
+  // Their date is the one their workload gives (src/fit.js), never a date someone picks.
+  assert.ok(a.plan_due, 'the request knows when they can really finish');
+  const ok = await post(env, `/api/asks/${a.id}`, ADMIN, { action: 'accept', due_date: '2030-01-01' });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
-  assert.deepEqual([row(env, t.id).assignee_email, row(env, t.id).due_date], [ADMIN, '2027-01-24']);
+  assert.equal(row(env, t.id).assignee_email, ADMIN);
+  assert.equal(row(env, t.id).due_date, ok.data.due_date, 'due on the system’s date');
+  assert.notEqual(row(env, t.id).due_date, '2030-01-01', 'a date someone sends is ignored');
   assert.equal(asks(env)[0].status, 'accepted');
   assert.ok(env.DB.sqlite.prepare("SELECT resolved_at FROM email_queue WHERE recipient = ? AND event = 'task_request'").get(ADMIN).resolved_at, 'its email and reminders stop');
   assert.equal((await post(env, `/api/asks/${a.id}`, ADMIN, { action: 'decline', reason: 'x' })).status, 400, 'answered once');
 });
 
-test('dates on someone else’s task are a request; a manager sets them; the person doing it can ask up', async () => {
+test('nobody picks dates on someone else’s work: they come from workload; a manager can still set them', async () => {
   const env = await makeEnv();
-  const { project } = await world(env);
+  const { ws, project } = await world(env);
+  await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: OWNER, body: { email: NEWBIE, role: 'member' } });
   const t = await task(env, ADMIN, { project_id: project, title: 'Brochure', assignee: STAFF, due_date: '2027-03-01' });
-  // NEWBIE (below STAFF) can't move STAFF's date: it's a request.
-  await call(env, `/api/workspaces/${(await call(env, `/api/projects/${project}`, { as: OWNER })).data.project.workspace_id}/members`, { method: 'PUT', as: OWNER, body: { email: NEWBIE, role: 'member' } });
-  const r = await patch(env, `/api/tasks/${t.id}`, NEWBIE, { due_date: '2027-02-20', title: 'Brochure (A5)' });
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.data.asked, [{ kind: 'date', to: STAFF }]);
-  assert.deepEqual([row(env, t.id).due_date, row(env, t.id).title], ['2027-03-01', 'Brochure (A5)'], 'the title changed; the date waits');
-  // OWNER (above STAFF) sets it.
-  assert.equal((await patch(env, `/api/tasks/${t.id}`, OWNER, { due_date: '2027-02-25' })).data.task.due_date, '2027-02-25');
-  // Work from a manager can't be declined: "Can't make this date" goes back up to whoever gave it.
-  const up = await post(env, `/api/tasks/${t.id}/ask-date`, STAFF, { due_date: '2027-03-10', note: 'Print slot' });
-  assert.equal(up.status, 200, JSON.stringify(up.data));
-  assert.equal(up.data.to, ADMIN, 'the manager who gave it');
-  const d = asks(env).find((x) => x.id === up.data.ask);
-  assert.equal((await post(env, `/api/asks/${d.id}`, ADMIN, { action: 'accept' })).status, 200);
-  assert.equal(row(env, t.id).due_date, '2027-03-10');
-  // Nobody can take work off someone outside their line.
+  const r = await patch(env, `/api/tasks/${t.id}`, NEWBIE, { due_date: '2027-02-20' });
+  assert.equal(r.status, 400);
+  assert.equal(r.data.code, 'dates_by_workload');
+  assert.equal((await patch(env, `/api/tasks/${t.id}`, NEWBIE, { title: 'Brochure (A5)' })).status, 200, 'other changes are fine');
+  assert.equal(row(env, t.id).due_date, '2027-03-01');
+  assert.equal((await patch(env, `/api/tasks/${t.id}`, OWNER, { due_date: '2027-02-25' })).data.task.due_date, '2027-02-25', 'above them in their line');
+  assert.equal((await post(env, `/api/tasks/${t.id}/ask-date`, STAFF, { due_date: '2027-03-10' })).status, 404, 'no “can’t make it”: the workload check finds that first');
   const off = await patch(env, `/api/tasks/${t.id}`, NEWBIE, { assignee: null });
   assert.equal(off.status, 400);
   assert.equal(off.data.code, 'not_yours');
 });
 
-test('hand off the baton: decline with a reason, suggest a date, pass it on, withdraw', async () => {
+test('hand off the baton: decline with a reason, pass it on, withdraw (never suggest a date)', async () => {
   const env = await makeEnv();
   const { ws, project } = await world(env);
   await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: OWNER, body: { email: NEWBIE, role: 'member' } });
@@ -87,12 +83,7 @@ test('hand off the baton: decline with a reason, suggest a date, pass it on, wit
   assert.equal((await post(env, `/api/asks/${a1.id}`, OUTSIDER, { action: 'decline', reason: 'Not my area' })).status, 200);
   assert.equal(row(env, one.id).assignee_email, null);
 
-  const two = await task(env, STAFF, { project_id: project, title: 'Two', assignee: OUTSIDER, due_date: '2027-01-10' });
-  const a2 = asks(env).find((a) => a.task_id === two.id);
-  assert.equal((await post(env, `/api/asks/${a2.id}`, OUTSIDER, { action: 'suggest', due_date: '2027-01-17' })).data.counter_due, '2027-01-17');
-  assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM email_queue WHERE recipient = ? AND event = 'ask_counter'").get(STAFF), 'the asker decides');
-  assert.equal((await post(env, `/api/asks/${a2.id}`, STAFF, { action: 'take' })).status, 200);
-  assert.deepEqual([row(env, two.id).assignee_email, row(env, two.id).due_date], [OUTSIDER, '2027-01-17']);
+  assert.equal((await post(env, `/api/asks/${a1.id}`, OUTSIDER, { action: 'suggest', due_date: '2027-01-17' })).status, 400, 'no suggesting dates');
 
   // Passed on by someone who manages the next person: theirs straight away.
   const three = await task(env, NEWBIE, { project_id: project, title: 'Three', assignee: ADMIN, due_date: '2027-01-12' });
@@ -190,4 +181,36 @@ test('reporting lines come from Marketing Requests as the person; without any li
   assert.ok(env.REQUESTS.calls >= 1, 'asked Requests');
   const me = (await call(env, '/api/lines/me', { as: STAFF })).data;
   assert.deepEqual([me.under, me.above, me.known], [[], [], false]);
+});
+
+test('when work will really be done (pure): a queue at capacity over working days, earliest due first', async () => {
+  const { schedule, fitFor, finishAfter } = await import('../public/js/workload.js');
+  const { isWorkingDay } = await import('../src/holidays.js');
+  const today = '2027-01-04'; // a Monday
+  assert.equal(finishAfter(2, { today, perDay: 2, isWorkingDay }), '2027-01-04');
+  assert.equal(finishAfter(10, { today, perDay: 2, isWorkingDay }), '2027-01-08', 'a 10-point week at 10 a week');
+  assert.equal(finishAfter(12, { today, perDay: 2, isWorkingDay }), '2027-01-11', 'over the weekend');
+  assert.equal(finishAfter(2, { today: '2027-01-18', perDay: 2, isWorkingDay }), '2027-01-19', 'Martin Luther King Jr. Day is skipped');
+  const q = schedule([{ id: 'b', due_date: '2027-01-06', effort: 8 }, { id: 'a', due_date: '2027-01-05', effort: 3 }, { id: 'c', due_date: null, effort: 1 }], { today, capacity: 10, isWorkingDay });
+  assert.deepEqual(q.map((x) => [x.id, x.finish, x.late]), [['a', '2027-01-05', false], ['b', '2027-01-11', true], ['c', '2027-01-11', false]]);
+  const busy = [{ id: 'x', due_date: '2027-01-08', effort: 8 }];
+  assert.deepEqual(fitFor(busy, { effort: 3, needed: '2027-01-08', today, capacity: 10, isWorkingDay }), { finish: '2027-01-11', fits: false }, 'work due first goes first');
+  assert.deepEqual(fitFor(busy, { effort: 3, needed: '2027-01-06', today, capacity: 10, isWorkingDay }), { finish: '2027-01-05', fits: true }, 'work due later waits');
+});
+
+test('the system finds who has room before anything is sent, and flags work that will miss its date', async () => {
+  const env = await makeEnv();
+  const { ws, project } = await world(env);
+  await call(env, '/api/integrations/settings', { method: 'PUT', as: OWNER, body: { requests: { workspace_id: ws } } });
+  // ADMIN is full for weeks; STAFF has room.
+  for (let i = 0; i < 6; i++) await task(env, OWNER, { project_id: project, title: `Big ${i}`, assignee: ADMIN, effort: 8, due_date: '2027-01-08' });
+  const f = (await call(env, `/api/fit?to=${ADMIN}&effort=3&needed=2027-01-08&others=1`, { as: NEWBIE })).data;
+  assert.equal(f.person.fits, false);
+  assert.ok(f.others.some((o) => o.email === STAFF && o.fits), 'STAFF can make it');
+  // The daily check flags ADMIN's queue to their manager (OWNER), once.
+  const { workloadRisks } = await import('../src/fit.js');
+  const n = await workloadRisks(env, { waitUntil() {} });
+  assert.ok(n >= 1);
+  assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM notifications WHERE recipient = ? AND kinds LIKE '%at_risk%'").get(OWNER), 'their manager hears first');
+  assert.equal(await workloadRisks(env, { waitUntil() {} }), 0, 'once per task and due date');
 });
