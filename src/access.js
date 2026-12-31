@@ -40,11 +40,15 @@ export async function appRoleOf(env, email) {
 }
 
 /** Pure: the level someone has on a project. */
-export function projectLevel({ app = null, ws = null, privacy = 'workspace', pm = null, personal = false }) {
+export function projectLevel({ app = null, ws = null, privacy = 'workspace', pm = null, personal = false, removed = false }) {
   if (personal) return pm === 'admin' ? 'manage' : 'none';
+  // An open workflow's owner removed this person: out, unless an app owner (src/workflows.js).
+  if (removed && !pm && app !== 'owner') return 'none';
   let lvl = 'none';
   if (app === 'owner') lvl = 'manage';
   if (ws === 'owner' || ws === 'admin') lvl = max(lvl, 'manage');
+  // Open workflows (a card from My board): every workspace member can see one and join it; members change it.
+  else if (ws === 'member' && privacy === 'open') lvl = max(lvl, 'view');
   else if (ws === 'member' && privacy !== 'private') lvl = max(lvl, 'edit');
   if (pm === 'admin') lvl = max(lvl, 'manage');
   else if (pm === 'member') lvl = max(lvl, 'edit');
@@ -72,14 +76,15 @@ export async function workspaceAccess(env, user, workspaceId) {
 
 /** A project and the person's level on it. Throws 404 when they can't see it (never 403: no hint that it exists). */
 export async function projectAccess(env, user, projectId, need = 'view') {
-  const [p, ws, pm] = await env.DB.batch([
+  const [p, ws, pm, rm] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId),
     env.DB.prepare('SELECT wm.role FROM projects p JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.email = ? WHERE p.id = ?').bind(user.email, projectId),
     env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND email = ?').bind(projectId, user.email),
+    env.DB.prepare('SELECT 1 AS r FROM project_removed WHERE project_id = ? AND email = ?').bind(projectId, user.email),
   ]);
   const project = p.results[0];
   if (!project) throw notFound('Project not found.');
-  const level = projectLevel({ app: user.app, ws: ws.results[0] ? ws.results[0].role : null, privacy: project.privacy, pm: pm.results[0] ? pm.results[0].role : null, personal: !!project.is_personal });
+  const level = projectLevel({ app: user.app, ws: ws.results[0] ? ws.results[0].role : null, privacy: project.privacy, pm: pm.results[0] ? pm.results[0].role : null, personal: !!project.is_personal, removed: !!rm.results[0] });
   if (level === 'none') throw notFound('Project not found.');
   if (project.trashed_at && !atLeastLevel(level, 'manage')) throw notFound('Project not found.');
   if (!atLeastLevel(level, need)) throw forbidden(need === 'edit' ? 'You can view this project but not change it.' : 'Only project admins can do that.');
@@ -106,17 +111,18 @@ export async function taskAccess(env, user, taskId, need = 'view') {
  */
 export async function visibleProjects(env, user, { workspaceId = null, withTrashed = false, templates = false } = {}) {
   const where = [templates ? 'p.is_template = 1' : 'p.is_template = 0'];
-  const args = [user.email, user.email];
+  const args = [user.email, user.email, user.email];
   if (!withTrashed) where.push('p.trashed_at IS NULL');
   if (workspaceId) { where.push('p.workspace_id = ?'); args.push(workspaceId); }
   if (user.app !== 'owner') where.push('(wm.role IS NOT NULL OR pm.role IS NOT NULL)');
-  const { results } = await env.DB.prepare(`SELECT p.*, wm.role AS ws_role, pm.role AS pm_role FROM projects p
+  const { results } = await env.DB.prepare(`SELECT p.*, wm.role AS ws_role, pm.role AS pm_role, pr.email AS removed_email FROM projects p
     LEFT JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.email = ?
     LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.email = ?
+    LEFT JOIN project_removed pr ON pr.project_id = p.id AND pr.email = ?
     WHERE ${where.join(' AND ')} ORDER BY p.name COLLATE NOCASE`).bind(...args).all();
   return results.map((r) => {
-    const level = projectLevel({ app: user.app, ws: r.ws_role, privacy: r.privacy, pm: r.pm_role, personal: !!r.is_personal });
-    const { ws_role: _w, pm_role: _p, ...p } = r;
+    const level = projectLevel({ app: user.app, ws: r.ws_role, privacy: r.privacy, pm: r.pm_role, personal: !!r.is_personal, removed: !!r.removed_email });
+    const { ws_role: _w, pm_role: _p, removed_email: _r, ...p } = r;
     return { ...p, level };
   }).filter((p) => p.level !== 'none');
 }

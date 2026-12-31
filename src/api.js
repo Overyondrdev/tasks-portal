@@ -34,6 +34,9 @@ import { firstRun } from './firstrun.js';
 import { boardData, ensureBoard, placeOnBoard } from './myboard.js';
 import { quietly } from './util.js';
 import { tourGet, tourSave } from './tour.js';
+import { answerAsk, askForDate, listAsks } from './asks.js';
+import { joinable, joinProject, shareCard } from './workflows.js';
+import { chainAbove, inMarketing, lines, under } from './lines.js';
 
 const ROUTES = [];
 const route = (method, pattern, fn) => ROUTES.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), fn });
@@ -87,10 +90,26 @@ route('GET', 'tasks/:id', async ({ env, user, p }) => {
   const d = await taskDetail(env, user, p.id);
   // Opening a task reads its Inbox item (and cancels its pending email).
   await markRead(env, user, { task_id: p.id }).catch(() => {});
-  const names = await namesFor(env, [...d.comments.map((c) => c.author_email), ...d.activity.map((a) => a.actor), d.task.assignee, d.task.created_by].filter(Boolean));
+  const names = await namesFor(env, [...d.comments.map((c) => c.author_email), ...d.activity.map((a) => a.actor), d.task.assignee, d.task.created_by, ...d.asks.flatMap((a) => [a.from, a.to])].filter(Boolean));
   return { ...d, names: Object.fromEntries(names) };
 });
 route('PATCH', 'tasks/:id', async ({ env, ctx, user, p, request }) => updateTask(env, ctx, user, p.id, await readJson(request)));
+// Ask, don't assign (src/asks.js) and workflows from My board (src/workflows.js).
+route('POST', 'tasks/:id/ask-date', async ({ env, ctx, user, p, request }) => askForDate(env, ctx, user, p.id, await readJson(request)));
+route('POST', 'tasks/:id/share', async ({ env, ctx, user, p, request }) => [await shareCard(env, ctx, user, p.id, await readJson(request)), 201]);
+route('GET', 'asks', async ({ env, user }) => {
+  const r = await listAsks(env, user);
+  const names = await namesFor(env, [...r.mine, ...r.sent, ...r.team].flatMap((a) => [a.from, a.to, a.answered_by]).filter(Boolean));
+  return { ...r, names: Object.fromEntries(names) };
+});
+route('POST', 'asks/:id', async ({ env, ctx, user, p, request }) => answerAsk(env, ctx, user, p.id, await readJson(request)));
+route('POST', 'projects/:id/join', ({ env, user, p }) => joinProject(env, user, p.id));
+route('GET', 'workflows/joinable', ({ env, user }) => joinable(env, user));
+// Who I can give work to (the page labels "Assign" or "Ask"): everyone under me, and who's above me.
+route('GET', 'lines/me', async ({ env, user }) => {
+  const map = await lines(env, user);
+  return { under: under(map, user.email), above: chainAbove(map, user.email), marketing: inMarketing(map, user.email), known: map.has(user.email) };
+});
 route('POST', 'tasks/:id/complete', async ({ env, ctx, user, p, request }) => completeTask(env, ctx, user, p.id, (await readJson(request)).done !== false));
 route('POST', 'tasks/:id/trash', ({ env, user, p }) => trashTask(env, user, p.id, true));
 route('POST', 'tasks/:id/restore', ({ env, user, p }) => trashTask(env, user, p.id, false));

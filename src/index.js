@@ -15,6 +15,8 @@
 // Cron (production only): background jobs every 15 minutes (./jobs.js); API requests also run them as a backstop.
 import { handleApi } from './api.js';
 import { currentUser, withRole } from './auth.js';
+import { lines } from './lines.js';
+import { quietly } from './util.js';
 import { serveAttachment } from './comments.js';
 import { COMMON, csrfProblem, HttpError, json } from './http.js';
 import { maybeRunJobs, runJobs } from './jobs.js';
@@ -132,6 +134,10 @@ export default {
       if (isApi || path.startsWith('/files/')) {
         await ensureSchemaSoft(env.DB);
         await withRole(env, user);
+        // The person's own session, so a call to Marketing Requests can ask as them (src/lines.js). Never serialised.
+        Object.defineProperty(user, 'cookie', { value: request.headers.get('cookie') || '', enumerable: false });
+        // Keep the reporting lines fresh from people's own visits, so automations (no session of their own) have them.
+        if (isApi) ctx.waitUntil(quietly('refresh lines', () => lines(env, user)));
       }
       if (isApi) maybeRunJobs(env, ctx);
       const read = method === 'GET' || method === 'HEAD';

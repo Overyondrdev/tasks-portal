@@ -5,6 +5,9 @@
 //   Asked to act  review_request     a task was given to you in Review: please review / approve it
 //                 changes_requested  the Asset Library review asked for changes on your task's asset
 //                 assign_request     "Ask their manager": you are asked to assign a task (planning rules, PR #17)
+//                 task_request       someone outside your reporting line asks you to take a task (src/asks.js)
+//                 date_request       asks for a new due date on a task you do (or that you gave)
+//                 ask_counter        the person you asked suggests another date: take it or withdraw
 //                 → emailed right away; can't be switched off (Settings shows it locked, with the reason);
 //                   reminders after 2 and 5 working days while it is still open, then the item shows as overdue in
 //                   the person's Inbox and the person who asked gets one Inbox note. The same ask is never sent twice.
@@ -30,7 +33,7 @@ import { namesFor } from './people.js';
 import { slackDm, slackOn } from './slack.js';
 import { newId, nowIso, quietly, str } from './util.js';
 
-export const ASK_KINDS = ['review_request', 'changes_requested', 'assign_request'];
+export const ASK_KINDS = ['review_request', 'changes_requested', 'assign_request', 'task_request', 'date_request', 'ask_counter'];
 export const MENTION_KINDS = ['mentioned'];
 export const ZONE = 'America/New_York';
 export const MENTION_DELAY_MS = 10 * 60000;
@@ -49,6 +52,9 @@ const ASK_TEXT = {
   review_request: { verb: 'Review', line: 'asks you to review it' },
   changes_requested: { verb: 'Changes requested', line: 'Changes were requested in the Asset Library review' },
   assign_request: { verb: 'Assign', line: 'asks you to assign it' },
+  task_request: { verb: 'Request', line: 'asks you to take this task' },
+  date_request: { verb: 'New date', line: 'asks for a new due date' },
+  ask_counter: { verb: 'Date suggested', line: 'suggests another date for your request' },
 };
 const isPerson = (e) => typeof e === 'string' && e.includes('@');
 
@@ -208,6 +214,8 @@ export function askOpen(event, task, recipient) {
   if (event === 'review_request') return task.status === 'review' && task.assignee_email === recipient;
   if (event === 'changes_requested') return task.assignee_email === recipient && task.status !== 'review' && task.status !== 'done';
   if (event === 'assign_request') return !task.assignee_email;
+  // Requests (src/asks.js) are closed when they're answered or withdrawn (closeEmails there), not by the task's state.
+  if (event === 'task_request' || event === 'date_request' || event === 'ask_counter') return true;
   return false;
 }
 

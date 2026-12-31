@@ -45,7 +45,7 @@ if (!readFileSync(join(ROOT, 'src/yondr-session.js'), 'utf8').includes('Source o
 
 // 4. Additive-only data: no DROP anywhere; DELETE only on link tables. Tasks, projects, comments, attachments, the
 //    Inbox, history and audit are never deleted (archive or trash instead); stored files are never deleted.
-const DELETE_OK = new Set(['task_tags', 'task_deps', 'task_followers', 'reactions', 'roles', 'workspace_members', 'project_members']);
+const DELETE_OK = new Set(['task_tags', 'task_deps', 'task_followers', 'reactions', 'roles', 'workspace_members', 'project_members', 'project_removed']); // project_removed: a link row (an open workflow's removal; src/workflows.js)
 const STAGING_ONLY_FILE = 'src/staging.js';
 for (const f of files.filter((f) => f.startsWith('src/') && f.endsWith('.js') && f !== STAGING_ONLY_FILE)) {
   readFileSync(join(ROOT, f), 'utf8').split('\n').forEach((line, i) => {

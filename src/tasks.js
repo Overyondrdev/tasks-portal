@@ -16,6 +16,8 @@ import { afterChecklist, afterCreate, afterUpdate, ruleOn } from './automations.
 import { CHANNELS, cleanEffort } from '../public/js/fields.js';
 import { boardOfProject, ensureBoard, firstOpenColumn } from './myboard.js';
 import { getPrefs } from './prefs.js';
+import { asksOn, authorityOf, createAsk, decide, openAsk } from './asks.js';
+import { canDirect, lines } from './lines.js';
 
 const MINE_ONLY = 'Tasks on your board are always yours. Move it into a project to give it to someone.';
 
@@ -170,6 +172,7 @@ export async function taskDetail(env, user, id) {
     activity: act.results.map((a) => ({ ...a, detail: parseJson(a.detail, {}) })),
     following: followers.results.some((f) => f.email === user.email),
     links: await linksFor(env, id),
+    asks: await asksOn(env, id),
     fields: await projectFields(env, task.project_id),
     server_time: nowIso(),
   };
@@ -203,6 +206,16 @@ async function assigneeOk(env, project, email) {
 }
 
 // ---------------------------------------------------------------- activity
+
+/** A manager giving work to someone in their line who isn't on the project yet: they join it as a member. */
+async function addAsMember(env, project, email, by) {
+  if (project.is_personal) return;
+  const ts = nowIso();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO project_members (project_id, email, role, added_by, added_at) VALUES (?, ?, 'member', ?, ?) ON CONFLICT(project_id, email) DO NOTHING").bind(project.id, email, by, ts),
+    env.DB.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, email, role, added_by, added_at) VALUES (?, ?, 'guest', ?, ?)").bind(project.workspace_id, email, by, ts),
+  ]);
+}
 
 export async function logActivity(env, actor, task, action, detail = {}) {
   await quietly('activity', () => env.DB.prepare('INSERT INTO activity (task_id, project_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -252,8 +265,19 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
     else if (b.status === 'done' && !b.section_id) sectionId = board.done_section_id;
   }
 
-  const assignee = b.assignee ? cleanEmails(b.assignee, env)[0] || null : (b.assign_to_me ? user.email : null);
+  let assignee = b.assignee ? cleanEmails(b.assignee, env)[0] || null : (b.assign_to_me ? user.email : null);
   if (b.assignee && !assignee) throw bad('Pick a Yondr colleague as the assignee.');
+  // Ask, don't assign (src/asks.js): someone outside your reporting line gets a request; the task starts unassigned
+  // and their date is the one they agree.
+  let askTo = null;
+  if (assignee && assignee !== user.email) {
+    const authority = authorityOf(user, project);
+    if (decide(authority.exempt ? null : await lines(env, user), authority, assignee) === 'ask') {
+      askTo = { to: assignee, from: authority.email || user.email, due: dateOrNull(b.due_date, 'Due date') };
+      assignee = null;
+      b = { ...b, due_date: null };
+    } else if (!(await assigneeOk(env, project, assignee))) await addAsMember(env, project, assignee, user.email);
+  }
   if (assignee && assignee !== user.email && !(await assigneeOk(env, project, assignee))) {
     throw bad('That person can’t see this project yet. Add them to the project first.', { code: 'assignee_no_access' });
   }
@@ -307,7 +331,8 @@ export async function createTask(env, ctx, user, b, { via = [] } = {}) {
   if (assignee && assignee !== user.email && !b.quiet) {
     await notifyTask(env, ctx, { task: row, kind: assignKind(row), actor: user.email, recipients: [assignee], snippet: row.title });
   }
-  if (b.assignee_name && assignee) await rememberPeople(env, [{ email: assignee, name: b.assignee_name }]);
+  if (b.assignee_name && (assignee || askTo)) await rememberPeople(env, [{ email: assignee || askTo.to, name: b.assignee_name }]);
+  if (askTo) await createAsk(env, ctx, { from: askTo.from, task: row, project, kind: 'task', to: askTo.to, due: askTo.due, note: str(b.ask_note, 1000) });
   // Automations (section → assignee, assign the creator). Never fails the change.
   if (await quietly('automation', () => afterCreate(env, ctx, user, row, via), false)) row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
   return (await hydrate(env, [row]))[0];
@@ -351,9 +376,43 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
   const changes = [];
   if ('title' in b) { const t = str(b.title, MAX_TITLE); if (!t) throw bad('Give the task a name.'); set.title = t; }
   if ('description' in b) set.description = str(b.description, MAX_DESC);
+  // Ask, don't assign (src/asks.js): work and dates for someone outside your reporting line become requests.
+  const asks = [];
+  const authority = authorityOf(user, project);
+  const map = authority.exempt ? null : await lines(env, user);
+  if ('assignee' in b && !authority.exempt) {
+    const a = b.assignee ? cleanEmails(b.assignee, env)[0] || null : null;
+    if (a && a !== task.assignee_email && decide(map, authority, a) === 'ask') {
+      asks.push({ kind: 'task', to: a, due: 'due_date' in b ? dateOrNull(b.due_date, 'Due date') : task.due_date });
+      b = { ...b };
+      delete b.assignee;
+      delete b.due_date;
+      delete b.start_date;
+    } else if (!a && task.assignee_email && task.assignee_email !== authority.email && !canDirect(map, authority.email, task.assignee_email)) {
+      throw bad('Only the person doing this task, or their manager, can take it off them.', { code: 'not_yours' });
+    }
+  }
+  if (('due_date' in b || 'start_date' in b) && !authority.exempt) {
+    const who = 'assignee' in b ? cleanEmails(b.assignee ? [b.assignee] : [], env)[0] || null : task.assignee_email;
+    if (who && who !== authority.email && !canDirect(map, authority.email, who)) {
+      // Someone else's task: your date is a request to them (the start date is theirs to plan).
+      if ('due_date' in b && dateOrNull(b.due_date, 'Due date') !== task.due_date && b.due_date) asks.push({ kind: 'date', to: who, due: dateOrNull(b.due_date, 'Due date') });
+      b = { ...b };
+      delete b.due_date;
+      delete b.start_date;
+    }
+  }
+  // The asker changing their wished-for date on a request still waiting: the request changes, not the task.
+  if ('due_date' in b && !task.assignee_email) {
+    const waiting = await openAsk(env, task.id, 'task');
+    if (waiting && waiting.from_email === (authority.email || user.email)) {
+      await env.DB.prepare('UPDATE task_asks SET due_date = ? WHERE id = ?').bind(dateOrNull(b.due_date, 'Due date'), waiting.id).run();
+    }
+  }
   if ('assignee' in b) {
     const a = b.assignee ? cleanEmails(b.assignee, env)[0] || null : null;
     if (b.assignee && !a) throw bad('Pick a Yondr colleague as the assignee.');
+    if (a && a !== user.email && a !== task.assignee_email && !(await assigneeOk(env, project, a)) && !authority.exempt) await addAsMember(env, project, a, user.email);
     if (a && a !== user.email && a !== task.assignee_email && !(await assigneeOk(env, project, a))) {
       throw bad('That person can’t see this project yet. Add them to the project first.', { code: 'assignee_no_access' });
     }
@@ -430,7 +489,13 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
     stmts.push(...f.stmts);
     if (f.stmts.length && !cols.length && !tagChange) stmts.push(env.DB.prepare('UPDATE tasks SET updated_at = ?, updated_by = ? WHERE id = ?').bind(ts, user.email, id));
   }
-  if (!stmts.length) return { task: (await hydrate(env, [task]))[0], changed: false };
+  const sendAsks = async (row) => {
+    for (const a of asks) await createAsk(env, ctx, { from: authority.email || user.email, task: row, project, kind: a.kind, to: a.to, due: a.due, note: str(b.ask_note, 1000) });
+  };
+  if (!stmts.length) {
+    await sendAsks(task);
+    return { task: (await hydrate(env, [task]))[0], changed: false, asked: asks.map((a) => ({ kind: a.kind, to: a.to })) };
+  }
   await env.DB.batch(stmts);
   const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
 
@@ -453,8 +518,9 @@ export async function updateTask(env, ctx, user, id, b, { via = [], by = null } 
   }
   // Automations (moved to Review → approver; subtasks done → parent to Review). Never fails the change.
   await quietly('automation', () => afterUpdate(env, ctx, user, task, row, via));
+  await sendAsks(row);
   const fresh = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
-  return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null };
+  return { task: (await hydrate(env, [fresh || row]))[0], changed: true, next: becameDone ? await nextOf(env, row) : null, asked: asks.map((a) => ({ kind: a.kind, to: a.to })) };
 }
 
 /**

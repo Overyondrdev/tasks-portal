@@ -148,7 +148,7 @@ test('bulk edit: each task through the usual rules, failures listed, Undo puts e
   const b = await task(env, STAFF, { project_id: project, title: 'B', priority: 'high' });
   const other = (await post(env, '/api/projects', OWNER, { workspace_id: ws, name: 'Private', privacy: 'private' })).data.id;
   const c = await task(env, OWNER, { project_id: other, title: 'C (STAFF can’t see it)' });
-  const r = await post(env, '/api/tasks/bulk', STAFF, { ids: [a.id, b.id, c.id], set: { assignee: ADMIN, due_date: '2027-02-02', status: 'doing', section_id: sec.id, tags_add: ['bulk'], tags_remove: ['x'], fields: { [stage.id]: 'Final' } } });
+  const r = await post(env, '/api/tasks/bulk', STAFF, { ids: [a.id, b.id, c.id], set: { assignee: NEWBIE, due_date: '2027-02-02', status: 'doing', section_id: sec.id, tags_add: ['bulk'], tags_remove: ['x'], fields: { [stage.id]: 'Final' } } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.changed, 2);
   assert.equal(r.data.failed.length, 1, 'the task STAFF can’t see is listed, not changed');
@@ -156,7 +156,7 @@ test('bulk edit: each task through the usual rules, failures listed, Undo puts e
   const after = (await call(env, `/api/projects/${project}`)).data.tasks;
   for (const id of [a.id, b.id]) {
     const t = after.find((x) => x.id === id);
-    assert.equal(t.assignee, ADMIN); assert.equal(t.due_date, '2027-02-02'); assert.equal(t.status, 'doing'); assert.equal(t.section_id, sec.id);
+    assert.equal(t.assignee, NEWBIE); assert.equal(t.due_date, '2027-02-02'); assert.equal(t.status, 'doing'); assert.equal(t.section_id, sec.id);
     assert.ok(t.tags.includes('bulk') && !t.tags.includes('x')); assert.equal(t.fields[stage.id], 'Final');
   }
   assert.equal((await post(env, `/api/bulk/${r.data.undo_id}/undo`, OWNER)).status, 404, 'only the person who did it can undo');
@@ -262,7 +262,7 @@ test('automations: presets, defaults, admins only, and each event rule fires onc
   await rule(env, project, 'assign_creator', { enabled: true });
   assert.equal((await task(env, OWNER, { project_id: project, title: 'Logo', section_id: sec.id })).assignee, STAFF);
   assert.equal((await task(env, ADMIN, { project_id: project, title: 'Elsewhere' })).assignee, ADMIN);
-  assert.equal((await task(env, ADMIN, { project_id: project, title: 'Given', assignee: OWNER })).assignee, OWNER, 'an assignee set by hand wins');
+  assert.equal((await task(env, ADMIN, { project_id: project, title: 'Given', assignee: STAFF })).assignee, STAFF, 'an assignee set by hand wins');
 });
 
 test('automations never loop: the chain guard (pure) and rules that would re-trigger each other', async () => {

@@ -168,4 +168,4 @@ export async function digests(env, now = new Date()) {
 
 const SUMMARY_LINE = { assigned: 'Assigned to you', mentioned: 'You were mentioned', comment: 'New reply', due_soon: 'Due soon', overdue: 'Overdue', unblocked: 'Ready to start',
   completed: 'Done', status_due: 'Status update due', request_delivered: 'Request delivered', review_request: 'Review it', changes_requested: 'Changes requested',
-  ask_overdue: 'Still waiting for you', ask_unanswered: 'Your ask is unanswered', assign_request: 'Asked to assign it', dates_moved: 'Dates moved', blocker_moved: 'Check its dates' };
+  ask_overdue: 'Still waiting for you', ask_unanswered: 'Your ask is unanswered', assign_request: 'Asked to assign it', task_request: 'Asked to take it', date_request: 'New date asked', ask_counter: 'Another date suggested', ask_answered: 'Request answered', joined: 'Joined your workflow', dates_moved: 'Dates moved', blocker_moved: 'Check its dates' };

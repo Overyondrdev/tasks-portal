@@ -2,6 +2,7 @@
 // (scripts/check.mjs).
 import { DatabaseSync } from 'node:sqlite';
 import { resetJobsCache } from '../src/jobs.js';
+import { forgetLines } from '../src/lines.js';
 import { resetSchemaCache } from '../src/schema.js';
 import { resetStagingCache } from '../src/staging.js';
 import worker from '../src/index.js';
@@ -64,9 +65,34 @@ export async function session(email, { exp = Date.now() / 1000 + 3600, name = 'T
   return `${h}.${p}.${b64u(sig)}`;
 }
 
+/**
+ * The reporting lines Marketing Requests' /api/team would give (src/lines.js): a chain OWNER > ADMIN > STAFF > NEWBIE >
+ * GUEST, so giving work down the chain is an assignment and anything else is a request. Pass `lines` to change it.
+ */
+export const LINES = [
+  { email: OWNER, name: 'Ada Owner', manager: null, department: 'Marketing', marketing: 'Brand Marketing lead' },
+  { email: ADMIN, name: 'Ben Admin', manager: OWNER, department: 'Marketing', marketing: 'Brand Marketing' },
+  { email: STAFF, name: 'Cy Staff', manager: ADMIN, department: 'Marketing', marketing: 'Brand Marketing' },
+  { email: NEWBIE, name: 'Dee New', manager: STAFF, department: 'Marketing', marketing: null },
+  { email: GUEST, name: 'Gus Guest', manager: NEWBIE, department: 'Sales', marketing: null },
+  { email: OUTSIDER, name: 'Out Sider', manager: null, department: 'Finance', marketing: null },
+];
+export function fakeRequests(people = LINES) {
+  return {
+    calls: 0,
+    async fetch(req) {
+      this.calls++;
+      const url = new URL(req.url);
+      if (url.pathname === '/api/team' && /yondr_session=/.test(req.headers.get('cookie') || '')) return new Response(JSON.stringify({ people }), { headers: { 'content-type': 'application/json' } });
+      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+    },
+  };
+}
+
 export async function makeEnv(extra = {}) {
-  resetSchemaCache(); resetStagingCache(); resetJobsCache();
-  return { DB: fakeD1(), FILES: fakeR2(), YONDR_AUTH_PUBLIC_JWK: PUBLIC_JWK, ALLOWED_EMAIL_DOMAINS: 'overyondr.com', OWNER_EMAILS: OWNER, ...extra };
+  resetSchemaCache(); resetStagingCache(); resetJobsCache(); forgetLines();
+  const { lines = LINES, ...rest } = extra;
+  return { DB: fakeD1(), FILES: fakeR2(), YONDR_AUTH_PUBLIC_JWK: PUBLIC_JWK, ALLOWED_EMAIL_DOMAINS: 'overyondr.com', OWNER_EMAILS: OWNER, REQUESTS: fakeRequests(lines), ...rest };
 }
 
 export const BASE = 'https://tasks.overyondrdev.com';
