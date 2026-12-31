@@ -214,3 +214,25 @@ test('the system finds who has room before anything is sent, and flags work that
   assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM notifications WHERE recipient = ? AND kinds LIKE '%at_risk%'").get(OWNER), 'their manager hears first');
   assert.equal(await workloadRisks(env, { waitUntil() {} }), 0, 'once per task and due date');
 });
+
+test('a person’s plate: what they’re on, in order, when each is really done, why the date matters; private work stays private', async () => {
+  const env = await makeEnv();
+  const { ws, project } = await world(env);
+  await call(env, '/api/integrations/settings', { method: 'PUT', as: OWNER, body: { requests: { workspace_id: ws } } });
+  await call(env, `/api/workspaces/${ws}/members`, { method: 'PUT', as: OWNER, body: { email: NEWBIE, role: 'member' } });
+  const first = await task(env, OWNER, { project_id: project, title: 'Launch email', assignee: ADMIN, effort: 5, due_date: '2027-01-06', priority: 'urgent' });
+  const later = await task(env, OWNER, { project_id: project, title: 'Blog post', assignee: ADMIN, effort: 3, due_date: '2027-01-20' });
+  await call(env, `/api/tasks/${later.id}/deps`, { method: 'POST', as: OWNER, body: { blocked_by: first.id } });
+  const priv = (await call(env, '/api/projects', { method: 'POST', as: OWNER, body: { workspace_id: ws, name: 'Board stuff', privacy: 'private' } })).data.id;
+  await task(env, OWNER, { project_id: priv, title: 'Secret plan', assignee: ADMIN, effort: 1, due_date: '2027-01-10' });
+  const p = (await call(env, `/api/plate?email=${encodeURIComponent(ADMIN)}&effort=3&needed=2027-01-08`, { as: NEWBIE })).data;
+  assert.deepEqual(p.items.map((i) => i.title), ['Launch email', 'Private work', 'Blog post'], 'in the order they’ll do it; private work hidden');
+  const launch = p.items[0];
+  assert.ok(launch.why.includes('Urgent'));
+  assert.ok(launch.why.some((w) => /1 task waits on it/.test(w)), 'what waits on it');
+  assert.ok(launch.finish && launch.due_date === '2027-01-06');
+  assert.equal(p.items[1].id, null, 'no title or link for work in a project you can’t see');
+  assert.equal(p.person.manager, OWNER, 'who can change it: their manager');
+  assert.ok(p.landing && typeof p.landing.fits === 'boolean' && p.landing.after === 1, 'where new work would land');
+  assert.equal(p.total_points, 9);
+});

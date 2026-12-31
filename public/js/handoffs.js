@@ -1,7 +1,9 @@
 // Hand-offs (owner, 31 Dec 2026: "hand off the baton and ask for help when needed"; src/asks.js). You plan and give
 // work to the people under you; everyone else you ask for help, and they say yes, pass the baton to someone better
 // placed, or say no with a reason. Nobody picks dates (owner, 31 Dec 2026: "the dates should be based on time and
-// workload"): you say when you need it and the system shows when each person can really finish (GET /api/fit). Managers see what's been asked of
+// workload"): you say when you need it and the system shows when they can really finish, with what's on their plate
+// and why those dates matter (GET /api/plate; owner: "allowing people to see the summary of what's on that person's
+// plate is a better way to show the workload"). Managers see what's been asked of
 // their team (My team) and can answer for them. Also: the panel's hand-off block and the "Ask for help" dialog on a My
 // board card (it becomes a workflow; src/workflows.js).
 import { api, avatar, changed, dialog, fmtAgo, html, nameOf, raw, render, state, toast, today, icon } from './core.js';
@@ -60,13 +62,6 @@ export async function runAsk(btn, ask) {
     const { el, close } = dialog({ title, body: html`<form class="ask-form">${fields}<div class="dlg-foot"><button type="button" class="btn" data-no>Cancel</button><button class="btn primary">${yes}</button></div></form>`, onClose: () => resolve(out) });
     let picked = null;
     el.addEventListener('people:select', (e) => { if (e.detail && e.detail.email) { picked = e.detail.email; if (e.detail.name) state.names.set(e.detail.email, e.detail.name); } });
-    el.addEventListener('click', (e) => {
-      const r = e.target.closest('[data-room-pick]');
-      if (!r) return;
-      picked = r.dataset.roomPick;
-      const input = el.querySelector('#ask-to');
-      if (input) { input.value = nameOf(picked); input.removeAttribute('required'); }
-    });
     el.querySelector('[data-no]').addEventListener('click', close);
     el.querySelector('form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -79,8 +74,7 @@ export async function runAsk(btn, ask) {
   if (action === 'pass') {
     const v = await form('Pass the baton', html`<div class="field"><label for="ask-to">Who’s better placed?</label>
       <input id="ask-to" class="input" type="email" data-people placeholder="Start typing a name" autocomplete="off" required /></div>
-      <p class="hint">If they report to you, it’s theirs straight away. Otherwise they’re asked, from ${nameOf(ask.from)}.</p>
-      <div data-room>${roomList(await room({ task: ask.task_id || (ask.task && ask.task.id), needed: ask.due_date }))}</div>`, 'Pass it on');
+      <p class="hint">If they report to you, it’s theirs straight away. Otherwise they’re asked, from ${nameOf(ask.from)}.</p>`, 'Pass it on');
     if (!v) return false;
     if (!v.to) { toast('Pick someone from the list.', { error: true }); return false; }
     return send({ to: v.to }, (r) => (r.assigned ? `Handed to ${nameOf(r.assigned)}.` : `Passed on: ${nameOf(v.to)} is asked.`));
@@ -95,21 +89,53 @@ export async function runAsk(btn, ask) {
   return false;
 }
 
-/** Who has room for it: marketing people who can finish it by the date needed, earliest first (GET /api/fit). */
-export async function room({ to = null, task = null, effort = null, needed = null, others = true } = {}) {
-  const q = new URLSearchParams();
-  if (to) q.set('to', to);
+/** Someone's plate (GET /api/plate): what they're working on, in order, when each will really be done and why it matters. */
+export function loadPlate(email, { task = null, effort = null, needed = null } = {}) {
+  const q = new URLSearchParams({ email });
   if (task) q.set('task', task);
   if (effort != null && effort !== '') q.set('effort', effort);
   if (needed) q.set('needed', needed);
-  if (others) q.set('others', '1');
-  return api(`fit?${q}`).catch(() => ({ person: null, others: [] }));
+  return api(`plate?${q}`).catch(() => null);
 }
-export function roomList(r) {
-  if (!r || !r.others || !r.others.length) return '';
-  return html`<p class="hint">Who has room${r.needed ? ` by ${fmtDate(r.needed)}` : ''}:</p><ul class="room">${r.others.map((o) => html`<li>${avatar(o.email, { size: 'xs' })}<span>${o.name || nameOf(o.email)}</span>
-    <span class="${o.fits ? 'room-ok' : 'room-late'}">${o.fits ? 'can finish' : 'earliest'} ${fmtDate(o.finish)}</span><button type="button" class="chip-btn" data-room-pick="${o.email}">Choose</button></li>`)}</ul>`;
+
+/** The plate as a list. compact: the first few items (the ask/assign check). */
+export function plateView(p, { compact = false } = {}) {
+  if (!p) return '';
+  const who = p.person.name || nameOf(p.person.email);
+  // Work you can't see (their own to-dos, private projects) folds into one line where it sits in their order.
+  const folded = [];
+  for (const i of p.items) {
+    const prev = folded[folded.length - 1];
+    if (!i.id && prev && !prev.id) { prev.n += 1; prev.points += i.points; prev.finish = i.finish; prev.late = prev.late || i.late; continue; }
+    folded.push(i.id ? i : { ...i, n: 1, title: 'Their own to-dos and private work' });
+  }
+  const items = compact ? folded.slice(0, 6) : folded;
+  const nice = (w) => w.replace(/\d{4}-\d{2}-\d{2}/g, (d) => fmtDate(d));
+  const sum = p.items.length
+    ? `${p.items.length} open ${p.items.length === 1 ? 'task' : 'tasks'}, about ${p.weeks_of_work} ${p.weeks_of_work === 1 ? 'week' : 'weeks'} of work at ${p.capacity} points a week${p.late ? `; ${p.late} won’t make ${p.late === 1 ? 'its date' : 'their dates'}` : ''}.`
+    : 'Nothing open right now.';
+  return html`<div class="plate"><p class="plate-sum"><b>On ${who.split(' ')[0]}’s plate:</b> ${sum}</p>
+    ${items.length ? html`<ol class="plate-list">${items.map((i) => html`<li class="${i.late ? 'is-late' : ''}">
+      <span class="pl-main">${i.id ? html`<button type="button" class="linkish pl-title" data-open="${i.id}">${i.title}</button>` : html`<span class="pl-title muted">${i.title}${i.n > 1 ? ` (${i.n})` : ''}</span>`}
+        ${i.project_name ? html`<span class="pl-proj">${i.project_name}</span>` : ''}
+        ${i.why.length ? html`<span class="pl-why">${i.why.map(nice).join(' · ')}</span>` : ''}</span>
+      <span class="pl-dates">${i.due_date ? html`<span>Due ${fmtDate(i.due_date)}</span>` : html`<span class="muted">No date</span>`}
+        <span class="${i.late ? 'pl-late' : 'pl-ok'}">done by ${fmtDate(i.finish)}${i.late ? ' (late)' : ''}</span></span></li>`)}</ol>` : ''}
+    ${compact && folded.length > items.length ? html`<p class="hint">and ${folded.length - items.length} more.</p>` : ''}
+    <p class="hint">Dates come from ${who.split(' ')[0]}’s workload. ${p.person.manager ? `${p.person.manager_name || nameOf(p.person.manager)} (their manager) and each project’s owners can change them.` : 'Each project’s owners can change them.'}</p></div>`;
 }
+
+/** A person's plate in a dialog (the Workload page, Hand-offs). */
+export async function openPlate(email, { openTask } = {}) {
+  const p = await loadPlate(email);
+  if (!p) { toast('Couldn’t load their work just now.', { error: true }); return; }
+  const { el, close } = dialog({ title: `What ${(p.person.name || nameOf(email)).split(' ')[0]} is working on`, wide: true, body: plateView(p) });
+  el.addEventListener('click', (e) => {
+    const o = e.target.closest('[data-open]');
+    if (o && openTask) { close(); openTask(o.dataset.open); }
+  });
+}
+
 const SIZES = [['1', 'Small (an hour or two)'], ['3', 'Medium (half a day to a day)'], ['5', 'Large (two or three days)'], ['8', 'Extra large (a week)']];
 
 /**
@@ -136,20 +162,16 @@ export function fitDialog({ task, to, mode }) {
     const f = el.querySelector('form');
     const show = async () => {
       const v = Object.fromEntries(new FormData(f));
-      const r = await room({ to: who, task: task.id, effort: v.effort, needed: v.needed || null, others: false });
-      const p = r.person;
-      last = p;
+      const p = await loadPlate(who, { task: task.id, effort: v.effort, needed: v.needed || null });
+      last = p && p.landing ? { email: who, ...p.landing } : null;
       const box = el.querySelector('[data-fit]');
-      if (!p) { render(box, ''); return; }
-      el.querySelector('#dlg-title').textContent = ask ? `Ask ${nameOf(who).split(' ')[0]} for help` : `Give it to ${nameOf(who).split(' ')[0]}`;
-      render(box, html`<p class="fit-line ${p.fits ? 'ok' : 'late'}">${p.fits ? html`${icon('check', 14)} ${nameOf(who)}’s work reaches it by <b>${fmtDate(p.finish)}</b>${v.needed ? `, in time for ${fmtDate(v.needed)}` : ''}. That’s the due date it gets.`
-        : html`${icon('alert', 14)} ${nameOf(who)}’s work only reaches it on <b>${fmtDate(p.finish)}</b>, after ${fmtDate(v.needed)}.`}</p>${p.fits ? '' : roomList(r.others && r.others.length ? r : await room({ task: task.id, effort: v.effort, needed: v.needed || null }))}`);
+      if (!p || !p.landing) { render(box, plateView(p, { compact: true })); return; }
+      const l = p.landing;
+      const first = nameOf(who).split(' ')[0];
+      render(box, html`<p class="fit-line ${l.fits ? 'ok' : 'late'}">${l.fits ? html`${icon('check', 14)} After the ${l.after ? `${l.after} ${l.after === 1 ? 'task' : 'tasks'} due first` : 'nothing due first'}, ${first}’s work reaches it by <b>${fmtDate(l.finish)}</b>${v.needed ? `, in time for ${fmtDate(v.needed)}` : ''}. That’s the due date it gets.`
+        : html`${icon('alert', 14)} ${first}’s work reaches it on <b>${fmtDate(l.finish)}</b>, after ${fmtDate(v.needed)}: ${l.after} ${l.after === 1 ? 'task is' : 'tasks are'} due first. See why below; ${first}’s manager or the project owners can change what comes first.`}</p>${plateView(p, { compact: true })}`);
     };
     f.addEventListener('change', show);
-    el.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-room-pick]');
-      if (b) { who = b.dataset.roomPick; show(); }
-    });
     el.querySelector('[data-no]').addEventListener('click', close);
     f.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -205,18 +227,16 @@ export function askForHelpDialog(task, { go }) {
   const helpFit = async () => {
     if (!askTo) return;
     const f = Object.fromEntries(new FormData(el.querySelector('form')));
-    const r = await room({ to: askTo, effort: f.effort, needed: f.due_date || null, others: false });
-    const p = r.person;
+    const p = await loadPlate(askTo, { effort: f.effort, needed: f.due_date || null });
     if (!p) return;
-    render(el.querySelector('[data-help-fit]'), html`<p class="fit-line ${p.fits ? 'ok' : 'late'}">${p.fits ? html`${nameOf(askTo)}’s work reaches it by <b>${fmtDate(p.finish)}</b>.` : html`${nameOf(askTo)}’s work only reaches it on <b>${fmtDate(p.finish)}</b>, after the date needed.`}</p>
-      ${p.fits ? '' : roomList(await room({ effort: f.effort, needed: f.due_date || null }))}`);
+    const l = p.landing;
+    const first = nameOf(askTo).split(' ')[0];
+    render(el.querySelector('[data-help-fit]'), html`${l ? html`<p class="fit-line ${l.fits ? 'ok' : 'late'}">${l.fits ? html`${first}’s work reaches it by <b>${fmtDate(l.finish)}</b>.` : html`${first}’s work reaches it on <b>${fmtDate(l.finish)}</b>, after the date needed.`}</p>` : ''}${plateView(p, { compact: true })}`);
   };
   el.querySelector('form').addEventListener('change', helpFit);
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-uninvite]');
     if (b) { invites.delete(b.dataset.uninvite); b.parentElement.remove(); }
-    const r = e.target.closest('[data-room-pick]');
-    if (r) { askTo = r.dataset.roomPick; el.querySelector('#help-to').value = nameOf(askTo); note.textContent = ''; helpFit(); }
   });
   el.querySelector('[data-no]').addEventListener('click', close);
   el.querySelector('form').addEventListener('submit', async (e) => {
@@ -239,7 +259,7 @@ export function askForHelpDialog(task, { go }) {
 export async function renderHandoffs(main, { openTask }) {
   const tab = new URLSearchParams(location.search).get('tab') || 'mine';
   render(main, html`<header class="page-head"><p class="eyebrow">Hand-offs</p><h1 id="page-title" tabindex="-1">Hand off the baton</h1>
-    <p class="lede">Ask for help when you need it. Work goes to people with room, on dates their workload allows.</p></header>
+    <p class="lede">See what’s on each other’s plates and why the dates matter. Ask for help when you need it.</p></header>
     <div class="skel">${[1, 2, 3].map(() => html`<div class="skel-row tall"></div>`)}</div>`);
   const [data, open] = await Promise.all([api('asks'), api('workflows/joinable').catch(() => ({ workflows: [] }))]);
   for (const [e, n] of Object.entries(data.names || {})) state.names.set(e, n);
@@ -247,14 +267,14 @@ export async function renderHandoffs(main, { openTask }) {
     ...(data.manages ? [['team', 'My team', data.team.filter((a) => a.status === 'pending').length]] : [])];
   const list = tab === 'team' && data.manages ? data.team : tab === 'sent' ? data.sent : data.mine;
   const draw = () => render(main, html`<header class="page-head"><p class="eyebrow">Hand-offs</p><h1 id="page-title" tabindex="-1">Hand off the baton</h1>
-    <p class="lede">Ask for help when you need it. Work goes to people with room, on dates their workload allows.</p></header>
+    <p class="lede">See what’s on each other’s plates and why the dates matter. Ask for help when you need it.</p></header>
     <nav class="seg" aria-label="Show">${tabs.map(([k, label, n]) => html`<a href="/handoffs${k === 'mine' ? '' : `?tab=${k}`}" data-link class="seg-btn" ${tab === k ? raw('aria-current="true"') : ''}>${label}${n ? html` <span class="count-pill">${n}</span>` : ''}</a>`)}</nav>
     ${tab === 'team' ? html`<p class="hint">What’s been asked of the people under you. Protect their time: answer for them, pass it to someone else, or leave it to them.</p>` : ''}
     ${list.length ? html`<ul class="ho-list">${list.map((a) => html`<li class="ho-item${a.status === 'pending' ? '' : ' is-done'}">
       <span class="ho-who">${avatar(tab === 'mine' ? a.from : a.to)}</span>
       <div class="ho-main"><button type="button" class="linkish ho-task" data-open="${a.task.id}">${a.task.title}</button>
         <p class="ho-line">${askLine(a)}${a.note ? html` <span class="ho-note">“${a.note}”</span>` : ''}</p>
-        <p class="ho-foot"><span>${a.task.project_name}</span> · <time datetime="${a.created_at}">${fmtAgo(a.created_at)}</time>${a.status !== 'pending' ? html` · <b>${STATUS[a.status]}</b>${a.reason ? `: ${a.reason}` : ''}${a.answered_by && a.answered_by !== a.to && a.answered_by !== a.from ? ` (by ${nameOf(a.answered_by)})` : ''}` : ''}</p></div>
+        <p class="ho-foot"><button type="button" class="linkish" data-plate="${tab === 'mine' ? a.to : a.to}">What’s on ${nameOf(a.to).split(' ')[0]}’s plate</button> · <span>${a.task.project_name}</span> · <time datetime="${a.created_at}">${fmtAgo(a.created_at)}</time>${a.status !== 'pending' ? html` · <b>${STATUS[a.status]}</b>${a.reason ? `: ${a.reason}` : ''}${a.answered_by && a.answered_by !== a.to && a.answered_by !== a.from ? ` (by ${nameOf(a.answered_by)})` : ''}` : ''}</p></div>
       <span class="ho-btns">${askButtons(a, { onBehalf: tab === 'team' })}</span></li>`)}</ul>`
       : html`<div class="empty teach"><h2>${tab === 'sent' ? 'You haven’t asked anyone' : tab === 'team' ? 'Nothing asked of your team' : 'Nothing waiting for you'}</h2>
         <p>${tab === 'sent' ? 'When you need help, pick someone as the assignee or use “Ask for help” on a card on My board. People under you get the work straight away; anyone else is asked.' : 'When someone asks for your help, it shows here and in your Inbox.'}</p></div>`}
@@ -265,6 +285,8 @@ export async function renderHandoffs(main, { openTask }) {
   main.onclick = async (e) => {
     const o = e.target.closest('[data-open]');
     if (o) return openTask(o.dataset.open);
+    const pl = e.target.closest('[data-plate]');
+    if (pl) return openPlate(pl.dataset.plate, { openTask });
     const j = e.target.closest('[data-join]');
     if (j) {
       try { await api(`projects/${j.dataset.join}/join`, { method: 'POST' }); toast('Joined. You can pick up tasks there.'); changed('projects'); return renderHandoffs(main, { openTask }); } catch (err) { return toast(err.message, { error: true }); }

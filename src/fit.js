@@ -90,3 +90,72 @@ export async function workloadRisks(env, ctx) {
   }
   return flagged;
 }
+
+// ---------------------------------------------------------------- a person's plate (owner, 31 Dec 2026)
+// "What's more useful is for people to understand what's being worked on and why the dates for those tasks matter.
+// Things can be adjusted by right responsible parties but allowing people to see the summary of what's on that
+// person's plate is a better way to show the workload."
+
+/** Why a task's date matters, in short phrases (go-live, a Marketing Request and who for, what waits on it, priority). */
+function whyOf(t, links, waiting) {
+  const out = [];
+  if (t.publish_date) out.push(`Goes live ${t.publish_date}`);
+  const l = links.get(t.project_id);
+  if (l) out.push(`${l.request_ref}${l.type_name ? ` ${l.type_name}` : ''}${l.requester_name ? ` for ${l.requester_name}` : ''}${l.due_date ? `, due ${l.due_date}` : ''}`);
+  const w = waiting.get(t.id) || 0;
+  if (w) out.push(`${w} ${w === 1 ? 'task waits' : 'tasks wait'} on it`);
+  if (t.priority === 'urgent' || t.priority === 'high') out.push(t.priority === 'urgent' ? 'Urgent' : 'High priority');
+  if (t.project_due && (!t.due_date || t.project_due <= t.due_date)) out.push(`Project due ${t.project_due}`);
+  return out;
+}
+
+/**
+ * GET /api/plate?email=: what's on someone's plate, in the order they'll do it, with when each will really be
+ * done and why its date matters; who can change it (their manager, and each project's admins). Work in projects the
+ * viewer can't see shows as "Private work" (dates and size only). With effort/needed: where new work would land.
+ */
+export async function plate(env, user, email, q = {}) {
+  const map = await lines(env, user);
+  const { results } = await env.DB.prepare(`SELECT t.id, t.title, t.due_date, t.effort, t.priority, t.publish_date, t.project_id, t.status,
+      p.name AS project_name, p.due_date AS project_due, p.privacy, p.is_personal
+    FROM tasks t JOIN projects p ON p.id = t.project_id
+    WHERE t.assignee_email = ? AND t.completed_at IS NULL AND t.trashed_at IS NULL AND p.trashed_at IS NULL AND p.archived_at IS NULL AND p.is_template = 0`).bind(email).all();
+  const { visibleProjects } = await import('./access.js');
+  const seen = new Set((await visibleProjects(env, user)).map((p) => p.id));
+  const ids = results.map((r) => r.id);
+  const pids = [...new Set(results.map((r) => r.project_id))];
+  const waiting = new Map();
+  const links = new Map();
+  if (ids.length) {
+    const { results: w } = await env.DB.prepare(`SELECT d.blocked_by AS id, COUNT(*) AS n FROM task_deps d JOIN tasks t ON t.id = d.task_id
+      WHERE t.completed_at IS NULL AND t.trashed_at IS NULL AND d.blocked_by IN (${ids.map(() => '?').join(',')}) GROUP BY d.blocked_by`).bind(...ids).all();
+    for (const r of w) waiting.set(r.id, r.n);
+    const { results: l } = await env.DB.prepare(`SELECT project_id, request_ref, type_name, requester, due_date FROM request_links WHERE project_id IN (${pids.map(() => '?').join(',')})`).bind(...pids).all();
+    for (const r of l) links.set(r.project_id, { ...r, requester_name: map.get(r.requester)?.name || null });
+  }
+  const cap = await capacityOf(env, email);
+  const queue = schedule(results, { today: today(), capacity: cap, isWorkingDay });
+  const byId = new Map(results.map((r) => [r.id, r]));
+  const mine = email === user.email;
+  const items = queue.map((x) => {
+    const t = byId.get(x.id);
+    const open = mine || (seen.has(t.project_id) && !t.is_personal);
+    return open
+      ? { id: t.id, title: t.title, project_id: t.project_id, project_name: t.is_personal ? 'My board' : t.project_name, due_date: x.due_date, finish: x.finish, late: x.late, points: x.points, status: t.status, why: whyOf(t, links, waiting) }
+      : { id: null, title: t.is_personal ? 'Their own to-do' : 'Private work', project_name: null, due_date: x.due_date, finish: x.finish, late: x.late, points: x.points, why: [] };
+  });
+  const total = items.reduce((n, i) => n + i.points, 0);
+  let landing = null;
+  if (q.effort != null || q.needed) {
+    const effort = q.effort != null && q.effort !== '' ? Number(q.effort) : null;
+    const needed = /^\d{4}-\d{2}-\d{2}$/.test(q.needed || '') ? q.needed : null;
+    const r = fitFor(results.filter((t) => t.id !== q.task), { effort, needed, today: today(), capacity: cap, isWorkingDay });
+    landing = { ...r, after: results.filter((t) => t.id !== q.task && t.due_date && (!needed || t.due_date <= needed)).length };
+  }
+  const manager = map.get(email)?.manager || null;
+  return {
+    person: { email, name: map.get(email)?.name || null, manager, manager_name: manager ? map.get(manager)?.name || null : null },
+    capacity: cap, total_points: total, weeks_of_work: Math.round((total / cap) * 10) / 10,
+    late: items.filter((i) => i.late).length, items, landing,
+  };
+}
