@@ -223,6 +223,42 @@ project."
   dates, priority and tags. A My board column's "+ Add task" opens it with that column chosen. Personal tasks never need
   a project.
 
+## Hand-offs: ask for help, pass the baton (owner, 31 Dec 2026)
+
+"The main theme here is hand off the baton and ask for help when needed." People plan and track their own work, work
+with whoever they like, and never put work on someone outside their reporting line.
+
+- **The rule** (`src/asks.js`, enforced in the Worker): you can give work and set dates only for people under you in
+  your reporting line (direct and indirect reports). For anyone else, picking them as the assignee **asks them for
+  help** (`task_asks`, kind `task`): the task stays unassigned until they say yes, with the date they choose. A new due
+  date on someone else's task is a **date request** (kind `date`); the start date is theirs to plan. Nobody can take
+  work off someone outside their line.
+- **Answers** (`POST /api/asks/:id`): **I'll take it** (with their own date), **Suggest a date** (then the asker takes
+  it or withdraws), **Pass it on** (to someone better placed: a request from the original asker, or straight to them
+  when the person passing manages them), **Say no** (a reason is required), **Withdraw** (the asker). Work given by
+  someone above you can't be declined: **Can't make it?** (`POST /api/tasks/:id/ask-date`) asks whoever gave it (or
+  your manager) for another date.
+- **Reporting lines** (`src/lines.js`): from Marketing Requests' `GET /api/team`, asked as the signed-in person over the
+  `REQUESTS` binding (the Who's who source: the people directory with admin-approved managers), refreshed at most
+  every 10 minutes from people's own visits and kept in `people_lines` for automations. No line known → a request
+  (the safe default). Staging uses the fictional `TEST_LINES` (`src/test-people.js`).
+- **Exempt**: Marketing Requests' steps and the Asset Library (an approved request is the go-ahead) and staging's sample
+  data. **Automations** act for the project's owner (assign if the owner manages the person, else ask).
+- **Hand-offs page** (`/handoffs`, sidebar): Asked of me, I asked, and **My team** for managers (everything asked of
+  anyone under them in the last 14 days; they can answer for them: "Yes for Mae", suggest a date, pass it on, say no).
+  The task panel shows a task's open requests with the same buttons. Alerts: `task_request`, `date_request` and
+  `ask_counter` are asks (emailed right away, reminders after 2 and 5 working days, closed when answered);
+  `ask_answered`, `invited` are Inbox only.
+- **Workflows** (`src/workflows.js`): My board is yours alone. **Ask for help** on a card (`POST /api/tasks/:id/share`)
+  turns it into an **open workflow** (privacy `open`, source `board`) that you run (admin, owner): the card moves in,
+  the person asked gets a request (or the work, if they're under you) and anyone invited becomes a member. You can
+  make the people you invite admins. Workspace members see open workflows (Hand-offs → Open workflows you can join)
+  and **join without asking** (`POST /api/projects/:id/join`); the owner can remove people from Members, and a removed
+  person can't see or rejoin it unless invited again (`project_removed`).
+- **Projects from Marketing Requests** are managed by the **lead of the request type's owning team** (`type_owner` in
+  the link payload: admin); the person doing the work runs it day to day as a member. Only people in marketing can be
+  made admins of such a project (`marketing_only`).
+
 ## Installable app (PWA)
 
 Manifest (Yondr icon, maskable, shortcuts), a service worker that caches **only the app shell** of each build

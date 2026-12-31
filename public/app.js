@@ -7,6 +7,7 @@ import { $, api, avatar, changed, html, icon, local, modKey, nameOf, onChange, r
 import { openTask, closeTask, isOpen, openId } from './js/detail.js';
 import { refreshMyTasks, renderMyTasks, syncTask } from './js/mytasks.js';
 import { renderInbox } from './js/inbox.js';
+import { renderHandoffs } from './js/handoffs.js';
 import { P, TABS, loadBoard, loadProject, readFilters, renderHeader, startPolling, stopPolling } from './js/project.js';
 import { destroyBulk } from './js/bulkbar.js';
 import { renderUpdates, renderPortfolio } from './js/updates.js';
@@ -124,6 +125,7 @@ function drawShell() {
       ${item({ href: '/my', id: 'my', label: 'My tasks', ic: 'checkc', attrs: 'data-nav="my"' })}
       ${item({ href: '/board', id: 'board', label: 'My board', ic: 'board', attrs: 'data-nav="board"', extra: html`<span class="y-vh"> (only you)</span>` })}
       ${item({ href: '/inbox', id: 'inbox', label: 'Inbox', ic: 'inbox', count: unread, countLabel: `${unread} unread`, attrs: 'data-nav="inbox"' })}
+      ${item({ href: '/handoffs', id: 'handoffs', label: 'Hand-offs', ic: 'route', attrs: 'data-nav="handoffs"' })}
       ${team ? html`
       ${item({ href: '/workload', id: 'workload', label: 'Workload', ic: 'users', attrs: 'data-nav="workload" data-nav-team' })}
       ${item({ href: '/calendar', id: 'calendar', label: 'Calendar', ic: 'cal', attrs: 'data-nav="calendar"' })}
@@ -287,6 +289,7 @@ async function route({ pop = false, keepFocus = false, retried = false } = {}) {
     if (path === '/my') await renderMyTasks(main, { ...ctx, prefetched: myPrefetch && (await myPrefetch) });
     else if (path === '/board') await routeProject(path, ctx, keepFocus, { board: true });
     else if (path === '/inbox') await renderInbox(main, ctx);
+    else if (path === '/handoffs') await renderHandoffs(main, ctx);
     else if (path === '/profile') renderSettings(main);
     else if (path === '/help') renderHelp(main);
     else if (path === '/workload') await renderWorkload(main, ctx);

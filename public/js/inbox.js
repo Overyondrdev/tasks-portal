@@ -5,7 +5,8 @@ import { dueLabel } from './dates.js';
 import { projectDot } from './taskui.js';
 
 
-const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', changes_requested: 'Library review asked for changes', unblocked: 'You can start: what it waited for is done', review_request: 'asks you to review it', ask_unanswered: 'hasn’t answered your ask yet' };
+const SOCIAL = { assigned: 'assigned you', mentioned: 'mentioned you', comment: 'replied', completed: 'finished it', changes_requested: 'Library review asked for changes', unblocked: 'You can start: what it waited for is done', review_request: 'asks you to review it', ask_unanswered: 'hasn’t answered your ask yet',
+  task_request: 'asks you to take this task', date_request: 'asks for a new due date', ask_counter: 'suggests another date', ask_answered: 'answered your request', joined: 'joined your workflow' };
 
 /** One short line: the newest event first ("Mo mentioned you"), then how many updates, then due dates. */
 export function describe(item, today = null) {

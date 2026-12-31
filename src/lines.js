@@ -4,6 +4,7 @@
 // approved. Kept in `people_lines` so a rule still works when Requests can't answer; with no line at all the safe thing
 // happens (it's a request, not an assignment).
 import { nowIso, quietly } from './util.js';
+import { TEST_LINES } from './test-people.js';
 
 const FRESH_MS = 10 * 60_000;
 let memo = null; // { at, map } per isolate
@@ -50,6 +51,8 @@ export async function lines(env, user = null) {
   }
   const { results } = await env.DB.prepare('SELECT email, name, manager, department, marketing FROM people_lines').all();
   const map = new Map(results.map((r) => [r.email, r]));
+  // Staging (and the local twin): the fictional people's own lines (src/test-people.js). Never in production.
+  if (env.STAGING === '1') for (const p of TEST_LINES) map.set(p.email, p);
   memo = { at: Date.now(), map };
   return map;
 }

@@ -1165,3 +1165,34 @@ html.pane-dialog { overflow: hidden; }
 /* My board: a column's “+ Add task” opens the full New task dialog in that column */
 .col-add-btn { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--muted, #5b5f52); padding: 10px 12px; border-radius: 10px; font: inherit; cursor: pointer; }
 .col-add-btn:hover, .col-add-btn:focus-visible { background: var(--paper, #f6f8ee); color: var(--forest); }
+
+/* Hand-offs (src/asks.js, js/handoffs.js): ask for help, pass the baton. */
+.handoff { display: grid; gap: 8px; margin: 10px 0 4px; }
+.ho-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 4px 10px; align-items: start; background: var(--ok-bg); border: 1px solid var(--mist); border-radius: 12px; padding: 10px 12px; }
+.ho-row .ho-btns { grid-column: 2; }
+.ho-line { margin: 0; font-size: 14px; color: var(--ink); display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.ho-note { color: var(--moss); font-style: italic; }
+.ho-when { color: var(--moss); font-size: 12px; }
+.ho-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.help-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 4px; }
+.help-row .hint { margin: 0; }
+.ho-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; max-width: 900px; }
+.ho-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: start; background: var(--white); border: 1px solid var(--mist); border-radius: 14px; padding: 12px 12px 12px 14px; }
+.ho-item.is-done { opacity: .7; }
+.ho-main { display: grid; gap: 2px; min-width: 0; }
+.ho-task { font-weight: var(--y-w); text-align: left; color: var(--ink); }
+.ho-foot { margin: 0; font-size: 12px; color: var(--moss); }
+.ho-open { margin-top: 28px; max-width: 900px; }
+.ho-open h2 { font-size: 18px; margin: 0 0 4px; }
+.ho-wf { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.ho-wf li { display: flex; align-items: center; gap: 10px; background: var(--white); border: 1px solid var(--mist); border-radius: 12px; padding: 8px 12px; }
+.ho-wf li a { font-weight: var(--y-w); color: var(--ink); }
+.ho-wf li .muted { flex: 1; font-size: 13px; color: var(--moss); }
+.ask-form .field + .field { margin-top: 12px; }
+.ask-form .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+.banner.info { background: var(--ok-bg); color: var(--ink); }
+.wf-note { margin: 4px 0 8px; }
+@media (max-width: 640px) {
+  .ho-item { grid-template-columns: 32px minmax(0, 1fr); }
+  .ho-item .ho-btns { grid-column: 1 / -1; }
+}
