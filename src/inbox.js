@@ -60,8 +60,9 @@ async function notifyUnsafe(env, ctx, { task, kind, actor, asker, recipients, sn
   for (const p of people) {
     const pr = prefs.get(p);
     if (!action && pr.off.includes(kind)) continue;
-    // Only people who can still see the task's project hear about it.
-    const ok = await canSee(env, p, task.project_id);
+    // Only people who can still see the task's project hear about it, and the task's followers (they watch this task).
+    const ok = (await canSee(env, p, task.project_id)) ||
+      !!(await env.DB.prepare('SELECT 1 FROM task_followers WHERE task_id = ? AND email = ?').bind(task.id, p).first().catch(() => null));
     if (!ok) continue;
     stmts.push(env.DB.prepare(UPSERT).bind(newId(), p, task.id, task.project_id, kind, actor || null, str(snippet, 280), action ? 1 : 0, ts, ts, null));
     // (?1 id, ?2 recipient, ?3 task, ?4 project, ?5 kind, ?6 actor, ?7 snippet, ?8 action, ?9 created, ?10 updated, ?11 email due)

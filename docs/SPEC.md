@@ -29,7 +29,7 @@ workspace ─┬─ workspace_members (owner | admin | member | guest)
                        ├─ section (ordered: rank)          board columns (by section) and list groups
                        └─ task ─┬─ subtasks (task.parent_id, one level)
                                 ├─ checklist_items (ordered)
-                                ├─ task_followers (= collaborators)
+                                ├─ task_followers (role: contributor | follower)
                                 ├─ task_tags, task_deps ("blocked by"), attachments (R2), comments → reactions
                                 └─ activity (append-only history)
 notifications (the Inbox; one unread row per person and task) · prefs · saved_filters · notify_log · jobs · roles · audit
@@ -67,7 +67,17 @@ phase 2: task_links · custom_fields → task_field_values · automations → au
   workspaces and manage any workspace's members. Anyone signed in can start a workspace.
 - **My board** is its owner's alone: workspace owners and admins, app admins and app owners get 404 for it and its
   tasks, like anyone else.
-- Can't see it = 404 (never a hint it exists). An assignee or collaborator must be able to see the project.
+- Can't see it = 404 (never a hint it exists). An assignee or contributor must be able to see the project.
+- **A task's people** (owner, 2 Jan 2027: "Contributors are people that are actually working on the ticket. The Requestor and
+  the approvers of the task are shown and… people at different levels of the task can tag other people in the org so that
+  others can watch and follow along with the progress but don't interfere with the actual work being done"): the task
+  panel's **People** shows the **requester** (the Marketing Requests requester, else whoever asked for it in Tasks, else
+  whoever made it for someone else), the **approvers** (Marketing Requests), the **contributors** (the assignee and the people
+  helping do it) and the **followers**. Adding a contributor follows the reporting-line rule: yourself or someone in your line
+  is added; anyone else gets a request to help (`task_asks` kind `help`: accept, pass on, decline; accepting makes them a
+  contributor and never takes the task over). Anyone who can see the task, followers included, can add followers from
+  anywhere at Yondr; a follower sees that one task read only (no edits, no comments) even without the project, hears about it
+  in their Inbox, and can stop following. Only people who can edit the task remove others.
 
 ## Alerts
 
@@ -80,7 +90,8 @@ decision 20 Dec 2026; `src/emailrule.js`): **an email has to need the person**; 
 | changes_requested | the assignee, when the Asset Library review asked for changes | **Asked to act**: right away, can't be switched off |
 | mentioned | people @mentioned who can see the task | **Mentioned**: 10 minutes later if still unread; 3+ = one email; on by default, can be switched off |
 | assigned | the new assignee (outside Review: no reply needed) | no (Inbox; roundup if chosen) |
-| comment | collaborators (never also as "mentioned") | no |
+| comment | contributors and followers (never also as "mentioned") | no |
+| following | someone added as a follower of a task (they watch it) | no |
 | due_soon / overdue | the assignee, once per task and due date, in their time zone (overdue: also the project owner when its rule's option is on; on for request-step projects). A request step's team lead, once, at 3 working days late (`leadEscalations`) | no (roundup if chosen) |
 | unblocked | the assignee, when the last task theirs waited for is done (for request steps: "your turn") | no |
 | completed | the person who created it and gave it to someone else (and followers, if the project's rule says so) | no |

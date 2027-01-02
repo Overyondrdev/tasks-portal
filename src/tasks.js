@@ -1,8 +1,8 @@
 // Tasks: create, read, change, move, complete, trash and restore; subtasks, checklists, collaborators (followers),
 // tags, dependencies ("blocked by") and recurring tasks. Roles come from ./access.js (edit needed for changes).
 // Every change records the task's history (activity) and tells the people it concerns (./inbox.js).
-import { appRoleOf, projectAccess, taskAccess, visibleProjects } from './access.js';
-import { bad, notFound } from './http.js';
+import { appRoleOf, atLeastLevel, projectAccess, taskAccess, visibleProjects } from './access.js';
+import { bad, forbidden, notFound } from './http.js';
 import { notifyTask } from './inbox.js';
 import { resolveAsks } from './emailrule.js';
 import { addDays, isIsoDate, todayIn } from '../public/js/dates.js';
@@ -137,14 +137,14 @@ export async function projectChanges(env, user, projectId, since) {
 
 /** One task with everything the detail panel shows. */
 export async function taskDetail(env, user, id) {
-  const { task, project, level } = await taskAccess(env, user, id);
+  const { task, project, level } = await taskAccess(env, user, id).catch((e) => followerAccess(env, user, id, e));
   const [subs, check, comments, reacts, atts, followers, blockers, blocking, act, crumbs] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM tasks WHERE parent_id = ? AND trashed_at IS NULL').bind(id),
     env.DB.prepare('SELECT id, text, done, rank, done_by, done_at FROM checklist_items WHERE task_id = ? AND archived_at IS NULL').bind(id),
     env.DB.prepare('SELECT id, author_email, body, created_at, edited_at FROM comments WHERE task_id = ? AND trashed_at IS NULL ORDER BY created_at, id').bind(id),
     env.DB.prepare('SELECT r.comment_id, r.email, r.emoji FROM reactions r JOIN comments c ON c.id = r.comment_id WHERE c.task_id = ?').bind(id),
     env.DB.prepare('SELECT id, name, content_type, size, uploaded_by, created_at FROM attachments WHERE task_id = ? AND trashed_at IS NULL ORDER BY created_at').bind(id),
-    env.DB.prepare('SELECT f.email, p.name FROM task_followers f LEFT JOIN people p ON p.email = f.email WHERE f.task_id = ? ORDER BY f.added_at').bind(id),
+    env.DB.prepare('SELECT f.email, f.role, p.name FROM task_followers f LEFT JOIN people p ON p.email = f.email WHERE f.task_id = ? ORDER BY f.added_at').bind(id),
     env.DB.prepare('SELECT t.id, t.title, t.completed_at, t.project_id, t.assignee_email FROM task_deps d JOIN tasks t ON t.id = d.blocked_by WHERE d.task_id = ? AND t.trashed_at IS NULL').bind(id),
     env.DB.prepare('SELECT t.id, t.title, t.completed_at, t.project_id, t.assignee_email FROM task_deps d JOIN tasks t ON t.id = d.task_id WHERE d.blocked_by = ? AND t.trashed_at IS NULL').bind(id),
     env.DB.prepare('SELECT id, actor, action, detail, created_at FROM activity WHERE task_id = ? ORDER BY id DESC LIMIT 100').bind(id),
@@ -173,10 +173,51 @@ export async function taskDetail(env, user, id) {
     blocking: blocking.results.map(dep),
     activity: act.results.map((a) => ({ ...a, detail: parseJson(a.detail, {}) })),
     following: followers.results.some((f) => f.email === user.email),
+    people: await taskPeople(env, task, followers.results),
+    watching_only: level === 'follow',
     links: await linksFor(env, id),
     asks: await asksOn(env, id),
     fields: await projectFields(env, task.project_id),
     server_time: nowIso(),
+  };
+}
+
+/**
+ * Someone following a task they can't otherwise open (owner, 2 Jan 2027: people "can tag other people in the org so that
+ * others can watch and follow along with the progress but don't interfere with the actual work"): they see this task,
+ * read only (level 'follow': no edits, no comments). Anyone else: the original "not found".
+ */
+async function followerAccess(env, user, id, err) {
+  const row = await env.DB.prepare('SELECT 1 FROM task_followers WHERE task_id = ? AND email = ?').bind(id, user.email).first();
+  if (!row) throw err;
+  const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ? AND trashed_at IS NULL').bind(id).first();
+  const project = task && (await env.DB.prepare('SELECT * FROM projects WHERE id = ? AND trashed_at IS NULL').bind(task.project_id).first());
+  if (!task || !project) throw err;
+  return { task, project, level: 'follow' };
+}
+
+/**
+ * A task's people by role (owner, 2 Jan 2027): the requester (who asked for it: the Marketing Requests requester, else
+ * the person who asked for it in Tasks, else whoever made it for someone else), the approvers (Marketing Requests), the
+ * contributors (the assignee and the people helping do it) and the followers (watching only).
+ */
+async function taskPeople(env, task, rows) {
+  const name = (e) => rows.find((r) => r.email === e)?.name || null;
+  const link = await env.DB.prepare(`SELECT requester, approver FROM request_links WHERE project_id = ? OR deliver_task_id = ?
+    OR link_id = (SELECT link_id FROM request_step_tasks WHERE task_id = ?) LIMIT 1`).bind(task.project_id, task.id, task.id).first().catch(() => null);
+  const ask = await env.DB.prepare("SELECT from_email FROM task_asks WHERE task_id = ? AND kind = 'task' AND status IN ('accepted', 'pending') ORDER BY created_at DESC LIMIT 1")
+    .bind(task.id).first().catch(() => null);
+  const requester = (link && link.requester) || (ask && ask.from_email) || (task.created_by && task.created_by !== task.assignee_email ? task.created_by : null);
+  const approvers = [link && link.approver].filter(Boolean);
+  const contributors = [...new Set([task.assignee_email, ...rows.filter((r) => r.role === 'contributor').map((r) => r.email)].filter(Boolean))];
+  const taken = new Set([...contributors, requester, ...approvers].filter(Boolean));
+  const followers = rows.filter((r) => r.role !== 'contributor' && !taken.has(r.email)).map((r) => r.email);
+  const who = (e, extra = {}) => ({ email: e, name: name(e), ...extra });
+  return {
+    requester: requester ? who(requester) : null,
+    approvers: approvers.map((e) => who(e)),
+    contributors: contributors.map((e) => who(e, { assignee: e === task.assignee_email })),
+    followers: followers.map((e) => who(e)),
   };
 }
 
@@ -223,9 +264,12 @@ export async function logActivity(env, actor, task, action, detail = {}) {
   await quietly('activity', () => env.DB.prepare('INSERT INTO activity (task_id, project_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(task.id, task.project_id, actor, action, JSON.stringify(detail), nowIso()).run());
 }
-async function follow(env, taskId, email, by) {
+/** Someone joins a task's people: as a follower (watching) or a contributor (doing the work). A contributor stays one. */
+export async function follow(env, taskId, email, by, role = null) {
   if (!email) return;
-  await env.DB.prepare('INSERT OR IGNORE INTO task_followers (task_id, email, added_by, added_at) VALUES (?, ?, ?, ?)').bind(taskId, email, by, nowIso()).run();
+  await env.DB.prepare(`INSERT INTO task_followers (task_id, email, added_by, added_at, role) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(task_id, email) DO UPDATE SET role = CASE WHEN excluded.role = 'contributor' THEN 'contributor' ELSE task_followers.role END`)
+    .bind(taskId, email, by, nowIso(), role).run();
 }
 
 // ---------------------------------------------------------------- create
@@ -669,32 +713,62 @@ export async function trashTask(env, user, id, trash) {
 
 // ---------------------------------------------------------------- followers, dependencies, checklist
 
+/**
+ * A task's contributors and followers (owner, 2 Jan 2027).
+ *   { follow: true|false }                 yourself, as a follower (anyone who can see the task, followers included)
+ *   { add: [...], role: 'follower' }       anyone at Yondr, to watch (sees this task and its updates, changes nothing);
+ *                                          anyone who can see the task may add them
+ *   { add: [...], role: 'contributor' }    doing the work: yourself, or someone in your reporting line, is added; anyone
+ *                                          else gets a request to help, which they accept, pass on or decline
+ *   { remove: [...] }                      (people who can edit the task; anyone may remove themselves)
+ */
 export async function setFollowers(env, ctx, user, id, b) {
-  const { task } = await taskAccess(env, user, id, 'view');
+  const access = await taskAccess(env, user, id, 'view').catch((e) => followerAccess(env, user, id, e));
+  const { task } = access;
   const ts = nowIso();
   if ('follow' in b) {
-    // Anyone who can see the task can follow it or stop following it.
-    if (b.follow) await follow(env, id, user.email, user.email);
+    if (b.follow) await follow(env, id, user.email, user.email, 'follower');
     else await env.DB.prepare('DELETE FROM task_followers WHERE task_id = ? AND email = ?').bind(id, user.email).run();
     return { ok: true };
   }
-  const { project } = await taskAccess(env, user, id, 'edit');
+  const project = access.project;
+  if (project.is_personal && (b.add || []).some((e) => e !== user.email)) throw bad('Your board is just for you: it has no contributors or followers.');
   const add = cleanEmails(b.add || [], env);
-  if (project.is_personal && add.some((e) => e !== user.email)) throw bad('Your board is just for you: it has no collaborators.');
   const remove = cleanEmails(b.remove || [], env);
-  const refused = [];
-  for (const e of add) {
-    if (e !== user.email && !(await assigneeOk(env, project, e))) { refused.push(e); continue; }
-    await follow(env, id, e, user.email);
+  const role = b.role === 'contributor' ? 'contributor' : 'follower';
+  const canEdit = access.level !== 'follow' && atLeastLevel(access.level, 'edit');
+  const added = [];
+  const asked = [];
+  if (role === 'contributor') {
+    if (!canEdit) throw forbidden('Only people working on this task can add contributors.');
+    const map = await lines(env, user);
+    for (const e of add) {
+      if (e === user.email || canDirect(map, user.email, e)) {
+        if (e !== user.email) await addAsMember(env, project, e, user.email);
+        await follow(env, id, e, user.email, 'contributor');
+        added.push(e);
+      } else {
+        await createAsk(env, ctx, { from: user.email, task, project, kind: 'help', to: e, note: b.note || '' });
+        asked.push(e);
+      }
+    }
+    const others = added.filter((e) => e !== user.email);
+    if (others.length) await notifyTask(env, ctx, { task, kind: 'assigned', actor: user.email, recipients: others, snippet: `Contributing: ${task.title}` });
+  } else {
+    for (const e of add) { await follow(env, id, e, user.email, 'follower'); added.push(e); }
+    const others = added.filter((e) => e !== user.email);
+    if (others.length) await notifyTask(env, ctx, { task, kind: 'following', actor: user.email, recipients: others, snippet: task.title });
   }
-  for (const e of remove) await env.DB.prepare('DELETE FROM task_followers WHERE task_id = ? AND email = ?').bind(id, e).run();
+  for (const e of remove) {
+    if (e !== user.email && !canEdit) throw forbidden('Only people working on this task can remove others.');
+    await env.DB.prepare('DELETE FROM task_followers WHERE task_id = ? AND email = ?').bind(id, e).run();
+  }
   if (Array.isArray(b.names)) await rememberPeople(env, b.names);
-  if (add.length || remove.length) {
+  if (added.length || remove.length) {
     await env.DB.prepare('UPDATE tasks SET updated_at = ?, updated_by = ? WHERE id = ?').bind(ts, user.email, id).run();
-    await logActivity(env, user.email, task, 'collaborators', { added: add.filter((e) => !refused.includes(e)), removed: remove });
+    await logActivity(env, user.email, task, role === 'contributor' ? 'contributors' : 'collaborators', { added, removed: remove });
   }
-  if (refused.length) throw bad('Some people can’t see this project yet. Add them to the project first.', { code: 'assignee_no_access', refused });
-  return { ok: true };
+  return { ok: true, added, asked };
 }
 
 /** "Blocked by": add or remove a dependency. No cycles. */

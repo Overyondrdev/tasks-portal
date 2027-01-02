@@ -156,6 +156,32 @@ const canEdit = () => d && ['edit', 'manage'].includes(d.project.level) && !d.ta
 const maySizeIt = (t) => mineOnly() || (t.assignee && (t.assignee === state.me.email || lines.under.includes(t.assignee)));
 /** Someone else's work outside my line: its dates come from their workload (src/fit.js), so I can't change them. */
 const datesLocked = (t) => !mineOnly() && t.assignee && t.assignee !== state.me.email && !lines.under.includes(t.assignee);
+/**
+ * A task's people by role (owner, 2 Jan 2027): the requester and the approvers (who asked for it and approved it), the
+ * contributors (the assignee and the people helping do it) and the followers (watching: they see it and its updates and
+ * change nothing). Anyone on the task can add followers from anywhere at Yondr; adding a contributor outside your reporting
+ * line sends them a request to help.
+ */
+function peopleBlock(edit) {
+  const pp = d.people || { requester: null, approvers: [], contributors: [], followers: [] };
+  const who = (p, extra = '') => html`<span class="follower">${avatar(p.email, { size: 'sm' })}<span>${nameOf(p.email)}</span>${extra}</span>`;
+  const rm = (p) => (edit && p.email !== state.me.email) || p.email === state.me.email ? html`<button type="button" class="icon-btn xs" data-unfollow="${p.email}" aria-label="Remove ${nameOf(p.email)}">${icon('x', 12)}</button>` : '';
+  const row = (label, body, hint = '') => html`<div class="prow"><dt>${label}</dt><dd>${body}${hint ? html`<p class="hint">${hint}</p>` : ''}</dd></div>`;
+  const helping = (d.asks || []).filter((a) => a.kind === 'help');
+  return html`<section class="pane-sec people" aria-labelledby="h-people"><div class="sec-head"><h3 id="h-people">People</h3></div>
+    <dl class="people-rows">
+      ${pp.requester ? row('Requester', who(pp.requester)) : ''}
+      ${pp.approvers.length ? row(pp.approvers.length > 1 ? 'Approvers' : 'Approver', html`<div class="followers">${pp.approvers.map((p) => who(p))}</div>`) : ''}
+      ${row('Contributors', html`<div class="followers">${pp.contributors.length ? pp.contributors.map((p) => who(p, p.assignee ? html`<span class="tag sm">Assignee</span>` : rm(p))) : html`<span class="hint">Nobody yet</span>`}
+        ${helping.map((a) => html`<span class="follower pending">${avatar(a.to, { size: 'sm' })}<span>${nameOf(a.to)}</span><span class="tag sm">Asked to help</span></span>`)}
+        ${edit ? html`<label class="sr" for="d-contrib">Add a contributor</label><input id="d-contrib" class="input bare" type="email" data-people data-pick="contributor" placeholder="Add someone doing the work" autocomplete="off" />` : ''}</div>`,
+        edit ? 'The people doing the work. Someone outside your reporting line gets a request to help.' : '')}
+      ${row('Followers', html`<div class="followers">${pp.followers.map((p) => who(p, rm(p)))}
+        <label class="sr" for="d-follow">Add a follower</label><input id="d-follow" class="input bare" type="email" data-people data-pick="follower" placeholder="Add anyone at Yondr" autocomplete="off" /></div>`,
+        'Followers see the task and its updates. They don’t change the work.')}
+    </dl></section>`;
+}
+
 /** A task on My board (or an older personal list): always yours, so no assignee, comments, followers or dependencies. */
 const mineOnly = () => d && d.project.is_personal;
 const BOARD_HIDES = ['effort', 'live', 'channel', 'deps', 'follow'];
@@ -171,7 +197,6 @@ const OPTIONAL = [
   { key: 'channel', label: 'Channel', has: (t) => !!t.channel, focus: '#d-channel' },
   { key: 'repeat', label: 'Repeats', has: (t) => !!t.recurrence, focus: '#d-repeat' },
   { key: 'deps', label: 'Waits for', has: () => d.blocked_by.length > 0 || d.blocking.length > 0, focus: '#d-dep' },
-  { key: 'follow', label: 'Collaborators', has: () => d.followers.length > 0, focus: '#d-follow' },
 ];
 let shown = new Set();    // optional properties revealed for the open task
 let shownFor = null;
@@ -244,8 +269,7 @@ function draw({ focusTitle = false, keep = true } = {}) {
         ${edit ? html`<label class="sr" for="d-dep">Add a task this one waits for</label><select id="d-dep" class="input sel bare sm" data-dep><option value="">${d.blocked_by.length ? 'Add another…' : 'Pick a task…'}</option>
           ${projTasks.filter((x) => x.id !== t.id && !x.completed_at && !d.blocked_by.some((b) => b.id === x.id)).slice(0, 200).map((x) => html`<option value="${x.id}">${x.title}</option>`)}</select>` : d.blocked_by.length ? '' : '—'}
         ${d.blocking.length ? html`<p class="hint">Holding up: ${d.blocking.map((b, i) => html`${i ? ', ' : ''}${b.id ? html`<button type="button" class="linkish" data-open-task="${b.id}">${b.title}</button>` : b.title}`)}</p>` : ''}`, { wide: true }) : ''}
-      ${opt.follow ? prop('Collaborators', 'd-follow', html`<div class="followers">${d.followers.map((f) => html`<span class="follower">${avatar(f.email, { size: 'sm' })}<span>${nameOf(f.email).split(' ')[0]}</span>${edit && f.email !== state.me.email ? html`<button type="button" class="icon-btn xs" data-unfollow="${f.email}" aria-label="Remove ${nameOf(f.email)}">${icon('x', 12)}</button>` : ''}</span>`)}
-        ${edit ? html`<label class="sr" for="d-follow">Add a collaborator</label><input id="d-follow" class="input bare" type="email" data-people data-pick="follower" placeholder="Add someone" autocomplete="off" title="Collaborators get replies and changes in their Inbox" />` : ''}</div>`, { wide: true }) : ''}
+      ${mine ? '' : peopleBlock(edit)}
       ${hidden.length ? html`<div class="prop wide add-prop-row"><span class="menu"><button type="button" class="chip-btn add-prop" data-add-prop aria-haspopup="true" aria-expanded="false">${icon('plus', 14)}<span>Add field</span></button></span></div>` : ''}
     </div>
 
@@ -292,7 +316,7 @@ function draw({ focusTitle = false, keep = true } = {}) {
       ${state.me.features && state.me.features.ai && comments >= 4 ? html`<button type="button" class="linkish small ai-btn" data-ai-thread>${icon('sparkle', 14)}<span>Summarise</span></button>` : ''}</div>
       ${feedItems().length ? html`<ol class="feed-list">${feedItems().map((it) => it.c ? commentItem(it.c) : html`<li class="act">${avatar(it.a.actor, { size: 'xs' })}<span><b>${nameOf(it.a.actor).split(' ')[0]}</b> ${ACTIVITY[it.a.action] ? ACTIVITY[it.a.action](it.a) : it.a.action} · <time datetime="${it.a.created_at}">${fmtAgo(it.a.created_at)}</time></span></li>`)}</ol>`
         : html`<p class="muted small feed-empty">${feedMode === 'comments' ? 'No comments yet. Ask a question, or @mention someone to bring them in.' : 'Nothing yet.'}</p>`}
-      ${t.trashed_at ? '' : html`<form data-form="comment" class="composer"><label for="d-comment" class="sr">Write a comment</label>
+      ${t.trashed_at || d.watching_only ? '' : html`<form data-form="comment" class="composer"><label for="d-comment" class="sr">Write a comment</label>
         <div class="mention-wrap"><textarea id="d-comment" class="input" rows="2" maxlength="10000" placeholder="Comment, or @mention someone" aria-describedby="d-comment-hint"></textarea>
         <ul class="mention-list" role="listbox" id="mention-list" hidden></ul></div>
         <div class="row-end"><span class="hint" id="d-comment-hint">${navigator.platform && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter to send</span><button class="btn sm primary">Comment</button></div></form>`}
@@ -578,7 +602,16 @@ function onPeople(e) {
   if (name) state.names.set(email, name);
   if (el.dataset.pick === 'assignee') save({ assignee: email, assignee_name: name });
   if (el.dataset.pick === 'cf') save({ fields: { [el.dataset.fid]: email } }, { reload: true });
-  if (el.dataset.pick === 'follower') act(() => api(`tasks/${d.task.id}/followers`, { method: 'POST', body: { add: [email], names: name ? [{ email, name }] : [] } }), `${name || email} will get updates.`);
+  if (el.dataset.pick === 'follower') act(() => api(`tasks/${d.task.id}/followers`, { method: 'POST', body: { add: [email], role: 'follower', names: name ? [{ email, name }] : [] } }), `${name || email} is following this task.`);
+  if (el.dataset.pick === 'contributor') {
+    const who = name || email;
+    let asked = false;
+    act(async () => {
+      const r = await api(`tasks/${d.task.id}/followers`, { method: 'POST', body: { add: [email], role: 'contributor', names: name ? [{ email, name }] : [] } });
+      asked = !!(r.asked && r.asked.length);
+      toast(asked ? `${who} was asked to help. They can accept, pass it on or decline.` : `${who} is a contributor.`);
+    });
+  }
 }
 
 async function onSubmit(e) {

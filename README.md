@@ -22,7 +22,7 @@ people, the sample workspace and the role tools.
 | `src/index.js` | Routing, sign-in gate on every request, static files, CSP (incl. the feedback widget and people picker), cron |
 | `src/http.js` | CSRF rule (`X-Yondr-Tasks: 1` + own Origin; Ops and Marketing Requests on one path each), JSON helpers |
 | `src/auth.js`, `src/access.js` | Who is signed in (`DEV_EMAIL` on localhost only); app, workspace and project roles, enforced here |
-| `src/tasks.js` | Tasks: create, change, move (fractional ranks), complete, recurring, subtasks, checklist, followers, dependencies, My Tasks, filters, search |
+| `src/tasks.js` | Tasks: create, change, move (fractional ranks), complete, recurring, subtasks, checklist, contributors and followers (a task's people by role), dependencies, My Tasks, filters, search |
 | `src/myboard.js`, `src/board-demo.js` | My board: each person's own private board (made once on the first visit, concurrency-safe; its rules: always theirs, Done column = done); the fictional people's demo to-dos (staging only) |
 | `src/projects.js`, `src/templates.js` | Workspaces, projects, members, sections, templates, trash |
 | `src/comments.js` | Comments, @mentions, reactions, attachments (private R2) |

@@ -10,7 +10,7 @@ import { INTEGRATION_SCHEMA } from './integrations/schema.js';
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever
 // goes up (a rollback never lowers it).
 import { TOUR_TABLE } from './tour.js';
-export const SCHEMA_VERSION = 14; // 14: tasks.effort_source, effort_basis (31 Dec 2026: sizes learned from history); 12: people_lines, task_asks, project_removed (31 Dec 2026: hand-offs; staging first); 13: task_risks, task_asks.plan_due (dates from workload) // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026); 11: task_escalations, request_step_tasks (28 Dec 2026; 9 and 10 were used on staging first)
+export const SCHEMA_VERSION = 15; // 15: task_followers.role (2 Jan 2027: contributors and followers); // 14: tasks.effort_source, effort_basis (31 Dec 2026: sizes learned from history); 12: people_lines, task_asks, project_removed (31 Dec 2026: hand-offs; staging first); 13: task_risks, task_asks.plan_due (dates from workload) // 6: tour_progress (13 Dec 2026); 7: email_queue, email_sent (20 Dec 2026); 8: board_places (21 Dec 2026); 11: task_escalations, request_step_tasks (28 Dec 2026; 9 and 10 were used on staging first)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -392,6 +392,9 @@ export const ADDED_COLUMNS = [
   // person doing it or their manager), and why ("6 similar tasks: usually about 2 working days").
   ['tasks', 'effort_source', 'TEXT'],
   ['tasks', 'effort_basis', 'TEXT'],
+  // (2 Jan 2027) A task's people: 'contributor' (doing the work, with the assignee) or 'follower' (watching: sees it and its
+  // updates, changes nothing). NULL = an older row, shown as a follower.
+  ['task_followers', 'role', 'TEXT'],
 ]
 
 async function addMissingColumns(db) {

@@ -27,7 +27,7 @@ export function askLine(a, me = state.me.email) {
   const need = a.due_date ? `needed ${fmtDate(a.due_date)}` : '';
   const plan = a.plan_due ? `${a.to === me ? 'your work reaches it' : 'their work reaches it'} ${fmtDate(a.plan_due)}${a.due_date && a.plan_due > a.due_date ? ' (late)' : ''}` : '';
   const when = [need, plan].filter(Boolean).join('; ');
-  if (a.to === me) return `${nameOf(a.from)} asks for your help${when ? `: ${when}` : ''}`;
+  if (a.to === me) return a.kind === 'help' ? `${nameOf(a.from)} asks you to help with this task` : `${nameOf(a.from)} asks for your help${when ? `: ${when}` : ''}`;
   if (a.from === me) return `Asked ${nameOf(a.to)} for help${when ? `: ${when}` : ''}`;
   return `${nameOf(a.from)} asked ${nameOf(a.to)} for help${when ? `: ${when}` : ''}`;
 }
@@ -38,7 +38,7 @@ export function askButtons(a, { onBehalf = false } = {}) {
   if (a.status && a.status !== 'pending') return '';
   if (a.from === me) return html`<button type="button" class="btn sm" data-ask="withdraw" data-ask-id="${a.id}">Withdraw</button>`;
   if (a.to === me || onBehalf) {
-    return html`<button type="button" class="btn sm primary" data-ask="accept" data-ask-id="${a.id}">${onBehalf ? `Yes for ${nameOf(a.to).split(' ')[0]}` : 'I’ll take it'}</button>
+    return html`<button type="button" class="btn sm primary" data-ask="accept" data-ask-id="${a.id}">${onBehalf ? `Yes for ${nameOf(a.to).split(' ')[0]}` : a.kind === 'help' ? 'I’ll help' : 'I’ll take it'}</button>
       <button type="button" class="btn sm" data-ask="pass" data-ask-id="${a.id}">Pass it on</button>
       <button type="button" class="btn sm" data-ask="decline" data-ask-id="${a.id}">Say no</button>`;
   }
@@ -71,6 +71,10 @@ export async function runAsk(btn, ask) {
       close();
     });
   });
+  if (action === 'accept' && ask.kind === 'help') {
+    // Helping with someone's task: you join its contributors; the task and its dates stay with them.
+    return send({}, () => `You’re helping with ${ask.task ? ask.task.title : 'it'}.`);
+  }
   if (action === 'accept') {
     // The size comes from similar finished work (src/learn.js) when there is any; you can change it if this one is
     // different. Asked only when there's no history. Its date follows from your workload.
