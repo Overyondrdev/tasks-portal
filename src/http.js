@@ -11,6 +11,16 @@ export const CSRF_HEADER = 'x-yondr-tasks';
 export const OPS_ORIGIN = 'https://ops.overyondrdev.com';
 export const REQUESTS_PATH = '/api/integrations/requests';
 export const requestsOrigin = (env = {}) => { try { return new URL(env.REQUESTS_URL || 'https://requests.overyondrdev.com').origin; } catch { return null; } };
+/**
+ * Does the browser's If-None-Match name this ETag? Cloudflare turns a strong ETag into a weak one (W/"…") when it
+ * compresses a response, and the browser sends that back, so compare without the W/ (RFC 9110 weak comparison; a list
+ * or * allowed). An exact string match never matched a compressed file: every revalidation downloaded it again.
+ */
+export function etagMatches(header, etag) {
+  if (!header || !etag) return false;
+  const bare = (t) => t.trim().replace(/^W\//, '');
+  return header.split(',').some((t) => t.trim() === '*' || bare(t) === bare(etag));
+}
 export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 

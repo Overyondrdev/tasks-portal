@@ -18,7 +18,7 @@ import { currentUser, withRole } from './auth.js';
 import { lines } from './lines.js';
 import { quietly } from './util.js';
 import { serveAttachment } from './comments.js';
-import { COMMON, csrfProblem, HttpError, json } from './http.js';
+import { COMMON, csrfProblem, etagMatches, HttpError, json } from './http.js';
 import { maybeRunJobs, runJobs } from './jobs.js';
 import { opsHealth } from './ops.js';
 import { ensureSchema, ensureSchemaSoft } from './schema.js';
@@ -75,7 +75,7 @@ function serveStatic(request, path, env = {}) {
   if (path.endsWith('.html')) { headers['content-security-policy'] = csp(isStaging(env)); headers['x-frame-options'] = 'DENY'; }
   // The service worker controls the whole site.
   if (path === '/sw.js') headers['service-worker-allowed'] = '/';
-  if (request.headers.get('if-none-match') === f.etag) return new Response(null, { status: 304, headers });
+  if (etagMatches(request.headers.get('if-none-match'), f.etag)) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : fileBody(path, f), { headers });
 }
 function notFound() {
