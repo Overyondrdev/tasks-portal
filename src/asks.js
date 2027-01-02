@@ -77,7 +77,8 @@ export async function openAsk(env, taskId, kind) {
  * (plan_due). One open request per task: a new one replaces the earlier (withdrawn).
  */
 export async function createAsk(env, ctx, { from, task, project, kind, to, due = null, note = '', passedFrom = null }) {
-  if (kind !== 'task') throw bad('Unknown request.');
+  // 'task': take the task on (it becomes theirs); 'help': help do it (they join its contributors; owner, 2 Jan 2027).
+  if (kind !== 'task' && kind !== 'help') throw bad('Unknown request.');
   if (!to || to === from) throw bad('Pick someone else to ask.');
   if (due && !isIsoDate(due)) throw bad('Pick a date like 2027-01-15.');
   // When they can really finish it, from their workload (not anyone's guess).
@@ -93,8 +94,14 @@ export async function createAsk(env, ctx, { from, task, project, kind, to, due =
   if (prev) await closeEmails(env, task.id, prev.to_email);
   await letSee(env, project, to, from);
   await logTask(env, from, task, 'asked', { to, due, plan: plan.finish });
-  await notifyTask(env, ctx, { task, kind: 'task_request', actor: from, asker: from, recipients: [to], snippet: note || task.title });
+  await notifyTask(env, ctx, { task, kind: 'task_request', actor: from, asker: from, recipients: [to], snippet: note || (kind === 'help' ? `Help with: ${task.title}` : task.title) });
   return id;
+}
+
+/** Someone joins a task's contributors (doing the work with the assignee). */
+async function addContributor(env, taskId, email, by) {
+  await env.DB.prepare(`INSERT INTO task_followers (task_id, email, added_by, added_at, role) VALUES (?, ?, ?, ?, 'contributor')
+    ON CONFLICT(task_id, email) DO UPDATE SET role = 'contributor'`).bind(taskId, email, by, nowIso()).run();
 }
 
 async function logTask(env, actor, task, action, detail) {
@@ -160,6 +167,16 @@ export async function answerAsk(env, ctx, user, id, b = {}) {
     WHERE id = ? AND status = 'pending'`).bind(status, ts, user.email, extra.reason || null, ask.id).run();
   const forWho = user.email !== ask.to_email ? { on_behalf_of: ask.to_email } : {};
 
+  if (action === 'accept' && answerer && ask.kind === 'help') {
+    // Helping: they join the task's contributors; the task stays with its assignee and its dates don't move.
+    const r = await done('accepted');
+    if (!r.meta || r.meta.changes !== 1) throw bad('This request was already answered.');
+    await addContributor(env, task.id, ask.to_email, user.email);
+    await logTask(env, user.email, task, 'ask_accepted', { help: true, ...forWho });
+    await closeEmails(env, ask.task_id, ask.to_email);
+    await notifyTask(env, ctx, { task, kind: 'ask_answered', actor: user.email, recipients: [ask.from_email], snippet: `Helping with: ${task.title}` });
+    return { ok: true, status: 'accepted', contributor: ask.to_email };
+  }
   if (action === 'accept' && answerer) {
     // The expert says how big it is (or their manager, answering for them); the due date follows from their workload.
     // The size: what they say, else what similar finished work says (src/learn.js); asked only without history.
@@ -198,6 +215,11 @@ export async function answerAsk(env, ctx, user, id, b = {}) {
     await done('passed');
     await closeEmails(env, ask.task_id, ask.to_email);
     await logTask(env, user.email, task, 'ask_passed', { to, ...forWho });
+    if (ask.kind === 'help' && canDirect(map, user.email, to)) {
+      await addContributor(env, task.id, to, user.email);
+      await notifyTask(env, ctx, { task, kind: 'assigned', actor: user.email, recipients: [to], snippet: `Contributing: ${task.title}` });
+      return { ok: true, status: 'passed', contributor: to };
+    }
     if (ask.kind === 'task' && canDirect(map, user.email, to)) {
       // The person passing it manages them: it's theirs now (a manager's call), with the date asked for.
       const row = await applyAccepted(env, { ...ask, to_email: to }, ask.due_date, user.email);

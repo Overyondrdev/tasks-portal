@@ -1227,3 +1227,15 @@ html.pane-dialog { overflow: hidden; }
 .plate-hist { margin-top: 12px; }
 .plate-hist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .plate-hist li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; font-size: 13px; padding: 6px 10px; background: var(--white); border: 1px solid var(--mist); border-radius: 8px; }
+
+/* A task's people by role (2 Jan 2027): requester, approvers, contributors, followers */
+.people-rows { margin: 0; display: grid; gap: 10px; }
+.people-rows .prow { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: start; }
+.people-rows dt { font-size: 13px; color: var(--y-sub, #6a735f); padding-top: 6px; }
+.people-rows dd { margin: 0; }
+.people-rows .hint { margin: 4px 0 0; }
+.follower.pending { opacity: 0.75; }
+.tag.sm { font-size: 11px; padding: 1px 6px; margin-left: 4px; }
+@media (max-width: 560px) { .people-rows .prow { grid-template-columns: 1fr; gap: 2px; } }
+.pane-sec.people { grid-column: 1 / -1; }
+.people-rows .followers .input { flex: 1 1 220px; min-width: 200px; width: auto; }
