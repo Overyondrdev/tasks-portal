@@ -1237,3 +1237,5 @@ html.pane-dialog { overflow: hidden; }
 .follower.pending { opacity: 0.75; }
 .tag.sm { font-size: 11px; padding: 1px 6px; margin-left: 4px; }
 @media (max-width: 560px) { .people-rows .prow { grid-template-columns: 1fr; gap: 2px; } }
+.pane-sec.people { grid-column: 1 / -1; }
+.people-rows .followers .input { flex: 1 1 220px; min-width: 200px; width: auto; }
